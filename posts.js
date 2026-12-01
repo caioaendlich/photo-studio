@@ -1986,17 +1986,17 @@ await carregarFontes(); miniaturas(); desenhar(); registrar(); recentesNaTelaIni
 // Caio 01/12/2026: texto atrás só de um objeto (ex.: o certificado na mão) e na frente das pessoas.
 // A autodetecção junta à pessoa o que ela segura. Duas formas de dizer qual é o objeto:
 // 1) pelos cantos: você toca nos cantos do objeto e ele vira um plano. Funciona igual no Mac e no celular, sem modelo nenhum;
-// 2) pelo toque (só no Mac): um toque no meio e o SAM2 recorta sozinho.
+// 2) pelo toque: um toque no meio e o modelo recorta sozinho (SAM2 no Mac; SlimSAM no celular, celular/objeto.js).
 let modoToqueObjeto = false, cantos = null;
 const btCantos = document.createElement('button'); btCantos.id = 'marcarCantos'; btCantos.className = 'btn-wide'; btCantos.style.marginTop = '6px';
 const btTocar = document.createElement('button'); btTocar.id = 'tocarObjeto'; btTocar.className = 'btn-wide'; btTocar.style.marginTop = '6px';
 const btCancelar = document.createElement('button'); btCancelar.className = 'btn-wide'; btCancelar.style.cssText = 'margin-top:6px;display:none'; btCancelar.textContent = 'Cancelar a marcação';
 const rotulos = () => {
   btCantos.textContent = cantos ? (cantos.length >= 3 ? `Concluir o objeto (${cantos.length} cantos)` : `Toque nos cantos do objeto na foto (${cantos.length} de 3 no mínimo)`) : 'Marcar objeto pelos cantos';
-  btTocar.textContent = modoToqueObjeto ? 'Toque no objeto na foto… (toque aqui para cancelar)' : 'Separar objeto pelo toque (Mac)';
+  btTocar.textContent = modoToqueObjeto ? 'Toque no objeto na foto… (toque aqui para cancelar)' : 'Detectar objeto pelo toque';
   btCancelar.style.display = cantos ? '' : 'none';
 };
-rotulos(); $('detectar').after(btCantos, btCancelar, btTocar);
+rotulos(); $('detectar').after(btTocar, btCantos, btCancelar);
 const pontoNaFoto = p => { const E = enquadramento(st.img, W(), H()); return { x: (p.x - E.x) / E.dw, y: (p.y - E.y) / E.dh }; };
 const marcarCantosNaTela = () => { if (!cantos) return; const r = Math.max(6, W() / 110);
   ctx.save(); ctx.lineWidth = r / 2.5; ctx.strokeStyle = '#c8f56a'; ctx.fillStyle = 'rgba(200,245,106,.22)';
@@ -2033,7 +2033,7 @@ cv.onpointerdown = async e => {
   e.preventDefault(); e.stopPropagation(); modoToqueObjeto = false; rotulos();
   const q = pontoNaFoto(local(e));
   if (q.x < 0 || q.x > 1 || q.y < 0 || q.y > 1) return status('O toque caiu fora da foto.', true);
-  status('Separando o objeto tocado… (alguns segundos)');
+  status('Detectando o objeto tocado… (alguns segundos; na primeira vez no celular baixa o detector, cerca de 15 MB)');
   try {
     const r = await fetch('/api/posts/objeto-ponto', { method: 'POST', headers: { 'Content-Type': 'image/jpeg', 'X-Point': q.x.toFixed(4) + ',' + q.y.toFixed(4) }, body: await reduzida(st.img, 960) });
     const j = await r.json(); if (!r.ok || j.error) throw new Error(j.error);
