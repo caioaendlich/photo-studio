@@ -138,3 +138,11 @@ window.fetch = async (entrada, init) => {
   } catch (e) { return erro(e.message || String(e), 500); }
 };
 window.PHOTO_STUDIO_AUTONOMO = true;
+// Se a última detecção de objeto derrubou a página (o diário ficou sem fim), avisa em que etapa parou.
+import('./objeto.js').then(({ diarioAnterior, limparDiario }) => {
+  const d = diarioAnterior(); if (!d || d.fim) return;
+  const msg = `A última detecção de objeto fechou a página na etapa "${d.etapa}"${d.aos != null ? ' aos ' + d.aos + ' s' : ''}. Mande um print desta mensagem ao Claude. (${(d.aparelho.match(/iPhone OS [\d_]+|Version\/[\d.]+/g) || []).join(' ')})`;
+  limparDiario();
+  const mostrar = () => window.dispatchEvent(new CustomEvent('objeto-fase', { detail: msg }));
+  setTimeout(mostrar, 1500); setTimeout(mostrar, 6000);
+}).catch(() => {});

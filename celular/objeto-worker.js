@@ -18,13 +18,15 @@ self.onmessage = async ev => {
     T.env.backends.onnx.wasm.wasmPaths = base;
     T.env.backends.onnx.wasm.numThreads = 1;
     const id = 'onnx-community/sam2.1-hiera-tiny-ONNX';
-    self.postMessage({ fase: 'Carregando o detector de objetos… (na primeira vez baixa cerca de 50 MB)' });
+    self.postMessage({ etapa: 'programa aberto', fase: 'Carregando o detector de objetos… (na primeira vez baixa cerca de 50 MB)' });
     const model = await T.Sam2Model.from_pretrained(id, { dtype: 'q4', device: 'wasm', session_options: { enableCpuMemArena: false, enableMemPattern: false } });
     const processor = await T.AutoProcessor.from_pretrained(id);
-    self.postMessage({ fase: 'Procurando o objeto tocado…' });
+    self.postMessage({ etapa: 'modelo aberto', fase: 'Procurando o objeto tocado…' });
     const img = await T.RawImage.fromBlob(blob), W = img.width, H = img.height;
     const inputs = await processor(img, { input_points: [[[[Math.round(x * W), Math.round(y * H)]]]], input_labels: [[[1]]] });
+    self.postMessage({ etapa: 'foto preparada, calculando' });
     const out = await model(inputs);
+    self.postMessage({ etapa: 'cálculo feito' });
     const masks = await processor.post_process_masks(out.pred_masks, inputs.original_sizes, inputs.reshaped_input_sizes);
     const m = masks[0], d = m.data, dims = m.dims, k = dims[dims.length - 3], h = dims[dims.length - 2], w = dims[dims.length - 1], n = w * h;
     const notas = Array.from(out.iou_scores.data).slice(0, k);
