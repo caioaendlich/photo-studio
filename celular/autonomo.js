@@ -129,7 +129,7 @@ window.fetch = async (entrada, init) => {
     if (p === '/api/posts/objeto-ponto') {   // detecção de objeto pelo toque, no aparelho (celular/objeto.js)
       const h = new Headers(init.headers || {}), [x, y] = String(h.get('X-Point') || '0.5,0.5').split(',').map(Number);
       const { objetoNoPonto } = await import('./objeto.js');
-      return json(await objetoNoPonto(init.body, x, y));
+      return json(await objetoNoPonto(init.body, x, y, t => window.dispatchEvent(new CustomEvent('objeto-fase', { detail: t }))));
     }
     if (p === '/api/posts/rosto') return erro('O mapa do rosto ainda não roda no celular; use no Mac.', 501);
     if (p === '/api/posts/ia') return erro('A IA de montagem fica no Mac por enquanto (a chave da API não pode ir para um site público).', 501);

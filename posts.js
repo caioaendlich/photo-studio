@@ -2022,6 +2022,7 @@ btCantos.onclick = async () => {
 };
 btCancelar.onclick = () => { cantos = null; rotulos(); desenhar(); status('Marcação cancelada.'); };
 btTocar.onclick = () => { if (!st.img) return status('Escolha uma foto primeiro.', true); cantos = null; modoToqueObjeto = !modoToqueObjeto; rotulos(); if (modoToqueObjeto) status('Toque no objeto que você quer separar.'); };
+window.addEventListener('objeto-fase', e => status(e.detail));   // fases do detector no celular (carregando, procurando)
 const baixoAntesToqueObjeto = cv.onpointerdown;
 cv.onpointerdown = async e => {
   if (cantos) {
@@ -2033,7 +2034,7 @@ cv.onpointerdown = async e => {
   e.preventDefault(); e.stopPropagation(); modoToqueObjeto = false; rotulos();
   const q = pontoNaFoto(local(e));
   if (q.x < 0 || q.x > 1 || q.y < 0 || q.y > 1) return status('O toque caiu fora da foto.', true);
-  status('Detectando o objeto tocado… (alguns segundos; na primeira vez no celular baixa o detector, cerca de 15 MB)');
+  status('Detectando o objeto tocado… (alguns segundos)');
   try {
     const r = await fetch('/api/posts/objeto-ponto', { method: 'POST', headers: { 'Content-Type': 'image/jpeg', 'X-Point': q.x.toFixed(4) + ',' + q.y.toFixed(4) }, body: await reduzida(st.img, 960) });
     const j = await r.json(); if (!r.ok || j.error) throw new Error(j.error);
