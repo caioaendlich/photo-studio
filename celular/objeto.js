@@ -22,7 +22,7 @@ export async function objetoNoPonto(blob, x, y) {
   const masks = await processor.post_process_masks(out.pred_masks, inputs.original_sizes, inputs.reshaped_input_sizes);
   const m = masks[0], d = m.data, dims = m.dims, k = dims[dims.length - 3], h = dims[dims.length - 2], w = dims[dims.length - 1], n = w * h;
   const notas = Array.from(out.iou_scores.data).slice(0, k);
-  // entre as propostas, a maior entre as de nota próxima da melhor: pega o objeto inteiro (moldura e papel), não um pedaço
+  // entre as propostas, a maior entre as de nota próxima da melhor: pega o objeto inteiro (o objeto todo), não um pedaço
   const cands = [];
   for (let c = 0; c < k; c++) { let a = 0; for (let i = 0; i < n; i++) if (d[c * n + i]) a++; if (a / n > .003 && a / n < .6) cands.push({ c, a, nota: notas[c] }); }
   if (!cands.length) throw new Error('Não achei um objeto nesse ponto. Toque no meio dele.');

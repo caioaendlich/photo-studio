@@ -1983,7 +1983,7 @@ window.__posts = st;   // inspeção em testes
 window.__render = () => render(ctx, { selecao: true });
 await carregarFontes(); miniaturas(); desenhar(); registrar(); recentesNaTelaInicial();
 
-// Caio 01/12/2026: texto atrás só de um objeto (ex.: o certificado na mão) e na frente das pessoas.
+// Caio 01/12/2026: texto atrás só de um objeto qualquer da foto e na frente das pessoas.
 // A autodetecção junta à pessoa o que ela segura. Duas formas de dizer qual é o objeto:
 // 1) pelos cantos: você toca nos cantos do objeto e ele vira um plano. Funciona igual no Mac e no celular, sem modelo nenhum;
 // 2) pelo toque: um toque no meio e o modelo recorta sozinho (SAM2 no Mac; SlimSAM no celular, celular/objeto.js).
@@ -2012,7 +2012,7 @@ async function objetoNovo(nome, img) {
 }
 btCantos.onclick = async () => {
   if (!st.img) return status('Escolha uma foto primeiro.', true);
-  if (!cantos) { cantos = []; modoToqueObjeto = false; rotulos(); return status('Toque nos cantos do objeto, um por um, dando a volta nele (no certificado, os 4 cantos). Depois toque em Concluir.'); }
+  if (!cantos) { cantos = []; modoToqueObjeto = false; rotulos(); return status('Toque nos cantos do objeto, um por um, dando a volta nele. Depois toque em Concluir.'); }
   if (cantos.length < 3) return status('Marque pelo menos 3 cantos.', true);
   const s = Math.min(1, 960 / Math.max(st.img.naturalWidth, st.img.naturalHeight)), c = document.createElement('canvas');
   c.width = Math.round(st.img.naturalWidth * s); c.height = Math.round(st.img.naturalHeight * s); const g = c.getContext('2d');
@@ -2021,7 +2021,7 @@ btCantos.onclick = async () => {
   await objetoNovo(`Objeto marcado (${feito} cantos)`, await imagem(c.toDataURL('image/png')));
 };
 btCancelar.onclick = () => { cantos = null; rotulos(); desenhar(); status('Marcação cancelada.'); };
-btTocar.onclick = () => { if (!st.img) return status('Escolha uma foto primeiro.', true); cantos = null; modoToqueObjeto = !modoToqueObjeto; rotulos(); if (modoToqueObjeto) status('Toque no meio do objeto que você quer separar (ex.: o certificado).'); };
+btTocar.onclick = () => { if (!st.img) return status('Escolha uma foto primeiro.', true); cantos = null; modoToqueObjeto = !modoToqueObjeto; rotulos(); if (modoToqueObjeto) status('Toque no objeto que você quer separar.'); };
 const baixoAntesToqueObjeto = cv.onpointerdown;
 cv.onpointerdown = async e => {
   if (cantos) {
