@@ -245,4 +245,4 @@ body.celular .toolbar.side{flex-wrap:wrap}
 <script>if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');</script><dialog id="projetosDlg" class="projetos-dlg"><div class="pj-head"><b>Projetos</b><span class="pj-sub">Salvos no Mac, com salvamento automático enquanto você edita.</span><span style="flex:1"></span>
 <button id="pjNovo">Novo projeto</button><label class="post-open-label">Abrir arquivo<input type="file" id="abrirProjeto" accept=".json,application/json" hidden></label><button id="pjBaixar">Baixar cópia do atual</button><button id="pjFechar" aria-label="Fechar">✕</button></div>
 <div id="pjLista" class="pj-lista"></div></dialog>
-</body></html>
+<script type="module">import {montarNav} from './studio-nav.js';montarNav('media',{antigos:[':scope>.brand',':scope>nav'],direita:'.head-actions'});</script></body></html>

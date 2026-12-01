@@ -126,6 +126,7 @@ window.fetch = async (entrada, init) => {
     if (p.startsWith('/api/posts/quadros')) return await quadros(url, init);
     if (p === '/api/posts/recorte') return json({ mask: await recortar(init.body) });
     if (p === '/api/posts/objetos') return json({ objects: [{ name: 'pessoa', kind: 'person', mask: await recortar(init.body) }] });
+    if (p === '/api/posts/objeto-ponto') return erro('Separar pelo toque só funciona no Mac. No celular, use "Marcar objeto pelos cantos".', 501);
     if (p === '/api/posts/rosto') return erro('O mapa do rosto ainda não roda no celular; use no Mac.', 501);
     if (p === '/api/posts/ia') return erro('A IA de montagem fica no Mac por enquanto (a chave da API não pode ir para um site público).', 501);
     if (p === '/api/restart') return json({ ok: true, message: 'Nada a reiniciar no celular.' });

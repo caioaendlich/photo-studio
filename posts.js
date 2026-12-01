@@ -1982,3 +1982,61 @@ $('exportar').onclick = () => {
 window.__posts = st;   // inspeção em testes
 window.__render = () => render(ctx, { selecao: true });
 await carregarFontes(); miniaturas(); desenhar(); registrar(); recentesNaTelaInicial();
+
+// Caio 01/12/2026: texto atrás só de um objeto (ex.: o certificado na mão) e na frente das pessoas.
+// A autodetecção junta à pessoa o que ela segura. Duas formas de dizer qual é o objeto:
+// 1) pelos cantos: você toca nos cantos do objeto e ele vira um plano. Funciona igual no Mac e no celular, sem modelo nenhum;
+// 2) pelo toque (só no Mac): um toque no meio e o SAM2 recorta sozinho.
+let modoToqueObjeto = false, cantos = null;
+const btCantos = document.createElement('button'); btCantos.id = 'marcarCantos'; btCantos.className = 'btn-wide'; btCantos.style.marginTop = '6px';
+const btTocar = document.createElement('button'); btTocar.id = 'tocarObjeto'; btTocar.className = 'btn-wide'; btTocar.style.marginTop = '6px';
+const btCancelar = document.createElement('button'); btCancelar.className = 'btn-wide'; btCancelar.style.cssText = 'margin-top:6px;display:none'; btCancelar.textContent = 'Cancelar a marcação';
+const rotulos = () => {
+  btCantos.textContent = cantos ? (cantos.length >= 3 ? `Concluir o objeto (${cantos.length} cantos)` : `Toque nos cantos do objeto na foto (${cantos.length} de 3 no mínimo)`) : 'Marcar objeto pelos cantos';
+  btTocar.textContent = modoToqueObjeto ? 'Toque no objeto na foto… (toque aqui para cancelar)' : 'Separar objeto pelo toque (Mac)';
+  btCancelar.style.display = cantos ? '' : 'none';
+};
+rotulos(); $('detectar').after(btCantos, btCancelar, btTocar);
+const pontoNaFoto = p => { const E = enquadramento(st.img, W(), H()); return { x: (p.x - E.x) / E.dw, y: (p.y - E.y) / E.dh }; };
+const marcarCantosNaTela = () => { if (!cantos) return; const r = Math.max(6, W() / 110);
+  ctx.save(); ctx.lineWidth = r / 2.5; ctx.strokeStyle = '#c8f56a'; ctx.fillStyle = 'rgba(200,245,106,.22)';
+  if (cantos.length > 1) { ctx.beginPath(); cantos.forEach((c, i) => i ? ctx.lineTo(c.cx, c.cy) : ctx.moveTo(c.cx, c.cy)); if (cantos.length > 2) { ctx.closePath(); ctx.fill(); } ctx.stroke(); }
+  ctx.fillStyle = '#c8f56a'; for (const c of cantos) { ctx.beginPath(); ctx.arc(c.cx, c.cy, r, 0, 7); ctx.fill(); }
+  ctx.restore(); };
+async function objetoNovo(nome, img) {
+  st.objetos.push({ name: nome, kind: 'object', img });
+  const L = st.camadas[st.sel], vale = L && L.tipo !== 'molde';
+  if (vale) { L.atras = [...(L.atras || []), st.objetos.length - 1]; registrar(); }
+  status(`"${nome}" separado` + (vale ? ' e marcado na frente da camada selecionada. Para a camada passar na frente das pessoas, desmarque "pessoa na frente".' : '. Selecione o texto e marque o objeto em Planos da foto.'));
+  desenhar();
+}
+btCantos.onclick = async () => {
+  if (!st.img) return status('Escolha uma foto primeiro.', true);
+  if (!cantos) { cantos = []; modoToqueObjeto = false; rotulos(); return status('Toque nos cantos do objeto, um por um, dando a volta nele (no certificado, os 4 cantos). Depois toque em Concluir.'); }
+  if (cantos.length < 3) return status('Marque pelo menos 3 cantos.', true);
+  const s = Math.min(1, 960 / Math.max(st.img.naturalWidth, st.img.naturalHeight)), c = document.createElement('canvas');
+  c.width = Math.round(st.img.naturalWidth * s); c.height = Math.round(st.img.naturalHeight * s); const g = c.getContext('2d');
+  g.fillStyle = '#fff'; g.beginPath(); cantos.forEach((p, i) => i ? g.lineTo(p.x * c.width, p.y * c.height) : g.moveTo(p.x * c.width, p.y * c.height)); g.closePath(); g.fill();
+  const feito = cantos.length; cantos = null; rotulos();
+  await objetoNovo(`Objeto marcado (${feito} cantos)`, await imagem(c.toDataURL('image/png')));
+};
+btCancelar.onclick = () => { cantos = null; rotulos(); desenhar(); status('Marcação cancelada.'); };
+btTocar.onclick = () => { if (!st.img) return status('Escolha uma foto primeiro.', true); cantos = null; modoToqueObjeto = !modoToqueObjeto; rotulos(); if (modoToqueObjeto) status('Toque no meio do objeto que você quer separar (ex.: o certificado).'); };
+const baixoAntesToqueObjeto = cv.onpointerdown;
+cv.onpointerdown = async e => {
+  if (cantos) {
+    e.preventDefault(); e.stopPropagation(); const p = local(e), q = pontoNaFoto(p);
+    cantos.push({ x: Math.max(0, Math.min(1, q.x)), y: Math.max(0, Math.min(1, q.y)), cx: p.x, cy: p.y });
+    rotulos(); render(ctx, { selecao: true }); marcarCantosNaTela(); return;
+  }
+  if (!modoToqueObjeto) return baixoAntesToqueObjeto && baixoAntesToqueObjeto.call(cv, e);
+  e.preventDefault(); e.stopPropagation(); modoToqueObjeto = false; rotulos();
+  const q = pontoNaFoto(local(e));
+  if (q.x < 0 || q.x > 1 || q.y < 0 || q.y > 1) return status('O toque caiu fora da foto.', true);
+  status('Separando o objeto tocado… (alguns segundos)');
+  try {
+    const r = await fetch('/api/posts/objeto-ponto', { method: 'POST', headers: { 'Content-Type': 'image/jpeg', 'X-Point': q.x.toFixed(4) + ',' + q.y.toFixed(4) }, body: await reduzida(st.img, 960) });
+    const j = await r.json(); if (!r.ok || j.error) throw new Error(j.error);
+    await objetoNovo(j.name, await imagem(j.mask));
+  } catch (err) { status('Não consegui separar: ' + err.message, true); }
+};
