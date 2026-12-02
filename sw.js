@@ -1,4 +1,4 @@
-const C='ps-app-202612011915', M='ps-modelos-1';
+const C='ps-app-202612021611', M='ps-modelos-1';
 const MODELOS=/\/(celular\/(modnet\.onnx|ort-wasm(-simd)?\.wasm|ort\.wasm\.min\.js|tf\/)|fonts\/)/;
 self.addEventListener('install',e=>self.skipWaiting());
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==C&&k!==M).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
