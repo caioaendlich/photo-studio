@@ -135,7 +135,7 @@ async function adicionarMidia(file, guardar = true, idFixo) {
   const v = await abrirVideo(url, file.name || 'o vídeo');
   const m = { id, file, url, nome: file.name || 'vídeo', dur: isFinite(v.duration) && v.duration > 0 ? v.duration : 10, vw: v.videoWidth, vh: v.videoHeight, thumbs: [], buf: undefined };
   M[id] = m; v.remove();
-  if (guardar) dbPut('midia:' + id, { file, nome: m.nome }).catch(() => {});
+  if (guardar) m.guardando = dbPut('midia:' + id, { file, nome: m.nome }).then(() => true, e => { console.warn('guardar vídeo', e); m.naoGuardou = String(e?.message || e); return false; });
   filaMiniaturas.push(m); rodarMiniaturas();
   return m;
 }
@@ -1011,7 +1011,8 @@ async function gerarLegendas({ silencioso = false } = {}) {
         ps.forEach((w, k) => { const de = a + (b - a) * acc / tot; acc += pes[k]; ws.push({ w, de, ate: a + (b - a) * acc / tot }); }); }
       if (!falaPlausivel(ws, T)) ws = ws.filter((w, i) => !repetidoEm(ws, i)); }
     ws = ws.filter(w => w.de < T); ws.forEach(w => { w.ate = Math.min(T, Math.max(w.ate, w.de + .08)); });
-    P.palavras = ws; progresso(); commit();
+    ws.forEach(w => { w.w = w.w.replace(/\blazer\b/gi, m => m[0] === 'L' ? 'Laser' : 'laser'); });
+    P.palavras = ws; if (!silencioso) progresso(); commit();
     if (!silencioso) { selecionar({ tipo: 'legenda' }); abrirPainel('legenda'); }
     if (!ws.length) await aviso('Não encontrei fala', 'O app ouviu o vídeo, mas não reconheceu palavras. Se há fala clara, tente de novo em Legendas com a opção "Mais precisa".');
     else if (!silencioso) status(ws.length + ' palavras na legenda. Toque no texto para corrigir.', false, 5000);
@@ -1083,7 +1084,11 @@ async function carregarMidias(p) {
   for (const id of ids) { progresso('Abrindo o projeto', 'Vídeo ' + (++k) + ' de ' + ids.length, k / ids.length); const r = await dbGet('midia:' + id); if (!r) continue;
     try { if (r.audio) { const m = { id, file: r.file, url: URL.createObjectURL(r.file), nome: r.nome, thumbs: [], buf: undefined }; M[id] = m; await bufDe(m); m.dur = m.buf?.duration || 0; }
       else await adicionarMidia(r.file, false, id); } catch {} }
-  p.clipes = p.clipes.filter(c => M[c.media]); if (p.musica && !M[p.musica.media]) p.musica = null; progresso();
+  progresso();
+  for (const id of ids) { if (M[id] || id === p.musica?.media) continue; // vídeo que o aparelho não guardou: pedir de novo
+    const f = await pedirArquivo('Falta um vídeo deste projeto', 'O iPhone não guardou o vídeo original deste projeto (falta de espaço ou limpeza do Safari). Escolha o mesmo vídeo de novo e a legenda, os textos e os cortes voltam como estavam.');
+    if (!f) break; progresso('Abrindo o projeto', 'Abrindo o vídeo…', .5); try { await adicionarMidia(f, true, id); } catch (e) { await aviso('Não abriu', String(e.message || e)); } progresso(); }
+  p.clipes = p.clipes.filter(c => M[c.media]); if (p.musica && !M[p.musica.media]) p.musica = null;
 }
 function aplicarFormato() { [W, H] = FORMATOS[P.formato] || FORMATOS['9:16']; tela.width = W; tela.height = H; glc.width = W; glc.height = H; }
 function limparEditor() {
@@ -1097,7 +1102,8 @@ function entrarEditor() {
 }
 async function abrirProjeto(id) {
   const s = await dbGet('proj:' + id).catch(() => null); if (!s) { await aviso('Projeto não encontrado', 'Este projeto não está mais guardado no aparelho.'); return mostrarProjetos(); }
-  limparEditor(); entrarEditor(); const p = JSON.parse(s); await carregarMidias(p);
+  limparEditor(); entrarEditor(); const p = JSON.parse(s), nAntes = p.clipes.length; await carregarMidias(p);
+  if (nAntes && !p.clipes.length) { history.back(); return; } // sem o vídeo, o projeto guardado fica intacto
   P = p; projAtual = id; ultimo = JSON.stringify(P); aplicarFormato(); atualizarTudo(); irPara(0);
   try { localStorage.setItem('ms-video-ultimo', id); } catch {}
 }
@@ -1106,6 +1112,7 @@ async function criarProjeto(files, story) {
   limparEditor(); projAtual = novoId('p'); P = novoProjeto(); P.nome = nomePadrao(story); if (story) P.story = { kwEstilo: 'atras', kwMax: 2 };
   entrarEditor(); aplicarFormato(); atualizarTudo(); await salvarAgora();
   st.storyPendente = story; await adicionarArquivos(files); st.storyPendente = false; await salvarAgora();
+  Promise.all(Object.values(M).map(m => m.guardando)).then(rs => { if (rs.some(r => r === false)) aviso('O vídeo não ficou guardado', 'O iPhone não deixou guardar o vídeo dentro do app (em geral, pouco espaço livre). Dá para editar e exportar normalmente agora; se sair do projeto, o app vai pedir o mesmo vídeo de novo ao reabrir.'); });
 }
 let saindo = false;
 async function sairEditor() {
@@ -1159,6 +1166,10 @@ $('painel').addEventListener('touchstart', e => { gP = $('painel').scrollTop <= 
 $('painel').addEventListener('touchend', e => { if (gP === null) return; const dy = e.changedTouches[0].clientY - gP; gP = null; if (dy > 60) fecharPainel(); }, { passive: true });
 $('prev').addEventListener('click', e => { if (e.target === $('prev') && st.painel) fecharPainel(); }); // toque no fundo da prévia fecha o painel
 
+async function pedirArquivo(tit, txt) {
+  const r = await aviso(tit, txt, [['Agora não', null], ['Escolher o vídeo', 'sim', true]]); if (r !== 'sim') return null;
+  return new Promise(ok => { const i = $('arqRelink'); i.onchange = () => { const f = i.files[0] || null; i.value = ''; ok(f); }; i.oncancel = () => ok(null); i.click(); });
+}
 function aviso(tit, txt, botoes = [['OK', null, true]]) {
   return new Promise(r => { $('avisoTit').textContent = tit; $('avisoTxt').textContent = txt;
     $('avisoB').innerHTML = botoes.map(([n, , pri], i) => `<button data-i="${i}" class="${pri ? 'pri' : ''}">${esc(n)}</button>`).join(''); $('aviso').hidden = false;
@@ -1262,7 +1273,7 @@ document.addEventListener('keydown', e => {
 });
 document.addEventListener('dragover', e => { e.preventDefault(); }); document.addEventListener('drop', e => { e.preventDefault(); if (e.dataTransfer.files.length) adicionarArquivos(e.dataTransfer.files); });
 window.addEventListener('resize', () => desenharTL());
-window.__videoLite = { get P() { return P; }, set P(v) { P = v; }, gerarLegendas, falaPlausivel, posicionarStory, segmentador, mascaraDe, bufDe, aacDoArquivo, criarProjeto, abrirProjeto, voltarProjetos, voltarUmNivel, mostrarProjetos, lerLista, salvarAgora, get projAtual() { return projAtual; }, aplicarPalavrasChave, modoStory, gruposPadrao, commit, atualizarTudo, st, M, V, total, camadas, desenhar, irPara, tocar, parar, acao, selecionar, abrirPainel, dividir, novoTexto, exportarQuadros, suportaWebCodecs, grupos };
+window.__videoLite = { get P() { return P; }, set P(v) { P = v; }, gerarLegendas, falaPlausivel, posicionarStory, segmentador, mascaraDe, bufDe, aacDoArquivo, criarProjeto, abrirProjeto, voltarProjetos, voltarUmNivel, mostrarProjetos, lerLista, salvarAgora, get projAtual() { return projAtual; }, get storyRodando() { return storyRodando; }, aplicarPalavrasChave, modoStory, gruposPadrao, commit, atualizarTudo, st, M, V, total, camadas, desenhar, irPara, tocar, parar, acao, selecionar, abrirPainel, dividir, novoTexto, exportarQuadros, suportaWebCodecs, grupos };
 botaoPlay(); botoesHist(); ultimo = JSON.stringify(P);
 $('icNovo').innerHTML = ic('novo'); $('icNovoStory').innerHTML = ic('story');
 try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
