@@ -151,6 +151,8 @@ async function rodarMiniaturas() {
       await seekV(v, t);
       const s = Math.max(72 / v.videoWidth, 128 / v.videoHeight); g.drawImage(v, (72 - v.videoWidth * s) / 2, (128 - v.videoHeight * s) / 2, v.videoWidth * s, v.videoHeight * s);
       m.thumbs.push({ t, src: c.toDataURL('image/jpeg', .6) });
+      if (k === Math.min(1, n - 1)) { const cc = document.createElement('canvas'); cc.width = 360; cc.height = 480; const s2 = Math.max(360 / v.videoWidth, 480 / v.videoHeight);
+        cc.getContext('2d').drawImage(v, (360 - v.videoWidth * s2) / 2, (480 - v.videoHeight * s2) / 2, v.videoWidth * s2, v.videoHeight * s2); m.capa = cc.toDataURL('image/jpeg', .8); if (projAtual) salvarDepois(); }
       if (k === 0 || k === n - 1 || k % 4 === 3) desenharTL();
     }
     v.remove(); desenharTL();
@@ -180,13 +182,13 @@ async function bufDe(m) { // áudio decodificado da mídia (null se não tiver s
   m._dec = (async () => {
     const ac = AC || new (window.AudioContext || window.webkitAudioContext)();
     const dec = ab => new Promise((ok, no) => { const r = ac.decodeAudioData(ab, ok, no); if (r && r.then) r.then(ok, no); });
-    try { m.buf = await dec(await m.file.arrayBuffer()); m.somPor = 'direto'; } catch { m.buf = null; }
-    if (!m.buf || picoDe(m.buf) < .002) { // iPhone: .mov com várias faixas de som ou formato que o Safari não abre direto
-      try { const adts = await aacDoContainer(await m.file.arrayBuffer()); if (adts) { const b = await dec(adts); if (b && (!m.buf || picoDe(b) > picoDe(m.buf))) { m.buf = b; m.somPor = 'faixa AAC'; } } }
-      catch (e) { console.warn('som do container', e); m.somErro = String(e.message || e); }
-    }
+    let buf = null;
+    // 1º: só a faixa AAC, lida do arquivo em pedaços (vídeo 4K do iPhone tem centenas de MB; carregar inteiro derruba o Safari)
+    try { const adts = await aacDoArquivo(m.file); if (adts) { buf = await dec(adts); m.somPor = 'faixa AAC'; } } catch (e) { console.warn('som do container', e); m.somErro = String(e.message || e); }
+    // 2º: arquivo inteiro, só quando é pequeno (mp3, m4a, vídeos curtos)
+    if ((!buf || picoDe(buf) < .002) && m.file.size < 120e6) { try { const b = await dec(await m.file.arrayBuffer()); if (b && (!buf || picoDe(b) > picoDe(buf))) { buf = b; m.somPor = 'direto'; } } catch (e) { m.somErro = (m.somErro ? m.somErro + '; ' : '') + String(e.message || e); } }
     if (ac !== AC && ac.close) ac.close();
-    return m.buf;
+    m.buf = buf; return buf;
   })();
   return m._dec;
 }
@@ -195,25 +197,31 @@ function picoDe(b) { let p = 0; for (let c = 0; c < b.numberOfChannels; c++) { c
 let mp4boxP = null;
 function carregarMp4box() { return mp4boxP ||= new Promise((ok, no) => { if (window.MP4Box) return ok(window.MP4Box); const s = document.createElement('script'); s.src = new URL('celular/mp4box.all.min.js', import.meta.url).href;
   s.onload = () => ok(window.MP4Box); s.onerror = () => { mp4boxP = null; no(new Error('não carreguei o leitor de .mov')); }; document.head.appendChild(s); }); }
-async function aacDoContainer(ab) { // tira a faixa AAC do .mov/.mp4 e devolve como .aac (ADTS), que o Safari decodifica
-  const MP4Box = await carregarMp4box(), f = MP4Box.createFile(), quadros = []; let faixa = null;
-  await new Promise((ok, no) => {
-    f.onError = e => no(new Error(String(e)));
-    f.onReady = info => { faixa = (info.audioTracks || []).find(t => /^mp4a/.test(t.codec)); if (!faixa) return ok(); f.setExtractionOptions(faixa.id, null, { nbSamples: 1e7 }); f.start(); };
-    f.onSamples = (id, u, ss) => { for (const x of ss) quadros.push(x.data); if (faixa && quadros.length >= faixa.nb_samples) ok(); };
-    ab.fileStart = 0; f.appendBuffer(ab); f.flush(); setTimeout(ok, 50);
-  });
-  if (!faixa || !quadros.length) return null;
+async function aacDoArquivo(file) { // tira a faixa AAC do .mov/.mp4 lendo só o índice e os trechos de som; devolve .aac (ADTS)
+  const MP4Box = await carregarMp4box(), f = MP4Box.createFile(); let info = null, erro = null;
+  f.onError = e => { erro = new Error(String(e)); }; f.onReady = i => { info = i; };
+  const PED = 1 << 20; let pos = 0, voltas = 0;
+  while (!info && !erro && pos < file.size && voltas++ < 4000) {
+    const ab = await file.slice(pos, pos + PED).arrayBuffer(); ab.fileStart = pos;
+    const prox = f.appendBuffer(ab); pos = (typeof prox === 'number' && prox > pos) ? prox : pos + ab.byteLength;
+  }
+  if (erro) throw erro; if (!info) return null;
+  const faixa = (info.audioTracks || []).find(t => /^mp4a/.test(t.codec)); if (!faixa) return null;
+  const trak = f.getTrackById(faixa.id), ss = trak.samples || []; if (!ss.length) return null;
   let aot = 2, sfi = 4, ch = faixa.audio?.channel_count || 2;
   const SR = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350];
   const sr = faixa.audio?.sample_rate || 44100; if (SR.includes(sr)) sfi = SR.indexOf(sr);
-  try { const e = f.getTrackById(faixa.id).mdia.minf.stbl.stsd.entries[0].esds.esd, dsi = (e.findDescriptor ? e.findDescriptor(4).findDescriptor(5) : e.descs[0].descs[0]).data;
+  try { const e = trak.mdia.minf.stbl.stsd.entries[0].esds.esd, dsi = (e.findDescriptor ? e.findDescriptor(4).findDescriptor(5) : e.descs[0].descs[0]).data;
     aot = dsi[0] >> 3; sfi = ((dsi[0] & 7) << 1) | (dsi[1] >> 7); const c = (dsi[1] >> 3) & 15; if (c) ch = c; } catch {}
   if (aot < 1 || aot > 4) aot = 2; ch = clamp(ch, 1, 7);
-  const tot = quadros.reduce((a, q) => a + q.length + 7, 0), out = new Uint8Array(tot); let o = 0;
-  for (const q of quadros) { const len = q.length + 7;
-    out[o] = 0xFF; out[o + 1] = 0xF1; out[o + 2] = ((aot - 1) << 6) | (sfi << 2) | (ch >> 2); out[o + 3] = ((ch & 3) << 6) | (len >> 11);
-    out[o + 4] = (len >> 3) & 0xFF; out[o + 5] = ((len & 7) << 5) | 0x1F; out[o + 6] = 0xFC; out.set(q, o + 7); o += len; }
+  const tot = ss.reduce((a, x) => a + x.size + 7, 0), out = new Uint8Array(tot); let o = 0;
+  for (let i = 0; i < ss.length;) { // amostras vizinhas no arquivo são lidas de uma vez
+    let j = i, fim = ss[i].offset + ss[i].size; while (j + 1 < ss.length && ss[j + 1].offset === fim && fim - ss[i].offset < 4e6) { j++; fim += ss[j].size; }
+    const d = new Uint8Array(await file.slice(ss[i].offset, fim).arrayBuffer()); let q = 0;
+    for (let k = i; k <= j; k++) { const n = ss[k].size, len = n + 7;
+      out[o] = 0xFF; out[o + 1] = 0xF1; out[o + 2] = ((aot - 1) << 6) | (sfi << 2) | (ch >> 2); out[o + 3] = ((ch & 3) << 6) | (len >> 11);
+      out[o + 4] = (len >> 3) & 0xFF; out[o + 5] = ((len & 7) << 5) | 0x1F; out[o + 6] = 0xFC; out.set(d.subarray(q, q + n), o + 7); o += len; q += n; }
+    i = j + 1; }
   return out.buffer;
 }
 
@@ -539,16 +547,27 @@ function aplicarPalavrasChave() {
       x: .5, y: atras ? c.kwYAtras : c?.kwY ?? .24, rot: 0, anim: 'aproximar', saida: 'sumir', de, ate }); fimAnt = ate; n++; }
   return n;
 }
+const diario = e => { try { e ? localStorage.setItem('ms-video-etapa', JSON.stringify({ e, t: Date.now() })) : localStorage.removeItem('ms-video-etapa'); } catch {} };
+let storyRodando = false;
 async function modoStory() {
   if (!P.clipes.length) { st.storyPendente = true; inserirEm = null; return $('arqMais').click(); }
-  st.storyPendente = false; parar(); P.story = P.story || { kwEstilo: 'atras', kwMax: 2 };
-  if (P.formato !== '9:16') mudarFormato('9:16');
-  P.leg = { ...P.leg, estilo: 'padrao', fonte: F_LEG, tam: 68, y: .70, caixaAlta: false, yManual: false };
-  progresso('Modo story', 'Preparando o recorte da pessoa…', .03); await segmentador();
-  progresso('Modo story', 'Procurando a pessoa e o lugar livre para a legenda…', .06); await posicionarStory();
-  const ok = await gerarLegendas({ silencioso: true });
-  const n = ok ? aplicarPalavrasChave() : 0; progresso(); commit(); atualizarTudo(); irPara(0);
-  if (ok) { selecionar(null); abrirPainel('story'); status(P.palavras.length + ' palavras na legenda' + (n ? ' e ' + n + (n > 1 ? ' palavras-chave.' : ' palavra-chave.') : '.') + ' Toque para ajustar.', false, 5000); }
+  if (storyRodando) return; storyRodando = true; st.storyPendente = false; parar();
+  let etapa = 'preparar', ok = false, n = 0;
+  const passo = (e, txt, p) => { etapa = e; diario(e); progresso('Modo story', txt, p); };
+  try {
+    P.story = P.story || { kwEstilo: 'atras', kwMax: 2 };
+    if (P.formato !== '9:16') mudarFormato('9:16');
+    P.leg = { ...P.leg, estilo: 'padrao', fonte: F_LEG, tam: 68, y: .70, caixaAlta: false, yManual: false };
+    passo('ler o som do vídeo', 'Lendo o som do vídeo…', .03); await prepararAudio();
+    passo('ouvir a fala e escrever a legenda', 'Escrevendo a legenda…', .1); ok = await gerarLegendas({ silencioso: true });
+    if (ok) { commit(); await salvarAgora().catch(() => {}); // a legenda fica guardada antes do recorte
+      passo('preparar o recorte da pessoa', 'Preparando o recorte da pessoa…', .8); await segmentador();
+      passo('achar a pessoa e o lugar da legenda', 'Procurando a pessoa e o lugar livre para a legenda…', .9); await posicionarStory();
+      etapa = 'escolher as palavras-chave'; n = aplicarPalavrasChave(); }
+  } catch (e) { console.error(e); progresso(); await aviso('O story parou', 'Parou ao ' + etapa + '.\nDetalhe: ' + (e.message || e)); }
+  finally { storyRodando = false; diario(null); progresso(); commit(); atualizarTudo(); irPara(0); salvarAgora().catch(() => {}); }
+  if (ok) { selecionar(null); const c0 = P.clipes[0], m0 = c0 && M[c0.media], fora = m0 && m0.vw && Math.abs(m0.vw / m0.vh - 9 / 16) > .03 && c0.modo === 'preencher';
+    status(P.palavras.length + ' palavras na legenda' + (n ? ' e ' + n + (n > 1 ? ' palavras-chave.' : ' palavra-chave.') : '.') + (fora ? ' O vídeo não é 9:16: preenchi a tela cortando as bordas (Enquadrar > Vídeo inteiro mostra tudo).' : ''), false, 7000); }
 }
 
 /* ================= áudio (o mesmo grafo toca a prévia e gera o arquivo) ================= */
@@ -593,6 +612,7 @@ let AC = null, fontesAtivas = [], relogio = null, raf = 0;
 async function tocar() {
   if (!P.clipes.length || st.tocando) return;
   if (st.t >= total() - 0.04) st.t = 0;
+  sessaoDeSom();
   if (!AC) AC = new (window.AudioContext || window.webkitAudioContext)();
   try { await AC.resume(); } catch {}
   st.tocando = true; botaoPlay();
@@ -626,8 +646,19 @@ function sincronizarVideos(t) {
     const v = V[l.c.id]; if (v && !v.paused) v.pause(); }
   podarVideos(t);
 }
+// iPhone com a chave no silencioso cala o WebAudio (ele entra como som "ambiente"). Declarar a sessão como reprodução
+// (iOS 16.4+) e, nos mais antigos, manter um <audio> mudo tocando, faz o som sair como num vídeo normal.
+let somMudo = null;
+function sessaoDeSom() {
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
+  try { if (!somMudo) { somMudo = document.createElement('audio'); somMudo.loop = true; somMudo.setAttribute('playsinline', '');
+      const n = 4410, b = new Uint8Array(44 + n * 2), dv = new DataView(b.buffer), W4 = (o, t) => [...t].forEach((c, i) => b[o + i] = c.charCodeAt(0));
+      W4(0, 'RIFF'); dv.setUint32(4, 36 + n * 2, true); W4(8, 'WAVEfmt '); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true); dv.setUint32(24, 44100, true); dv.setUint32(28, 88200, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true); W4(36, 'data'); dv.setUint32(40, n * 2, true);
+      somMudo.src = URL.createObjectURL(new Blob([b], { type: 'audio/wav' })); document.body.appendChild(somMudo); }
+    somMudo.play().catch(() => {}); } catch {}
+}
 function parar() {
-  st.tocando = false; cancelAnimationFrame(raf);
+  st.tocando = false; cancelAnimationFrame(raf); try { somMudo && somMudo.pause(); } catch {}
   fontesAtivas.forEach(s => { try { s.stop(); } catch {} }); fontesAtivas = [];
   Object.values(V).forEach(v => v.pause()); botaoPlay();
 }
@@ -952,8 +983,10 @@ async function gerarLegendas({ silencioso = false } = {}) {
   try {
     progresso('Legendas', 'Lendo o som do vídeo…', 0);
     await prepararAudio();
-    const T = total(), oc = new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(1, Math.ceil(T * 16000) + 1, 16000);
-    agendarAudio(oc, 0, 0, oc.destination, { semMusica: true }); const sb = await oc.startRendering(), audio = sb.getChannelData(0);
+    const T = total(), OC = window.OfflineAudioContext || window.webkitOfflineAudioContext; let sb, audio;
+    try { const oc = new OC(1, Math.ceil(T * 16000) + 1, 16000); agendarAudio(oc, 0, 0, oc.destination, { semMusica: true }); sb = await oc.startRendering(); audio = sb.getChannelData(0); }
+    catch (e) { const oc = new OC(1, Math.ceil(T * 48000) + 1, 48000); agendarAudio(oc, 0, 0, oc.destination, { semMusica: true }); sb = await oc.startRendering(); // aparelho que não renderiza em 16 kHz
+      const d = sb.getChannelData(0); audio = new Float32Array(Math.floor(d.length / 3)); for (let i = 0; i < audio.length; i++) audio[i] = (d[i * 3] + d[i * 3 + 1] + d[i * 3 + 2]) / 3; }
     if (picoDe(sb) < .002) { progresso(); const ms = P.clipes.map(c => M[c.media]).filter(Boolean);
       await aviso('O som do vídeo chegou mudo', 'O app não conseguiu ler o áudio deste vídeo, então não havia fala para legendar.\n\nDetalhe para o Claude: ' + ms.map(m => (m.nome || 'vídeo') + ': ' + (m.buf ? 'som lido (' + (m.somPor || '?') + ') mas sem volume' : 'som não lido' + (m.somErro ? ' (' + m.somErro + ')' : ''))).join('; ') + '. Volume dos takes: ' + P.clipes.map(c => Math.round(c.vol * 100) + '%').join(', ') + '.');
       return false; }
@@ -1034,7 +1067,7 @@ async function salvarAgora() {
   clearTimeout(tSalvar); if (!projAtual) return; const id = projAtual;
   await dbPut('proj:' + id, JSON.stringify(P));
   const lista = await lerLista(), i = lista.findIndex(p => p.id === id), m0 = P.clipes[0] && M[P.clipes[0].media];
-  const capa = m0?.thumbs?.length ? m0.thumbs[Math.min(1, m0.thumbs.length - 1)].src : lista[i]?.capa || '';
+  const capa = m0?.capa || lista[i]?.capa || (m0?.thumbs?.length ? m0.thumbs[Math.min(1, m0.thumbs.length - 1)].src : '');
   const meta = { id, nome: P.nome || 'Projeto', atualizado: Date.now(), dur: total(), n: P.clipes.length, capa, story: !!P.story };
   if (i >= 0) lista[i] = { ...lista[i], ...meta }; else lista.unshift(meta);
   lista.sort((a, b) => b.atualizado - a.atualizado); await dbPut('projs', lista);
@@ -1229,7 +1262,9 @@ document.addEventListener('keydown', e => {
 });
 document.addEventListener('dragover', e => { e.preventDefault(); }); document.addEventListener('drop', e => { e.preventDefault(); if (e.dataTransfer.files.length) adicionarArquivos(e.dataTransfer.files); });
 window.addEventListener('resize', () => desenharTL());
-window.__videoLite = { get P() { return P; }, set P(v) { P = v; }, gerarLegendas, falaPlausivel, posicionarStory, segmentador, mascaraDe, bufDe, aacDoContainer, criarProjeto, abrirProjeto, voltarProjetos, voltarUmNivel, mostrarProjetos, lerLista, salvarAgora, get projAtual() { return projAtual; }, aplicarPalavrasChave, modoStory, gruposPadrao, commit, atualizarTudo, st, M, V, total, camadas, desenhar, irPara, tocar, parar, acao, selecionar, abrirPainel, dividir, novoTexto, exportarQuadros, suportaWebCodecs, grupos };
+window.__videoLite = { get P() { return P; }, set P(v) { P = v; }, gerarLegendas, falaPlausivel, posicionarStory, segmentador, mascaraDe, bufDe, aacDoArquivo, criarProjeto, abrirProjeto, voltarProjetos, voltarUmNivel, mostrarProjetos, lerLista, salvarAgora, get projAtual() { return projAtual; }, aplicarPalavrasChave, modoStory, gruposPadrao, commit, atualizarTudo, st, M, V, total, camadas, desenhar, irPara, tocar, parar, acao, selecionar, abrirPainel, dividir, novoTexto, exportarQuadros, suportaWebCodecs, grupos };
 botaoPlay(); botoesHist(); ultimo = JSON.stringify(P);
 $('icNovo').innerHTML = ic('novo'); $('icNovoStory').innerHTML = ic('story');
-history.replaceState(null, ''); migrar().then(mostrarProjetos);
+try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
+history.replaceState(null, ''); migrar().then(mostrarProjetos).then(() => { // se o Safari fechou o app no meio do story, dizer em que etapa foi
+  try { const d = JSON.parse(localStorage.getItem('ms-video-etapa') || 'null'); if (d) { localStorage.removeItem('ms-video-etapa'); if (Date.now() - d.t < 864e5) aviso('O app fechou no meio do story', 'Da última vez o iPhone fechou a página ao ' + d.e + '. O projeto está guardado: abra-o e toque em Story > Refazer o story. Se repetir, mande este aviso para o Claude.'); } } catch {} });
