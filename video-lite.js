@@ -11,7 +11,7 @@ const $ = id => document.getElementById(id);
 /* ================= registro de diagnóstico (pedido de Caio, 02/12/2026) =================
    Cada etapa vai, na hora, para um canal reservado (ntfy.sh) que o Claude lê pelo Mac, e fica também no aparelho.
    Só dado técnico: etapa, tempo, memória, tamanho e formato do vídeo, erro. Nunca o vídeo, o nome do arquivo ou o texto da fala. */
-const VERSAO = '202612021823', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
+const VERSAO = 'teste6', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
 function reg(msg) {
   const l = '[' + VERSAO + ' ' + SESSAO + ' +' + ((Date.now() - T0) / 1000).toFixed(1) + 's] ' + msg; console.log(l);
   try { const a = JSON.parse(localStorage.getItem('ms-video-log') || '[]'); a.push(new Date().toISOString().slice(11, 19) + ' ' + l); localStorage.setItem('ms-video-log', JSON.stringify(a.slice(-80))); } catch {}
@@ -564,7 +564,7 @@ function aplicarPalavrasChave() {
 }
 const diario = e => { reg(e ? 'etapa: ' + e : 'story terminou'); try { e ? localStorage.setItem('ms-video-etapa', JSON.stringify({ e, t: Date.now() })) : localStorage.removeItem('ms-video-etapa'); } catch {} };
 let storyRodando = false;
-async function modoStory() {
+async function modoStory({ retomar = false } = {}) {
   if (!P.clipes.length) { st.storyPendente = true; inserirEm = null; return $('arqMais').click(); }
   if (storyRodando) return; storyRodando = true; st.storyPendente = false; parar();
   let etapa = 'preparar', ok = false, n = 0;
@@ -574,13 +574,16 @@ async function modoStory() {
     if (P.formato !== '9:16') mudarFormato('9:16');
     P.leg = { ...P.leg, estilo: 'padrao', fonte: F_LEG, tam: 68, y: .70, caixaAlta: false, yManual: false };
     passo('ler o som do vídeo', 'Lendo o som do vídeo…', .03); await prepararAudio();
-    passo('ouvir a fala e escrever a legenda', 'Escrevendo a legenda…', .1); ok = await gerarLegendas({ silencioso: true });
+    ls('ms-video-retomar', projAtual);
+    if (retomar && P.palavras.length) ok = true; // a legenda já estava guardada: segue do recorte
+    else { passo('ouvir a fala e escrever a legenda', 'Escrevendo a legenda…', .1); ok = await gerarLegendas({ silencioso: true }); }
     if (ok) { commit(); await salvarAgora().catch(() => {}); // a legenda fica guardada antes do recorte
-      passo('preparar o recorte da pessoa', 'Preparando o recorte da pessoa…', .8); await segmentador();
+      if (ls('ms-video-sem-recorte') === '1') reg('recorte da pessoa desligado neste aparelho (caiu antes)');
+      else { passo('preparar o recorte da pessoa', 'Preparando o recorte da pessoa…', .8); await segmentador(); }
       passo('achar a pessoa e o lugar da legenda', 'Procurando a pessoa e o lugar livre para a legenda…', .9); await posicionarStory();
       etapa = 'escolher as palavras-chave'; n = aplicarPalavrasChave(); reg('story: ' + P.palavras.length + ' palavras, ' + n + ' palavras-chave, recorte ' + (seg ? 'ok' : 'não carregou') + ', pessoa ' + P.clipes.map(c => c.temPessoa ? 'sim' : 'não').join(',')); }
   } catch (e) { console.error(e); reg('story FALHOU ao ' + etapa + ': ' + (e.message || e)); progresso(); await aviso('O story parou', 'Parou ao ' + etapa + '.\nDetalhe: ' + (e.message || e)); }
-  finally { storyRodando = false; diario(null); progresso(); commit(); atualizarTudo(); irPara(0); salvarAgora().catch(() => {}); }
+  finally { storyRodando = false; ls('ms-video-retomar', null); diario(null); progresso(); commit(); atualizarTudo(); irPara(0); salvarAgora().catch(() => {}); }
   if (ok) { selecionar(null); const c0 = P.clipes[0], m0 = c0 && M[c0.media], fora = m0 && m0.vw && Math.abs(m0.vw / m0.vh - 9 / 16) > .03 && c0.modo === 'preencher';
     avisarNaoGuardou();
     status(P.palavras.length + ' palavras na legenda' + (n ? ' e ' + n + (n > 1 ? ' palavras-chave.' : ' palavra-chave.') : '.') + (fora ? ' O vídeo não é 9:16: preenchi a tela cortando as bordas (Enquadrar > Vídeo inteiro mostra tudo).' : ''), false, 7000); }
@@ -993,7 +996,12 @@ function dividir() {
 function mudarFormato(f) { P.formato = f; [W, H] = FORMATOS[f]; tela.width = W; tela.height = H; glc.width = W; glc.height = H; }
 
 /* ---------- legenda automática ---------- */
-function ouvirNoWorker(audio, modelo) { // Whisper num worker: a memória do modelo volta inteira ao terminar
+// Motores de fala, do melhor para o mais leve. Se o Safari derrubar a página com um deles aberto, o app passa sozinho
+// para o seguinte e guarda a escolha no aparelho (o iPhone de Caio, Safari 26.6, cai com o onnxruntime novo).
+const MOTORES = [{ motor: 'v2', modelo: 'base', palavra: true }, { motor: 'v2', modelo: 'tiny', palavra: true }, { motor: 'v3', modelo: 'tiny', palavra: false }];
+const ls = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} return null; };
+const motorAtual = () => { const f = (location.search.match(/[?&]motor=(\d)/) || [])[1]; return clamp(+(f ?? ls('ms-video-motor-i') ?? 0) || 0, 0, MOTORES.length); };
+function ouvirNoWorker(audio, cfg) { // Whisper num worker: a memória do modelo volta inteira ao terminar
   return new Promise((ok, falha) => {
     let w; try { w = new Worker(new URL('celular/legenda-worker.js', import.meta.url), { type: 'module' }); } catch (e) { return falha(e); }
     const fim = (f, v) => { try { w.terminate(); } catch {} f(v); };
@@ -1004,13 +1012,14 @@ function ouvirNoWorker(audio, modelo) { // Whisper num worker: a memória do mod
       if (d.etapa) { reg('legenda: ' + d.etapa + ' · ' + d.mb + ' MB'); if (/aberto$/.test(d.etapa)) progresso('Legendas', 'Abrindo o modelo de fala…', 1); return; }
       if (d.ok) { reg('legenda: pronta, ' + d.ws.length + ' palavras · ' + d.mb + ' MB'); return fim(ok, d.ws); }
       if (d.erro) fim(falha, new Error(d.erro)); };
-    w.postMessage({ audio, modelo, base: new URL('celular/tf/', import.meta.url).href }, [audio.buffer]);
+    w.postMessage({ audio, modelo: cfg.modelo, base: new URL('celular/tf/', import.meta.url).href, motor: cfg.motor, semPalavra: !cfg.palavra }, [audio.buffer]);
   });
 }
 async function gerarLegendas({ silencioso = false } = {}) {
   if (!P.clipes.length) { status('Adicione os takes primeiro.', true); return false; }
-  let leve = false; try { leve = localStorage.getItem('ms-video-leve') === '1'; } catch {}
-  const modelo = leve ? 'tiny' : (st.modelo || 'base'); let etapa = 'ler o som do vídeo';
+  const mi = motorAtual();
+  if (mi >= MOTORES.length) { await aviso('Legenda indisponível neste aparelho', 'O Safari deste iPhone fechou a página com os três motores de fala. O registro já foi enviado ao Claude. O restante do app funciona normalmente.'); return false; }
+  const cfg = { ...MOTORES[mi] }; if (mi === 0 && st.modelo === 'small') cfg.modelo = 'small'; const modelo = cfg.motor + ' ' + cfg.modelo + (cfg.palavra ? ' palavra' : ' frase'); let etapa = 'ler o som do vídeo';
   try {
     progresso('Legendas', 'Lendo o som do vídeo…', 0);
     await prepararAudio();
@@ -1024,8 +1033,8 @@ async function gerarLegendas({ silencioso = false } = {}) {
       return false; }
     // libera o que pesa antes de abrir o modelo: vídeos abertos e miniaturas em andamento
     etapa = 'liberar memória'; while (miniRodando) await new Promise(r => setTimeout(r, 150)); Object.keys(V).forEach(soltarVideo); await new Promise(r => setTimeout(r, 120));
-    etapa = 'abrir o modelo de fala (' + modelo + ')'; diarioLeg(modelo); progresso('Legendas', 'Abrindo o modelo de fala…', 0);
-    let ws = await ouvirNoWorker(audio, modelo); diarioLeg(null);
+    etapa = 'abrir o modelo de fala (' + modelo + ')'; reg('motor de fala ' + mi + ': ' + modelo); diarioLeg(String(mi)); progresso('Legendas', 'Abrindo o modelo de fala…', 0);
+    let ws = await ouvirNoWorker(audio, cfg); diarioLeg(null);
     ws = ws.filter(w => w.de < T); ws.forEach(w => { w.ate = Math.min(T, Math.max(w.ate, w.de + .08)); w.w = w.w.replace(/\blazer\b/gi, m => m[0] === 'L' ? 'Laser' : 'laser'); });
     P.palavras = ws; if (!silencioso) progresso(); commit(); irPara(st.t);
     if (!silencioso) { selecionar({ tipo: 'legenda' }); abrirPainel('legenda'); }
@@ -1034,7 +1043,7 @@ async function gerarLegendas({ silencioso = false } = {}) {
     return ws.length > 0;
   } catch (e) { diarioLeg(null); progresso(); console.error(e); reg('legenda FALHOU ao ' + etapa + ': ' + (e.message || e)); await aviso('A legenda não saiu', 'Parou ao ' + etapa + '.\nDetalhe: ' + (e.message || e) + (/modelo/.test(etapa) ? '\n\nNa primeira vez o app baixa o modelo de fala. Confira a internet e tente de novo.' : '')); return false; }
 }
-// se o Safari derrubar a página com o modelo aberto, a próxima tentativa usa o modelo leve
+// se o Safari derrubar a página com o modelo aberto, a próxima tentativa usa o motor seguinte
 const diarioLeg = m => { try { m ? localStorage.setItem('ms-video-leg', m) : localStorage.removeItem('ms-video-leg'); } catch {} };
 const normW = w => String(w.w).toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 function repetidoEm(ws, i) { for (let n = 1; n <= 5; n++) { if (i - 2 * n < 0) continue; let ig = true; for (let k = 0; k < n; k++) if (normW(ws[i - n + k]) !== normW(ws[i - 2 * n + k]) || normW(ws[i - n + k]) !== normW(ws[i - 3 * n + k] || { w: '#' })) { ig = false; break; } if (ig) return true; } return false; }
@@ -1300,8 +1309,12 @@ try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } ca
 reg('abriu · ' + navigator.userAgent.replace(/Mozilla\/5.0 |AppleWebKit\S+ |\(KHTML, like Gecko\) /g, '') + ' · tela ' + screen.width + 'x' + screen.height + '@' + devicePixelRatio + ' · standalone ' + !!navigator.standalone + ' · audioSession ' + (navigator.audioSession ? navigator.audioSession.type : 'não tem'));
 try { navigator.storage?.estimate?.().then(e => reg('espaço: usa ' + Math.round((e.usage || 0) / 1e6) + ' MB de ' + Math.round((e.quota || 0) / 1e6) + ' MB')); } catch {}
 history.replaceState(null, ''); migrar().then(mostrarProjetos).then(() => { // se o Safari fechou o app no meio do story, dizer em que etapa foi e mandar o registro
-  try { const d = JSON.parse(localStorage.getItem('ms-video-etapa') || 'null'), leg = localStorage.getItem('ms-video-leg'); if (!d && !leg) return;
-    localStorage.removeItem('ms-video-etapa'); localStorage.removeItem('ms-video-leg');
-    const linhas = JSON.parse(localStorage.getItem('ms-video-log') || '[]'); reg('QUEDA ANTERIOR ao ' + (d?.e || 'legendar') + (leg ? ' com o modelo ' + leg : '') + ' · últimas linhas: ' + linhas.slice(-14, -2).map(l => l.replace(/^\S+ \[\S+ (\S+ \S+)\] /, '$1 ')).join(' | ').slice(0, 3000));
-    let extra = ''; if (leg === 'base' || leg === 'small') { localStorage.setItem('ms-video-leve', '1'); extra = ' Na próxima tentativa o app usa um modelo de fala mais leve.'; }
-    if (!d || Date.now() - d.t < 864e5) aviso('O app fechou no meio do story', 'Da última vez o iPhone fechou a página ao ' + (d?.e || 'escrever a legenda') + '. O registro técnico já foi enviado ao Claude.' + extra + ' O projeto está guardado: abra-o e toque em Story > Montar o story.'); } catch {} });
+  try { const d = JSON.parse(ls('ms-video-etapa') || 'null'), leg = ls('ms-video-leg'), proj = ls('ms-video-retomar'); if (!d && !leg) return;
+    ls('ms-video-etapa', null); ls('ms-video-leg', null); ls('ms-video-retomar', null);
+    const linhas = JSON.parse(ls('ms-video-log') || '[]'); reg('QUEDA ANTERIOR ao ' + (d?.e || 'legendar') + (leg !== null ? ' com o motor ' + leg : '') + ' · últimas linhas: ' + linhas.slice(-14, -2).map(l => l.replace(/^\S+ \[\S+ (\S+ \S+)\] /, '$1 ')).join(' | ').slice(0, 3000));
+    if (leg !== null) ls('ms-video-motor-i', String(+leg + 1)); else if (d && /recorte|pessoa/.test(d.e)) ls('ms-video-sem-recorte', '1');
+    // retoma sozinho o story no mesmo projeto, com o motor seguinte (no máximo 3 retomadas em 10 minutos)
+    const r = JSON.parse(ls('ms-video-retomadas') || '[]').filter(t => Date.now() - t < 6e5);
+    if (proj && d && Date.now() - d.t < 6e5 && r.length < 3) { r.push(Date.now()); ls('ms-video-retomadas', JSON.stringify(r)); reg('retomando o story sozinho (tentativa ' + r.length + ')');
+      status('O iPhone fechou a página no meio. Retomando o story com outro motor de fala…', false, 6000); abrirProjeto(proj).then(() => { if (P.clipes.length) modoStory({ retomar: true }); }); }
+    else if (!d || Date.now() - d.t < 864e5) aviso('O app fechou no meio do story', 'Da última vez o iPhone fechou a página ao ' + (d?.e || 'escrever a legenda') + '. O registro técnico já foi enviado ao Claude. O projeto está guardado: abra-o e toque em Story > Montar o story.'); } catch (e) { reg('ERRO na retomada: ' + (e.message || e)); } });

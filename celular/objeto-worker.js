@@ -15,7 +15,8 @@ self.onmessage = async ev => {
   try {
     const T = await import('./tf/transformers.min.js');
     T.env.allowLocalModels = false;
-    T.env.backends.onnx.wasm.wasmPaths = base;
+    // wasm simples (sem Asyncify): o "jsep" derruba a página no Safari 26.2+ (WebKit bug 304810)
+    T.env.backends.onnx.wasm.wasmPaths = { mjs: base + 'ort-wasm-simd-threaded.mjs', wasm: base + 'ort-wasm-simd-threaded.wasm' };
     T.env.backends.onnx.wasm.numThreads = 1;
     const id = 'onnx-community/sam2.1-hiera-tiny-ONNX';
     self.postMessage({ etapa: 'programa aberto', fase: 'Carregando o detector de objetos… (na primeira vez baixa cerca de 50 MB)' });
