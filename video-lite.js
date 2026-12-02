@@ -966,13 +966,18 @@ async function gerarLegendas({ silencioso = false } = {}) {
       modeloCarregado = modelo;
     }
     progresso('Legendas', 'Ouvindo os takes…', 1); etapa = 'ouvir a fala';
+    // palavra por palavra primeiro; se o modelo travar repetindo frase (acontece no iPhone), refaz por trecho e distribui as palavras
+    const op = { language: 'portuguese', task: 'transcribe', chunk_length_s: 30, stride_length_s: 5 };
     let ws = [];
-    try { const r = await transcritor(audio, { language: 'portuguese', task: 'transcribe', return_timestamps: 'word', chunk_length_s: 30, stride_length_s: 5 });
-      ws = (r.chunks || []).map(c => ({ w: c.text.trim(), de: c.timestamp[0] ?? 0, ate: c.timestamp[1] ?? (c.timestamp[0] + .3) })).filter(w => w.w); }
-    catch (e) { const r = await transcritor(audio, { language: 'portuguese', task: 'transcribe', return_timestamps: true, chunk_length_s: 30, stride_length_s: 5 });
-      for (const c of (r.chunks || [{ text: r.text, timestamp: [0, T] }])) { const ps = c.text.trim().split(/\s+/).filter(Boolean), a = c.timestamp[0] || 0, b = c.timestamp[1] ?? Math.min(T, a + ps.length * .35);
-        ps.forEach((w, k) => ws.push({ w, de: a + (b - a) * k / ps.length, ate: a + (b - a) * (k + 1) / ps.length })); } }
-    ws.forEach(w => { w.ate = Math.max(w.ate, w.de + .08); });
+    try { const r = await transcritor(audio, { ...op, return_timestamps: 'word' });
+      ws = (r.chunks || []).map(c => ({ w: c.text.trim(), de: c.timestamp[0] ?? 0, ate: c.timestamp[1] ?? (c.timestamp[0] + .3) })).filter(w => w.w); } catch (e) { console.warn(e); }
+    if (!falaPlausivel(ws, T)) { ws = [];
+      const r = await transcritor(audio, { ...op, return_timestamps: true }); let ant = '';
+      for (const c of (r.chunks || [{ text: r.text, timestamp: [0, T] }])) { const txt = c.text.trim(); if (!txt || txt === ant) continue; ant = txt;
+        const ps = txt.split(/\s+/).filter(Boolean), a = c.timestamp[0] || 0, b = Math.min(T, c.timestamp[1] ?? a + ps.length * .35), pes = ps.map(w => w.length + 2), tot = pes.reduce((x, y) => x + y, 0); let acc = 0;
+        ps.forEach((w, k) => { const de = a + (b - a) * acc / tot; acc += pes[k]; ws.push({ w, de, ate: a + (b - a) * acc / tot }); }); }
+      if (!falaPlausivel(ws, T)) ws = ws.filter((w, i) => !repetidoEm(ws, i)); }
+    ws = ws.filter(w => w.de < T); ws.forEach(w => { w.ate = Math.min(T, Math.max(w.ate, w.de + .08)); });
     P.palavras = ws; progresso(); commit();
     if (!silencioso) { selecionar({ tipo: 'legenda' }); abrirPainel('legenda'); }
     if (!ws.length) await aviso('Não encontrei fala', 'O app ouviu o vídeo, mas não reconheceu palavras. Se há fala clara, tente de novo em Legendas com a opção "Mais precisa".');
@@ -980,6 +985,10 @@ async function gerarLegendas({ silencioso = false } = {}) {
     return ws.length > 0;
   } catch (e) { progresso(); console.error(e); await aviso('A legenda não saiu', 'Parou ao ' + etapa + '.\nDetalhe: ' + (e.message || e) + (etapa === 'baixar o modelo de fala' ? '\n\nNa primeira vez o app baixa cerca de 80 MB. Confira a internet e tente de novo.' : '')); return false; }
 }
+const normW = w => String(w.w).toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+function repetidoEm(ws, i) { for (let n = 1; n <= 5; n++) { if (i - 2 * n < 0) continue; let ig = true; for (let k = 0; k < n; k++) if (normW(ws[i - n + k]) !== normW(ws[i - 2 * n + k]) || normW(ws[i - n + k]) !== normW(ws[i - 3 * n + k] || { w: '#' })) { ig = false; break; } if (ig) return true; } return false; }
+function falaPlausivel(ws, T) { if (!ws.length) return false; if (ws.length / Math.max(1, T) > 4.5) return false; if (ws.some(w => w.de > T + .5)) return false;
+  let rep = 0; for (let i = 0; i < ws.length; i++) if (repetidoEm(ws, i)) rep++; return rep < 3; }
 function editarGrupo(k, texto) {
   const g = grupos()[k]; if (!g) return; const ps = texto.trim().split(/\s+/).filter(Boolean), a = g.ps[0].de, b = g.ps[g.ps.length - 1].ate;
   const novas = ps.map((w, i) => ({ w, de: a + (b - a) * i / ps.length, ate: a + (b - a) * (i + 1) / ps.length }));
@@ -1220,7 +1229,7 @@ document.addEventListener('keydown', e => {
 });
 document.addEventListener('dragover', e => { e.preventDefault(); }); document.addEventListener('drop', e => { e.preventDefault(); if (e.dataTransfer.files.length) adicionarArquivos(e.dataTransfer.files); });
 window.addEventListener('resize', () => desenharTL());
-window.__videoLite = { get P() { return P; }, set P(v) { P = v; }, posicionarStory, segmentador, mascaraDe, bufDe, aacDoContainer, criarProjeto, abrirProjeto, voltarProjetos, voltarUmNivel, mostrarProjetos, lerLista, salvarAgora, get projAtual() { return projAtual; }, aplicarPalavrasChave, modoStory, gruposPadrao, commit, atualizarTudo, st, M, V, total, camadas, desenhar, irPara, tocar, parar, acao, selecionar, abrirPainel, dividir, novoTexto, exportarQuadros, suportaWebCodecs, grupos };
+window.__videoLite = { get P() { return P; }, set P(v) { P = v; }, gerarLegendas, falaPlausivel, posicionarStory, segmentador, mascaraDe, bufDe, aacDoContainer, criarProjeto, abrirProjeto, voltarProjetos, voltarUmNivel, mostrarProjetos, lerLista, salvarAgora, get projAtual() { return projAtual; }, aplicarPalavrasChave, modoStory, gruposPadrao, commit, atualizarTudo, st, M, V, total, camadas, desenhar, irPara, tocar, parar, acao, selecionar, abrirPainel, dividir, novoTexto, exportarQuadros, suportaWebCodecs, grupos };
 botaoPlay(); botoesHist(); ultimo = JSON.stringify(P);
 $('icNovo').innerHTML = ic('novo'); $('icNovoStory').innerHTML = ic('story');
 history.replaceState(null, ''); migrar().then(mostrarProjetos);
