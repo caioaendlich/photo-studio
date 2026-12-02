@@ -1169,7 +1169,7 @@ function voltarProjetos() {
 function voltarUmNivel() { if (!document.body.classList.contains('editor') || st.exportando || !$('prog').hidden) return; if (st.painel) return fecharPainel(); if (st.sel) return selecionar(null); voltarProjetos(); }
 window.addEventListener('popstate', () => {
   const s = history.state || {};
-  if (!s.fim && !$('fim').hidden) fecharFim();
+  if (!s.fim && !$('fimTela').hidden) fecharFim();
   if (!s.painel && st.painel) fecharPainelJa();
   if (!s.ed && document.body.classList.contains('editor')) { if (st.exportando) { history.pushState({ ed: 1 }, ''); return; } sairEditor(); }
 });
@@ -1335,9 +1335,9 @@ function mostrarFim(blob, info) {
   $('fimDados').innerHTML = [['Resolução', info.w + ' × ' + info.h + (info.rebaixado ? ' (o aparelho não fez a resolução pedida)' : '')], ['Quadros por segundo', info.fps], ['Qualidade', (info.bps / 1e6).toFixed(0) + ' Mbps (' + EXP_Q.find(q => q[0] === info.q)[1] + ')'],
     ['Duração', (m ? m + ' min ' : '') + sg + ' s'], ['Tamanho', (blob.size / 1e6).toFixed(1) + ' MB'], ['Som', semSom ? 'SEM SOM no arquivo (os takes estão mudos ou sem volume)' : info.conf?.ok ? 'conferido dentro do arquivo (AAC)' : info.som ? 'incluído (' + (info.som.codec === 'aac' ? 'AAC' : 'Opus') + ')' : 'incluído'],
     ['Tempo de exportação', Math.round(info.seg) + ' s']].map(([a, b]) => `<div><span>${a}</span><b${a === 'Som' && semSom ? ' style="color:#ffb7ad"' : ''}>${esc(String(b))}</b></div>`).join('');
-  $('fim').hidden = false; if (!history.state?.fim) history.pushState({ ed: 1, fim: 1 }, '');
+  $('fimTela').hidden = false; if (!history.state?.fim) history.pushState({ ed: 1, fim: 1 }, '');
 }
-function fecharFim() { $('fim').hidden = true; try { $('fimVideo').pause(); } catch {} }
+function fecharFim() { $('fimTela').hidden = true; try { $('fimVideo').pause(); } catch {} }
 async function compartilharFim(tipo) { if (!fimAtual) return;
   if (navigator.canShare && navigator.canShare({ files: [fimAtual.arq] })) { try { await navigator.share({ files: [fimAtual.arq] }); reg('finalização: folha de compartilhar aberta (' + tipo + ')'); return; } catch (err) { if (err.name === 'AbortError') return; reg('finalização: compartilhar falhou: ' + (err.message || err)); } }
   baixarFim(); }
