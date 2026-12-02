@@ -1004,7 +1004,7 @@ function ouvirNoWorker(audio, modelo) { // Whisper num worker: a memória do mod
       if (d.etapa) { reg('legenda: ' + d.etapa + ' · ' + d.mb + ' MB'); if (/aberto$/.test(d.etapa)) progresso('Legendas', 'Abrindo o modelo de fala…', 1); return; }
       if (d.ok) { reg('legenda: pronta, ' + d.ws.length + ' palavras · ' + d.mb + ' MB'); return fim(ok, d.ws); }
       if (d.erro) fim(falha, new Error(d.erro)); };
-    w.postMessage({ audio, modelo, base: new URL('celular/tf/', import.meta.url).href, motor: /[?&]v3/.test(location.search) ? 'v3' : 'v2', semPalavra: !/[?&]palavra/.test(location.search) }, [audio.buffer]);
+    w.postMessage({ audio, modelo, base: new URL('celular/tf/', import.meta.url).href, motor: /[?&]v3/.test(location.search) ? 'v3' : 'v2', semPalavra: !/[?&]palavra/.test(location.search), arena: /[?&]arena/.test(location.search) }, [audio.buffer]);
   });
 }
 async function gerarLegendas({ silencioso = false } = {}) {

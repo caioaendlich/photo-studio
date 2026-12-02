@@ -19,7 +19,7 @@ function cortes(a, sr) { // trechos de até 29 s, cortando no ponto mais silenci
   return out;
 }
 self.onmessage = async ev => {
-  const { audio, modelo, base, motor, semPalavra } = ev.data, sr = 16000, diz = (etapa, extra = {}) => self.postMessage({ etapa, mb: mb(), ...extra });
+  const { audio, modelo, base, motor, semPalavra, arena } = ev.data, sr = 16000, diz = (etapa, extra = {}) => self.postMessage({ etapa, mb: mb(), ...extra });
   try {
     // Motor: transformers.js 2.17 com onnxruntime 1.14 (wasm pequeno, sem Asyncify). O Safari 26.2+ (iOS 26) estoura a memória
     // ao compilar o wasm dos onnxruntime novos e o iPhone fecha a página (WebKit bug 304810, onnxruntime issue 26827).
@@ -32,9 +32,10 @@ self.onmessage = async ev => {
     } else { const T = await import('./tf2/transformers.min.js'); T.env.allowLocalModels = false; T.env.backends.onnx.wasm.numThreads = 1; T.env.backends.onnx.wasm.proxy = false;
       T.env.backends.onnx.wasm.wasmPaths = base.replace(/tf\/$/, 'tf2/');
       diz('programa de fala aberto (v2)');
-      if (!palavra) tr = await T.pipeline('automatic-speech-recognition', 'Xenova/whisper-' + modelo, { quantized: true, progress_callback: prog });
-      else try { tr = await T.pipeline('automatic-speech-recognition', 'Xenova/whisper-' + modelo, { quantized: true, revision: 'output_attentions', progress_callback: prog }); }
-      catch (e) { diz('sem a versão palavra a palavra: ' + (e.message || e)); palavra = false; tr = await T.pipeline('automatic-speech-recognition', 'Xenova/whisper-' + modelo, { quantized: true, progress_callback: prog }); } }
+      const SO = arena ? {} : { enableCpuMemArena: false, enableMemPattern: false };
+      if (!palavra) tr = await T.pipeline('automatic-speech-recognition', 'Xenova/whisper-' + modelo, { quantized: true, session_options: SO, progress_callback: prog });
+      else try { tr = await T.pipeline('automatic-speech-recognition', 'Xenova/whisper-' + modelo, { quantized: true, session_options: SO, revision: 'output_attentions', progress_callback: prog }); }
+      catch (e) { diz('sem a versão palavra a palavra: ' + (e.message || e)); palavra = false; tr = await T.pipeline('automatic-speech-recognition', 'Xenova/whisper-' + modelo, { quantized: true, session_options: SO, progress_callback: prog }); } }
     diz('modelo ' + modelo + ' aberto');
     const op = { language: 'portuguese', task: 'transcribe' }, ws = [], cs = cortes(audio, sr);
     for (let k = 0; k < cs.length; k++) { const [a, b] = cs[k], t0 = a / sr, T1 = (b - a) / sr, tre = audio.subarray(a, b); let w = null, modo = 'palavra';
