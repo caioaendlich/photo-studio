@@ -925,7 +925,8 @@ function atualizarPainel() {
   else if (f === 'exportar') { const e = expCalc();
     h = `<h4>Exportar</h4><p class="nota">Resolução</p>${chips('expRes', EXP_RES, e.res)}<p class="nota">Quadros por segundo</p>${chips('expFps', EXP_FPS, e.fps)}<p class="nota">Qualidade (bitrate)</p>${chips('expQ', EXP_Q, e.q)}
       <p class="nota" style="margin-top:10px">Sai em <b>${e.w} × ${e.h}</b>, ${e.fps} quadros por segundo, ${(e.bps / 1e6).toFixed(0)} Mbps, MP4 (H.264 + AAC). Arquivo de cerca de <b>${e.mb < 10 ? e.mb.toFixed(1) : Math.round(e.mb)} MB</b> para ${Math.round(total())} s de vídeo.</p>
-      <button class="exp" data-b="exportarAgora" style="width:100%;justify-content:center;margin-top:6px;padding:14px">${ic('exportar')} Exportar vídeo</button>`; }
+      <button class="exp" data-b="exportarAgora" style="width:100%;justify-content:center;margin-top:6px;padding:14px">${ic('exportar')} Exportar vídeo</button>
+      <button data-b="testeAparelho" style="width:100%;margin-top:10px">Testar este aparelho (4 s, envia o resultado ao Claude)</button>`; }
   else if (f === 'formato') h = `<h4>Formato</h4>${chips('formato', Object.keys(FORMATOS).map(k => [k, k + (k === '9:16' ? ' · Reels e story' : k === '4:5' ? ' · feed' : k === '1:1' ? ' · quadrado' : ' · horizontal')]), P.formato)}`;
   el.innerHTML = `<button class="puxador" data-b="fecharP">${ic('baixo')}<span>Voltar à linha do tempo</span></button><button class="fecharP" data-b="fecharP" title="Fechar">${ic('ok')}</button>` + h;
   if (f === 'cor' && o) miniLooks(o);
@@ -989,6 +990,7 @@ $('painel').addEventListener('click', e => {
   else if (a === 'gerarLeg') return gerarLegendas();
   else if (a === 'aplicarStory') return modoStory();
   else if (a === 'exportarAgora') return exportarAgora();
+  else if (a === 'testeAparelho') return testeDoAparelho();
   else if (a === 'soPalavras') { aplicarPalavrasChave(); }
   else if (a === 'escolherMusica') return $('arqMusica').click();
   else if (a === 'mAqui') P.musica.de = st.t;
@@ -1257,8 +1259,9 @@ async function exportarAgora() {
     ajustarTela(e.es);
     const r = cfg ? await exportarQuadros(cfg, e) : await exportarTempoReal();
     if (!r) { reg('exportação: cancelada'); status('Exportação cancelada.'); return; }
-    const blob = r.blob || r; info = { ...info, ...(r.info || {}), caminho: cfg ? 'quadro a quadro' : 'tempo real', tamanho: blob.size, seg: (performance.now() - t0) / 1000, dur: total() };
-    reg('exportação: pronta por ' + info.caminho + ', ' + (blob.size / 1e6).toFixed(1) + ' MB em ' + info.seg.toFixed(0) + ' s · som: ' + (info.som ? 'pico ' + info.som.pico.toFixed(3) + ', ' + info.som.pacotes + ' pacotes ' + info.som.codec : 'sem informação') + (info.quadros ? ' · ' + info.quadros + ' quadros, ' + info.buscas + ' buscas' : ''));
+    const blob = r.blob || r; progresso('Exportando', 'Conferindo o som dentro do arquivo…', 1); const conf = blob.type.includes('mp4') ? await conferirSom(blob) : null;
+    info = { ...info, conf, ...(r.info || {}), caminho: cfg ? 'quadro a quadro' : 'tempo real', tamanho: blob.size, seg: (performance.now() - t0) / 1000, dur: total() };
+    reg('exportação: pronta por ' + info.caminho + ', ' + (blob.size / 1e6).toFixed(1) + ' MB em ' + info.seg.toFixed(0) + ' s · som no arquivo: ' + (conf ? (conf.ok ? 'ok pico ' + conf.pico.toFixed(3) : 'FALHOU ' + (conf.motivo || 'mudo')) : 'não conferido') + ' · mixado: ' + (info.som ? 'pico ' + info.som.pico.toFixed(3) + ', ' + info.som.pacotes + ' pacotes ' + info.som.codec : 'sem informação') + (info.quadros ? ' · ' + info.quadros + ' quadros, ' + info.buscas + ' buscas' : ''));
     progresso(); mostrarFim(blob, info);
   } catch (err) { console.error(err); reg('exportação FALHOU: ' + (err.message || err)); progresso(); await aviso('A exportação falhou', String(err.message || err)); }
   finally { progresso(); st.exportando = false; st.sel = sel; ajustarTela(1); irPara(st.t); }
@@ -1271,7 +1274,7 @@ async function seekExato(v, t) { // busca e espera o quadro novo estar de fato p
   if (pintou) { const veio = await pintou; seekExato.n = (seekExato.n || 0) + 1; if (!veio) seekExato.f = (seekExato.f || 0) + 1; if (seekExato.n === 6 && seekExato.f >= 5) { rvfcOk = false; reg('exportação: o aparelho não avisa o quadro pintado; seguindo só pelo fim da busca'); } }
 }
 async function exportarQuadros({ vc, ac }, e) {
-  const T = total(), fps = e.fps, N = Math.max(1, Math.round(T * fps)), sr = 48000; let nAud = 0, nVid = 0, buscas = 0;
+  const T = Math.min(total(), e.limite || 1e9), fps = e.fps, N = Math.max(1, Math.round(T * fps)), sr = 48000; let nAud = 0, nVid = 0, buscas = 0;
   const mux = new Muxer({ target: new ArrayBufferTarget(), video: { codec: 'avc', width: e.w, height: e.h, frameRate: fps }, audio: { codec: ac.mux, numberOfChannels: 2, sampleRate: sr }, fastStart: 'in-memory', firstTimestampBehavior: 'offset' });
   let falha = null;
   const ve = new VideoEncoder({ output: (c, m) => { nVid++; mux.addVideoChunk(c, m); }, error: err => falha = err }); ve.configure(vc);
@@ -1301,16 +1304,36 @@ async function exportarQuadros({ vc, ac }, e) {
   await ve.flush(); mux.finalize(); if (falha) throw falha;
   return { blob: new Blob([mux.target.buffer], { type: 'video/mp4' }), info: { som: { pico, pacotes: nAud, codec: ac.mux }, quadros: nVid, buscas } };
 }
+async function conferirSom(blob) { // abre o arquivo exportado e mede o som que ficou gravado nele
+  try { const adts = await aacDoArquivo(blob, {}); if (!adts) return { ok: false, motivo: 'sem faixa AAC no arquivo' };
+    const ac = AC || new (window.AudioContext || window.webkitAudioContext)(), b = await new Promise((ok, no) => { const r = ac.decodeAudioData(adts, ok, no); if (r && r.then) r.then(ok, no); });
+    return { ok: picoDe(b) >= .002, pico: picoDe(b), dur: b.duration }; } catch (err) { return { ok: null, motivo: String(err.message || err) }; }
+}
+async function testeDoAparelho() { // roda no próprio iPhone um trecho curto e manda os números ao Claude pelo registro
+  if (!P.clipes.length || st.exportando) return; parar(); fecharPainelJa(); st.exportando = true; cancelar = false; const linhas = [], diz = t => { linhas.push(t); reg('TESTE ' + t); };
+  try {
+    progresso('Teste do aparelho', 'Conferindo o que o iPhone suporta…', .05);
+    diz('WebCodecs: vídeo ' + (typeof VideoEncoder !== 'undefined') + ', som ' + (typeof AudioEncoder !== 'undefined') + ', rVFC ' + !!HTMLVideoElement.prototype.requestVideoFrameCallback);
+    for (const [res, fps] of [['1080', 60], ['1080', 30], ['2160', 60], ['2160', 30], ['720', 60]]) { const e = expCalc({ res, fps, q: 'alta' }), c = await suportaWebCodecs(e); diz(res + 'p' + fps + ': ' + (c ? c.vc.codec + ' + ' + c.ac.mux : 'NÃO suportado')); }
+    progresso('Teste do aparelho', 'Lendo o som…', .15); await prepararAudio();
+    diz('som dos takes: ' + P.clipes.slice(0, 4).map(c => { const m = M[c.media]; return m?.buf ? 'pico ' + picoDe(m.buf).toFixed(3) + ' (' + m.somPor + ', ' + (m.fps || 0).toFixed(1) + ' qps)' : 'NÃO LIDO ' + (m?.somErro || ''); }).join('; '));
+    const e = { ...expCalc(), limite: 4 }, cfg = await suportaWebCodecs(e); if (!cfg) { diz('exportação padrão não suportada: cairia na gravação em tempo real'); }
+    else { ajustarTela(e.es); const t0 = performance.now(), r = await exportarQuadros(cfg, e), seg = (performance.now() - t0) / 1000;
+      if (r) { const c = await conferirSom(r.blob); diz('exportou 4 s em ' + e.w + 'x' + e.h + ' a ' + e.fps + ' qps: ' + seg.toFixed(1) + ' s, ' + (r.blob.size / 1e6).toFixed(1) + ' MB, ' + r.info.quadros + ' quadros, ' + r.info.buscas + ' buscas, aviso de quadro ' + (rvfcOk ? 'ok' : 'não veio') + ' · som mixado pico ' + r.info.som.pico.toFixed(3) + ', ' + r.info.som.pacotes + ' pacotes · som NO ARQUIVO: ' + (c.ok ? 'ok, pico ' + c.pico.toFixed(3) + ', ' + c.dur.toFixed(1) + ' s' : 'FALHOU ' + (c.motivo || 'mudo'))); } }
+    progresso(); await aviso('Teste enviado ao Claude', linhas.join('\n'));
+  } catch (err) { diz('FALHOU: ' + (err.message || err)); progresso(); await aviso('O teste parou', linhas.join('\n')); }
+  finally { progresso(); st.exportando = false; ajustarTela(1); irPara(st.t); }
+}
 /* ---------- tela de finalização ---------- */
 let fimAtual = null;
 function mostrarFim(blob, info) {
   if (fimAtual) URL.revokeObjectURL(fimAtual.url);
   const ext = blob.type.includes('mp4') ? 'mp4' : 'webm', nome = `${(P.nome || 'video').replace(/[^\p{L}\p{N} _-]/gu, '').trim().replace(/\s+/g, '-') || 'video'}-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.${ext}`;
   fimAtual = { blob, nome, url: URL.createObjectURL(blob), arq: new File([blob], nome, { type: blob.type }) };
-  const semSom = info.som && info.som.pico < .002, m = Math.floor(info.dur / 60), sg = Math.round(info.dur % 60);
+  const semSom = (info.conf && info.conf.ok === false) || (info.som && info.som.pico < .002), m = Math.floor(info.dur / 60), sg = Math.round(info.dur % 60);
   $('fimVideo').src = fimAtual.url;
   $('fimDados').innerHTML = [['Resolução', info.w + ' × ' + info.h + (info.rebaixado ? ' (o aparelho não fez a resolução pedida)' : '')], ['Quadros por segundo', info.fps], ['Qualidade', (info.bps / 1e6).toFixed(0) + ' Mbps (' + EXP_Q.find(q => q[0] === info.q)[1] + ')'],
-    ['Duração', (m ? m + ' min ' : '') + sg + ' s'], ['Tamanho', (blob.size / 1e6).toFixed(1) + ' MB'], ['Som', semSom ? 'SEM SOM: os takes estão mudos' : info.som ? 'incluído (' + (info.som.codec === 'aac' ? 'AAC' : 'Opus') + ')' : 'incluído'],
+    ['Duração', (m ? m + ' min ' : '') + sg + ' s'], ['Tamanho', (blob.size / 1e6).toFixed(1) + ' MB'], ['Som', semSom ? 'SEM SOM no arquivo (os takes estão mudos ou sem volume)' : info.conf?.ok ? 'conferido dentro do arquivo (AAC)' : info.som ? 'incluído (' + (info.som.codec === 'aac' ? 'AAC' : 'Opus') + ')' : 'incluído'],
     ['Tempo de exportação', Math.round(info.seg) + ' s']].map(([a, b]) => `<div><span>${a}</span><b${a === 'Som' && semSom ? ' style="color:#ffb7ad"' : ''}>${esc(String(b))}</b></div>`).join('');
   $('fim').hidden = false; if (!history.state?.fim) history.pushState({ ed: 1, fim: 1 }, '');
 }
