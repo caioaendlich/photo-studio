@@ -1,5 +1,5 @@
-const C='ps-app-202612021823', M='ps-modelos-1';
-const MODELOS=/\/(celular\/(modnet\.onnx|ort-wasm(-simd)?\.wasm|ort\.wasm\.min\.js|tf\/|mp\/|mp4box\.all\.min\.js)|fonts\/)/;
+const C='ps-app-202612021853', M='ps-modelos-1';
+const MODELOS=/\/(celular\/(modnet\.onnx|ort-wasm(-simd)?\.wasm|ort\.wasm\.min\.js|tf\/|tf2\/|mp\/|mp4box\.all\.min\.js)|fonts\/)/;
 self.addEventListener('install',e=>self.skipWaiting());
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==C&&k!==M).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',e=>{const r=e.request;if(r.method!=='GET')return;const u=new URL(r.url);if(u.origin!==location.origin)return;
