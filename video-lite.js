@@ -11,7 +11,7 @@ const $ = id => document.getElementById(id);
 /* ================= registro de diagnóstico (pedido de Caio, 02/12/2026) =================
    Cada etapa vai, na hora, para um canal reservado (ntfy.sh) que o Claude lê pelo Mac, e fica também no aparelho.
    Só dado técnico: etapa, tempo, memória, tamanho e formato do vídeo, erro. Nunca o vídeo, o nome do arquivo ou o texto da fala. */
-const VERSAO = '202612021823', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
+const VERSAO = 'teste5', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
 function reg(msg) {
   const l = '[' + VERSAO + ' ' + SESSAO + ' +' + ((Date.now() - T0) / 1000).toFixed(1) + 's] ' + msg; console.log(l);
   try { const a = JSON.parse(localStorage.getItem('ms-video-log') || '[]'); a.push(new Date().toISOString().slice(11, 19) + ' ' + l); localStorage.setItem('ms-video-log', JSON.stringify(a.slice(-80))); } catch {}
@@ -1004,12 +1004,12 @@ function ouvirNoWorker(audio, modelo) { // Whisper num worker: a memória do mod
       if (d.etapa) { reg('legenda: ' + d.etapa + ' · ' + d.mb + ' MB'); if (/aberto$/.test(d.etapa)) progresso('Legendas', 'Abrindo o modelo de fala…', 1); return; }
       if (d.ok) { reg('legenda: pronta, ' + d.ws.length + ' palavras · ' + d.mb + ' MB'); return fim(ok, d.ws); }
       if (d.erro) fim(falha, new Error(d.erro)); };
-    w.postMessage({ audio, modelo, base: new URL('celular/tf/', import.meta.url).href }, [audio.buffer]);
+    w.postMessage({ audio, modelo, base: new URL('celular/tf/', import.meta.url).href, motor: /[?&]v3/.test(location.search) ? 'v3' : 'v2' }, [audio.buffer]);
   });
 }
 async function gerarLegendas({ silencioso = false } = {}) {
   if (!P.clipes.length) { status('Adicione os takes primeiro.', true); return false; }
-  let leve = false; try { leve = localStorage.getItem('ms-video-leve') === '1'; } catch {}
+  let leve = false; try { if (localStorage.getItem('ms-video-leve') === '1' && localStorage.getItem('ms-video-leve-v') !== '2') localStorage.removeItem('ms-video-leve'); leve = localStorage.getItem('ms-video-leve') === '1'; } catch {}
   const modelo = leve ? 'tiny' : (st.modelo || 'base'); let etapa = 'ler o som do vídeo';
   try {
     progresso('Legendas', 'Lendo o som do vídeo…', 0);
@@ -1303,5 +1303,5 @@ history.replaceState(null, ''); migrar().then(mostrarProjetos).then(() => { // s
   try { const d = JSON.parse(localStorage.getItem('ms-video-etapa') || 'null'), leg = localStorage.getItem('ms-video-leg'); if (!d && !leg) return;
     localStorage.removeItem('ms-video-etapa'); localStorage.removeItem('ms-video-leg');
     const linhas = JSON.parse(localStorage.getItem('ms-video-log') || '[]'); reg('QUEDA ANTERIOR ao ' + (d?.e || 'legendar') + (leg ? ' com o modelo ' + leg : '') + ' · últimas linhas: ' + linhas.slice(-14, -2).map(l => l.replace(/^\S+ \[\S+ (\S+ \S+)\] /, '$1 ')).join(' | ').slice(0, 3000));
-    let extra = ''; if (leg === 'base' || leg === 'small') { localStorage.setItem('ms-video-leve', '1'); extra = ' Na próxima tentativa o app usa um modelo de fala mais leve.'; }
+    let extra = ''; if (leg === 'base' || leg === 'small') { localStorage.setItem('ms-video-leve', '1'); localStorage.setItem('ms-video-leve-v', '2'); extra = ' Na próxima tentativa o app usa um modelo de fala mais leve.'; }
     if (!d || Date.now() - d.t < 864e5) aviso('O app fechou no meio do story', 'Da última vez o iPhone fechou a página ao ' + (d?.e || 'escrever a legenda') + '. O registro técnico já foi enviado ao Claude.' + extra + ' O projeto está guardado: abra-o e toque em Story > Montar o story.'); } catch {} });

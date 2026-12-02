@@ -19,19 +19,26 @@ function cortes(a, sr) { // trechos de até 29 s, cortando no ponto mais silenci
   return out;
 }
 self.onmessage = async ev => {
-  const { audio, modelo, base } = ev.data, sr = 16000, diz = (etapa, extra = {}) => self.postMessage({ etapa, mb: mb(), ...extra });
+  const { audio, modelo, base, motor } = ev.data, sr = 16000, diz = (etapa, extra = {}) => self.postMessage({ etapa, mb: mb(), ...extra });
   try {
-    const T = await import('./tf/transformers.min.js');
-    T.env.allowLocalModels = false; T.env.backends.onnx.wasm.wasmPaths = base; T.env.backends.onnx.wasm.numThreads = 1;
-    diz('programa de fala aberto');
-    let ultimo = 0;
-    const tr = await T.pipeline('automatic-speech-recognition', 'Xenova/whisper-' + modelo, { dtype: 'q8', device: 'wasm', session_options: { enableCpuMemArena: false, enableMemPattern: false },
-      progress_callback: p => { if (p.status === 'progress' && p.total && Date.now() - ultimo > 200) { ultimo = Date.now(); self.postMessage({ baixando: p.loaded / p.total }); } else if (p.status === 'done') diz('baixado ' + String(p.file || '').split('/').pop()); } });
+    // Motor: transformers.js 2.17 com onnxruntime 1.14 (wasm pequeno, sem Asyncify). O Safari 26.2+ (iOS 26) estoura a memória
+    // ao compilar o wasm dos onnxruntime novos e o iPhone fecha a página (WebKit bug 304810, onnxruntime issue 26827).
+    let tr, ultimo = 0, palavra = true;
+    const prog = p => { if (p.status === 'progress' && p.total && Date.now() - ultimo > 200) { ultimo = Date.now(); self.postMessage({ baixando: p.loaded / p.total }); } else if (p.status === 'done' && /onnx$/.test(p.file || '')) diz('baixado ' + String(p.file || '').split('/').pop()); };
+    if (motor === 'v3') { const T = await import('./tf/transformers.min.js'); T.env.allowLocalModels = false; T.env.backends.onnx.wasm.numThreads = 1;
+      T.env.backends.onnx.wasm.wasmPaths = { mjs: base + 'ort-wasm-simd-threaded.mjs', wasm: base + 'ort-wasm-simd-threaded.wasm' };
+      diz('programa de fala aberto (v3, wasm simples)');
+      tr = await T.pipeline('automatic-speech-recognition', 'Xenova/whisper-' + modelo, { dtype: 'q8', device: 'wasm', session_options: { enableCpuMemArena: false, enableMemPattern: false }, progress_callback: prog });
+    } else { const T = await import('./tf2/transformers.min.js'); T.env.allowLocalModels = false; T.env.backends.onnx.wasm.numThreads = 1; T.env.backends.onnx.wasm.proxy = false;
+      T.env.backends.onnx.wasm.wasmPaths = base.replace(/tf\/$/, 'tf2/');
+      diz('programa de fala aberto (v2)');
+      try { tr = await T.pipeline('automatic-speech-recognition', 'Xenova/whisper-' + modelo, { quantized: true, revision: 'output_attentions', progress_callback: prog }); }
+      catch (e) { diz('sem a versão palavra a palavra: ' + (e.message || e)); palavra = false; tr = await T.pipeline('automatic-speech-recognition', 'Xenova/whisper-' + modelo, { quantized: true, progress_callback: prog }); } }
     diz('modelo ' + modelo + ' aberto');
     const op = { language: 'portuguese', task: 'transcribe' }, ws = [], cs = cortes(audio, sr);
     for (let k = 0; k < cs.length; k++) { const [a, b] = cs[k], t0 = a / sr, T1 = (b - a) / sr, tre = audio.subarray(a, b); let w = null, modo = 'palavra';
       self.postMessage({ ouvindo: k / cs.length, k, n: cs.length });
-      try { const r = await tr(tre, { ...op, return_timestamps: 'word' });
+      if (palavra) try { const r = await tr(tre, { ...op, return_timestamps: 'word' });
         w = (r.chunks || []).map(c => ({ w: c.text.trim(), de: c.timestamp[0] ?? 0, ate: c.timestamp[1] ?? ((c.timestamp[0] ?? 0) + .3) })).filter(x => x.w); } catch (e) { diz('trecho ' + (k + 1) + ': palavra a palavra falhou: ' + (e.message || e)); w = null; }
       if (!w || !plausivel(w, T1)) { modo = 'frase'; w = [];
         const r = await tr(tre, { ...op, return_timestamps: true }); let ant = '';
