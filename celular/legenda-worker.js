@@ -19,11 +19,11 @@ function cortes(a, sr) { // trechos de até 29 s, cortando no ponto mais silenci
   return out;
 }
 self.onmessage = async ev => {
-  const { audio, modelo, base, motor } = ev.data, sr = 16000, diz = (etapa, extra = {}) => self.postMessage({ etapa, mb: mb(), ...extra });
+  const { audio, modelo, base, motor, semPalavra } = ev.data, sr = 16000, diz = (etapa, extra = {}) => self.postMessage({ etapa, mb: mb(), ...extra });
   try {
     // Motor: transformers.js 2.17 com onnxruntime 1.14 (wasm pequeno, sem Asyncify). O Safari 26.2+ (iOS 26) estoura a memória
     // ao compilar o wasm dos onnxruntime novos e o iPhone fecha a página (WebKit bug 304810, onnxruntime issue 26827).
-    let tr, ultimo = 0, palavra = true;
+    let tr, ultimo = 0, palavra = !semPalavra;
     const prog = p => { if (p.status === 'progress' && p.total && Date.now() - ultimo > 200) { ultimo = Date.now(); self.postMessage({ baixando: p.loaded / p.total }); } else if (p.status === 'done' && /onnx$/.test(p.file || '')) diz('baixado ' + String(p.file || '').split('/').pop()); };
     if (motor === 'v3') { const T = await import('./tf/transformers.min.js'); T.env.allowLocalModels = false; T.env.backends.onnx.wasm.numThreads = 1;
       T.env.backends.onnx.wasm.wasmPaths = { mjs: base + 'ort-wasm-simd-threaded.mjs', wasm: base + 'ort-wasm-simd-threaded.wasm' };
@@ -32,7 +32,8 @@ self.onmessage = async ev => {
     } else { const T = await import('./tf2/transformers.min.js'); T.env.allowLocalModels = false; T.env.backends.onnx.wasm.numThreads = 1; T.env.backends.onnx.wasm.proxy = false;
       T.env.backends.onnx.wasm.wasmPaths = base.replace(/tf\/$/, 'tf2/');
       diz('programa de fala aberto (v2)');
-      try { tr = await T.pipeline('automatic-speech-recognition', 'Xenova/whisper-' + modelo, { quantized: true, revision: 'output_attentions', progress_callback: prog }); }
+      if (!palavra) tr = await T.pipeline('automatic-speech-recognition', 'Xenova/whisper-' + modelo, { quantized: true, progress_callback: prog });
+      else try { tr = await T.pipeline('automatic-speech-recognition', 'Xenova/whisper-' + modelo, { quantized: true, revision: 'output_attentions', progress_callback: prog }); }
       catch (e) { diz('sem a versão palavra a palavra: ' + (e.message || e)); palavra = false; tr = await T.pipeline('automatic-speech-recognition', 'Xenova/whisper-' + modelo, { quantized: true, progress_callback: prog }); } }
     diz('modelo ' + modelo + ' aberto');
     const op = { language: 'portuguese', task: 'transcribe' }, ws = [], cs = cortes(audio, sr);

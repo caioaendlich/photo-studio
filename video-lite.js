@@ -1004,13 +1004,13 @@ function ouvirNoWorker(audio, modelo) { // Whisper num worker: a memória do mod
       if (d.etapa) { reg('legenda: ' + d.etapa + ' · ' + d.mb + ' MB'); if (/aberto$/.test(d.etapa)) progresso('Legendas', 'Abrindo o modelo de fala…', 1); return; }
       if (d.ok) { reg('legenda: pronta, ' + d.ws.length + ' palavras · ' + d.mb + ' MB'); return fim(ok, d.ws); }
       if (d.erro) fim(falha, new Error(d.erro)); };
-    w.postMessage({ audio, modelo, base: new URL('celular/tf/', import.meta.url).href, motor: /[?&]v3/.test(location.search) ? 'v3' : 'v2' }, [audio.buffer]);
+    w.postMessage({ audio, modelo, base: new URL('celular/tf/', import.meta.url).href, motor: /[?&]v3/.test(location.search) ? 'v3' : 'v2', semPalavra: !/[?&]palavra/.test(location.search) }, [audio.buffer]);
   });
 }
 async function gerarLegendas({ silencioso = false } = {}) {
   if (!P.clipes.length) { status('Adicione os takes primeiro.', true); return false; }
   let leve = false; try { if (localStorage.getItem('ms-video-leve') === '1' && localStorage.getItem('ms-video-leve-v') !== '2') localStorage.removeItem('ms-video-leve'); leve = localStorage.getItem('ms-video-leve') === '1'; } catch {}
-  const modelo = leve ? 'tiny' : (st.modelo || 'base'); let etapa = 'ler o som do vídeo';
+  const modelo = /[?&]tiny/.test(location.search) || leve ? 'tiny' : (st.modelo || 'base'); let etapa = 'ler o som do vídeo';
   try {
     progresso('Legendas', 'Lendo o som do vídeo…', 0);
     await prepararAudio();
