@@ -567,6 +567,7 @@ async function modoStory() {
   } catch (e) { console.error(e); progresso(); await aviso('O story parou', 'Parou ao ' + etapa + '.\nDetalhe: ' + (e.message || e)); }
   finally { storyRodando = false; diario(null); progresso(); commit(); atualizarTudo(); irPara(0); salvarAgora().catch(() => {}); }
   if (ok) { selecionar(null); const c0 = P.clipes[0], m0 = c0 && M[c0.media], fora = m0 && m0.vw && Math.abs(m0.vw / m0.vh - 9 / 16) > .03 && c0.modo === 'preencher';
+    avisarNaoGuardou();
     status(P.palavras.length + ' palavras na legenda' + (n ? ' e ' + n + (n > 1 ? ' palavras-chave.' : ' palavra-chave.') : '.') + (fora ? ' O vídeo não é 9:16: preenchi a tela cortando as bordas (Enquadrar > Vídeo inteiro mostra tudo).' : ''), false, 7000); }
 }
 
@@ -1112,7 +1113,7 @@ async function criarProjeto(files, story) {
   limparEditor(); projAtual = novoId('p'); P = novoProjeto(); P.nome = nomePadrao(story); if (story) P.story = { kwEstilo: 'atras', kwMax: 2 };
   entrarEditor(); aplicarFormato(); atualizarTudo(); await salvarAgora();
   st.storyPendente = story; await adicionarArquivos(files); st.storyPendente = false; await salvarAgora();
-  Promise.all(Object.values(M).map(m => m.guardando)).then(rs => { if (rs.some(r => r === false)) aviso('O vídeo não ficou guardado', 'O iPhone não deixou guardar o vídeo dentro do app (em geral, pouco espaço livre). Dá para editar e exportar normalmente agora; se sair do projeto, o app vai pedir o mesmo vídeo de novo ao reabrir.'); });
+  if (!story) avisarNaoGuardou();
 }
 let saindo = false;
 async function sairEditor() {
@@ -1166,6 +1167,9 @@ $('painel').addEventListener('touchstart', e => { gP = $('painel').scrollTop <= 
 $('painel').addEventListener('touchend', e => { if (gP === null) return; const dy = e.changedTouches[0].clientY - gP; gP = null; if (dy > 60) fecharPainel(); }, { passive: true });
 $('prev').addEventListener('click', e => { if (e.target === $('prev') && st.painel) fecharPainel(); }); // toque no fundo da prévia fecha o painel
 
+let avisouGuardar = false;
+async function avisarNaoGuardou() { const rs = await Promise.all(Object.values(M).map(m => m.guardando)); if (avisouGuardar || !rs.some(r => r === false)) return; avisouGuardar = true;
+  aviso('O vídeo não ficou guardado', 'O iPhone não deixou guardar o vídeo dentro do app (em geral, pouco espaço livre). Dá para editar e exportar normalmente agora; se sair do projeto, o app vai pedir o mesmo vídeo de novo ao reabrir.'); }
 async function pedirArquivo(tit, txt) {
   const r = await aviso(tit, txt, [['Agora não', null], ['Escolher o vídeo', 'sim', true]]); if (r !== 'sim') return null;
   return new Promise(ok => { const i = $('arqRelink'); i.onchange = () => { const f = i.files[0] || null; i.value = ''; ok(f); }; i.oncancel = () => ok(null); i.click(); });
