@@ -19,11 +19,14 @@ function cortes(a, sr) { // trechos de até 29 s, cortando no ponto mais silenci
   return out;
 }
 self.onmessage = async ev => {
-  const { audio, modelo, base } = ev.data, sr = 16000, diz = (etapa, extra = {}) => self.postMessage({ etapa, mb: mb(), ...extra });
+  const { audio, modelo, base, jsep } = ev.data, sr = 16000, diz = (etapa, extra = {}) => self.postMessage({ etapa, mb: mb(), ...extra });
   try {
     const T = await import('./tf/transformers.min.js');
-    T.env.allowLocalModels = false; T.env.backends.onnx.wasm.wasmPaths = base; T.env.backends.onnx.wasm.numThreads = 1;
-    diz('programa de fala aberto');
+    T.env.allowLocalModels = false; T.env.backends.onnx.wasm.numThreads = 1;
+    // Safari 26.2+ (iOS 26) estoura a memória ao compilar o wasm "jsep" (com Asyncify) do onnxruntime e o iPhone fecha a página
+    // (WebKit bug 304810, onnxruntime issue 26827). O wasm simples, sem Asyncify, da mesma versão não passa por isso.
+    T.env.backends.onnx.wasm.wasmPaths = jsep ? base : { mjs: base + 'ort-wasm-simd-threaded.mjs', wasm: base + 'ort-wasm-simd-threaded.wasm' };
+    diz('programa de fala aberto (' + (jsep ? 'jsep' : 'wasm simples') + ')');
     let ultimo = 0;
     const tr = await T.pipeline('automatic-speech-recognition', 'Xenova/whisper-' + modelo, { dtype: 'q8', device: 'wasm', session_options: { enableCpuMemArena: false, enableMemPattern: false },
       progress_callback: p => { if (p.status === 'progress' && p.total && Date.now() - ultimo > 200) { ultimo = Date.now(); self.postMessage({ baixando: p.loaded / p.total }); } else if (p.status === 'done') diz('baixado ' + String(p.file || '').split('/').pop()); } });
