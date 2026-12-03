@@ -1759,6 +1759,24 @@ async function antesDepoisFoto(files) {
     status('Antes e depois pronto. ANTES e DEPOIS são textos: toque para mudar fonte, cor e lugar.');
   } catch { status('Não consegui abrir as duas fotos. Tente JPG ou PNG.', true); }
 }
+// Conferência das regras do Caio na foto (mesma família do Video Studio e do Vídeo do celular, Caio 03/12/2026)
+function conferirFoto() {
+  const out = [], add = (estado, txt) => out.push([estado, txt]); if (!st.img) return [['aviso', 'Escolha uma foto primeiro.']];
+  const w = W(), h = H(), story = st.formato === 'story', camadas = st.camadas.filter(L => !L.oculto && L._box);
+  const zonas = story ? [[0, 0, w, 230], [0, h - 380, w, h], [w - 140, 880, w, h - 380]] : [];
+  const caixa = L => { const b = L._box; return [b.x - b.w / 2, b.y - b.h / 2, b.x + b.w / 2, b.y + b.h / 2]; };
+  const nome = L => '"' + String(L.texto || L.nome || L.forma || 'camada').split('\n')[0].slice(0, 22) + '"';
+  if (story) { const z = camadas.filter(L => { const r = caixa(L); return zonas.some(q => r[0] < q[2] && r[2] > q[0] && r[1] < q[3] && r[3] > q[1]); });
+    add(z.length ? 'aviso' : 'ok', z.length ? 'Na zona do Instagram (perfil, resposta ou botões): ' + z.map(nome).join(', ') : 'Nada nas zonas do Instagram.'); }
+  const m = Math.round(w * .045), borda = camadas.filter(L => L.tipo === 'texto' || L.tipo === 'molde').filter(L => { const r = caixa(L); return r[0] < m || r[1] < m || r[2] > w - m || r[3] > h - m; });
+  add(borda.length ? 'aviso' : 'ok', borda.length ? 'Texto colado na borda: ' + borda.map(nome).join(', ') : 'Textos com margem.');
+  const textos = camadas.filter(L => L.tipo === 'texto' || L.tipo === 'molde');
+  add(textos.length > 4 ? 'aviso' : 'ok', textos.length > 4 ? textos.length + ' textos na peça: confira se não está carregado.' : 'Quantidade de texto leve.');
+  add('olho', 'Nenhum texto cobre rosto em primeiro plano.'); add('olho', 'Nenhuma marca de aparelho aparece.'); add('olho', 'Paciente sem autorização de imagem com os olhos borrados.'); add('olho', 'Nenhuma frase banal.');
+  return out;
+}
+$('conferirFoto').onclick = () => { const cor = { ok: '#9be38a', aviso: '#ffcf6b', olho: '#9fb4ff' }, nomeE = { ok: 'ok', aviso: 'atenção', olho: 'no olho' };
+  $('conferenciaFoto').innerHTML = conferirFoto().map(([e, t]) => `<div style="display:flex;gap:8px;padding:5px 0;border-bottom:1px solid #ffffff14;font-size:12px"><b style="color:${cor[e]};min-width:56px">${nomeE[e]}</b><span>${t.replace(/[<>&]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' }[c]))}</span></div>`).join(''); };
 $('antesDepoisFoto').onchange = async e => { const f = [...(e.target.files || [])]; e.target.value = ''; await antesDepoisFoto(f); };
 let fileDragDepth = 0;
 const arrastaArquivo = e => Array.from(e.dataTransfer?.types || []).includes('Files');

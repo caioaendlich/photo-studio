@@ -143,7 +143,8 @@ export function conferir(P, L, T) {
   // regras que só o olho decide
   add('sem_marca', 'olho', 'Nenhuma marca de aparelho aparece.');
   add('texto_fora_do_rosto', 'olho', 'Nenhum texto cobre rosto em primeiro plano.');
-  add('olhos_borrados', 'olho', 'Rosto de paciente sem autorização de imagem com os olhos borrados.');
+  const nOlhos = [...P.clipes, ...(P.camadas || [])].filter(c => c.olhos).length;
+  add('olhos_borrados', 'olho', nOlhos ? `Olhos borrados em ${nOlhos} trecho(s): conferir se pegou o rosto certo.` : 'Rosto de paciente sem autorização de imagem com os olhos borrados.');
   return out;
 }
 export const resumo = itens => { const n = e => itens.filter(i => i.estado === e).length; return `${n('ok')} ok · ${n('aviso')} avisos · ${n('olho')} para conferir no olho`; };

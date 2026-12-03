@@ -14,7 +14,7 @@ const $ = id => document.getElementById(id);
 /* ================= registro de diagnóstico (pedido de Caio, 02/12/2026) =================
    Cada etapa vai, na hora, para um canal reservado (ntfy.sh) que o Claude lê pelo Mac, e fica também no aparelho.
    Só dado técnico: etapa, tempo, memória, tamanho e formato do vídeo, erro. Nunca o vídeo, o nome do arquivo ou o texto da fala. */
-const VERSAO = '202612030043', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
+const VERSAO = '202612030107', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
 function reg(msg) {
   const l = '[' + VERSAO + ' ' + SESSAO + ' +' + ((Date.now() - T0) / 1000).toFixed(1) + 's] ' + msg; console.log(l);
   try { const a = JSON.parse(localStorage.getItem('ms-video-log') || '[]'); a.push(new Date().toISOString().slice(11, 19) + ' ' + l); localStorage.setItem('ms-video-log', JSON.stringify(a.slice(-80))); } catch {}
@@ -181,6 +181,8 @@ function rotulosAD(c, criar) { // cria ou reposiciona os textos ANTES e DEPOIS d
 function sincronizarRotulos() { // rótulo acompanha o bloco; bloco apagado leva os rótulos
   P.textos = P.textos.filter(t => !t.ad || P.clipes.some(c => c.id === t.ad.clip));
   for (const c of P.clipes) if (ehAD(c)) rotulosAD(c, false);
+  const rc = P.clipes.find(c => c.respiro), Lr = rc && layout().find(l => l.c.id === rc.id);   // título do respiro acompanha o B-roll do respiro
+  for (const t of P.textos) if (t.respiro) { if (!Lr) delete t.respiro; else { t.de = Lr.ini; t.ate = Lr.ini + Lr.d; } }
 }
 const radC = [0, 1].map(() => { const c = document.createElement('canvas'); return { c, g: c.getContext('2d') }; });
 function cobrir(g, img, x, y, w, h) { const s = Math.max(w / img.naturalWidth, h / img.naturalHeight), dw = img.naturalWidth * s, dh = img.naturalHeight * s;
@@ -419,6 +421,7 @@ function desenhar(t = st.t, exportando = false) {
     });
     brollsEm(t).forEach((l, k) => { const v = V[l.c.id]; if (!v || v.readyState < 2) return; const src = quadroDe(v, 2 + (k % 2), maxLado); if (src) pintarClipe(l.c, src, { alfa: alfaBroll(l.c, t) }); });
     ctx.drawImage(glc, 0, 0, W, H);
+    borrarOlhos(t, cs);
     if (veu) { ctx.fillStyle = `rgba(${veu.cor},${veu.a})`; ctx.fillRect(0, 0, W, H); }
   } else { ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H); cs.forEach(l => { const v = V[l.c.id]; if (v && v.videoWidth) { const s = Math.max(W / v.videoWidth, H / v.videoHeight) * l.c.zoom; ctx.drawImage(v, W / 2 + l.c.x * W - v.videoWidth * s / 2, H / 2 + l.c.y * H - v.videoHeight * s / 2, v.videoWidth * s, v.videoHeight * s); } }); }
   if (!cs.length) { ctx.fillStyle = '#0b0c0b'; ctx.fillRect(0, 0, W, H); }
@@ -555,6 +558,14 @@ function legendaPadrao(g) { // padroes/legenda.json: Noto Sans ExtraCondensed Bl
 }
 
 /* ================= modo story: legenda padrão no lugar livre + palavra-chave com estilo ================= */
+// Kit editorial do Video Studio (padroes/kit.json) como estilos de texto comuns: o texto continua texto, editável (Caio, 03/12/2026)
+const KIT = {
+  titulo: { nome: 'Título', fonte: 1, tam: 150, caixaAlta: true, larg: .86, estilo: 'suave', anim: 'palavra', saida: 'sumir', y: .42 },
+  destaque_central: { nome: 'Destaque central', fonte: 1, tam: 120, caixaAlta: true, larg: .84, estilo: 'suave', anim: 'aproximar', saida: 'sumir', y: .53 },
+  nome: { nome: 'Nome de pessoa', fonte: 2, tam: 62, caixaAlta: false, larg: .8, estilo: 'sombra', anim: 'surgir', saida: 'sumir', y: .2 },
+  etiqueta: { nome: 'Etiqueta de procedimento', fonte: 5, tam: 52, caixaAlta: true, larg: .8, estilo: 'suave', anim: 'surgir', saida: 'sumir', y: .16 },
+  chamada: { nome: 'Chamada final', fonte: 1, tam: 110, caixaAlta: true, larg: .84, estilo: 'suave', anim: 'aproximar', saida: 'nenhuma', y: .5 }
+};
 const KW = { // estilos de palavra-chave (mesma família dos destaques do Video Studio)
   atras: { nome: 'Atrás da pessoa', fonte: F_SIXCAPS, tam: 440, caixaAlta: true, larg: .94, estilo: 'suave', atras: true },
   letreiro: { nome: 'Letreiro', fonte: F_SIXCAPS, tam: 330, caixaAlta: true, larg: .9, estilo: 'suave' },
@@ -592,6 +603,40 @@ function segmentador() {
       return seg;
     } catch (e) { console.warn('recorte da pessoa', e); reg('recorte FALHOU: ' + (e.message || e)); return null; }
   })();
+}
+/* ---------- olhos borrados (paciente sem autorização de imagem; Video Studio: eye_blur.py), no aparelho ---------- */
+let rostoP = null, rosto = null;
+function detectorRosto() {
+  return rostoP ||= (async () => {
+    try { const base = new URL('celular/mp', import.meta.url).href, { FilesetResolver, FaceLandmarker } = await import('./celular/mp/vision_bundle.mjs');
+      let wasm = base; try { const r = await fetch(base + '/vision_wasm_internal.wasm', { method: 'HEAD' }); if (!r.ok) throw 0; } catch { wasm = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.2.3/wasm'; }
+      const fs = await FilesetResolver.forVisionTasks(wasm), op = d => ({ baseOptions: { modelAssetPath: base + '/face_landmarker.task', delegate: d }, runningMode: 'IMAGE', numFaces: 4 });
+      try { rosto = await FaceLandmarker.createFromOptions(fs, op('GPU')); } catch { rosto = await FaceLandmarker.createFromOptions(fs, op('CPU')); }
+      return rosto; } catch (e) { reg('olhos: detector FALHOU ' + (e.message || e)); return null; } })();
+}
+const OLHO_E = [33, 133, 159, 145, 160, 144, 158, 153, 246, 7], OLHO_D = [263, 362, 386, 374, 387, 373, 385, 380, 466, 249];
+const rIn = document.createElement('canvas'), rG = rIn.getContext('2d'), pix = document.createElement('canvas'), pixG = pix.getContext('2d');
+let olhosUlt = null;
+function caixasOlhos(t, modo) { // faixas dos olhos de cada rosto, em unidades do quadro (W × H)
+  if (!rosto) return []; if (olhosUlt && st.tocando && Math.abs(olhosUlt.t - t) < .07 && olhosUlt.modo === modo) return olhosUlt.cx;
+  const sw = 384, sh = Math.round(384 * H / W); if (rIn.width !== sw || rIn.height !== sh) { rIn.width = sw; rIn.height = sh; }
+  rG.drawImage(tela, 0, 0, sw, sh); let faces = [];
+  try { faces = rosto.detect(rIn).faceLandmarks || []; } catch {}
+  let cx = faces.map(f => { const pts = [...OLHO_E, ...OLHO_D].map(i => f[i]); const xs = pts.map(p => p.x * W), ys = pts.map(p => p.y * H);
+    const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), mx = (x1 - x0) * .22, my = Math.max((y1 - y0) * .9, (x1 - x0) * .14);
+    return { x: x0 - mx, y: y0 - my, w: x1 - x0 + 2 * mx, h: y1 - y0 + 2 * my, cy: (y0 + y1) / 2 }; });
+  if (modo === 'baixo' && cx.length > 1) cx = [cx.reduce((a, b) => b.cy > a.cy ? b : a)];
+  if (modo === 'cima' && cx.length > 1) cx = [cx.reduce((a, b) => b.cy < a.cy ? b : a)];
+  olhosUlt = { t, modo, cx }; return cx;
+}
+function borrarOlhos(t, cs) {
+  const bs = brollsEm(t), topo = bs.length ? bs[bs.length - 1].c : cs.length ? cs[cs.length - 1].c : null, modo = topo?.olhos; if (!modo) return;
+  if (!rosto) { detectorRosto().then(r => r && pedirDesenho()); return; }
+  for (const b of caixasOlhos(t, modo)) { const n = Math.max(4, Math.round(b.w / 40)), m = Math.max(2, Math.round(n * b.h / b.w));
+    if (pix.width !== n || pix.height !== m) { pix.width = n; pix.height = m; } pixG.imageSmoothingEnabled = true;
+    pixG.drawImage(tela, b.x * ES, b.y * ES, b.w * ES, b.h * ES, 0, 0, n, m);
+    ctx.save(); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'; ctx.beginPath(); ctx.ellipse(b.x + b.w / 2, b.y + b.h / 2, b.w / 2, b.h / 2, 0, 0, 7); ctx.clip();
+    ctx.drawImage(pix, b.x, b.y, b.w, b.h); ctx.restore(); }
 }
 const segIn = document.createElement('canvas'), segG = segIn.getContext('2d', { willReadFrequently: true });
 const mascC = document.createElement('canvas'), mascG = mascC.getContext('2d');
@@ -990,7 +1035,8 @@ function atualizarPainel() {
   else if (f === 'volume' && o) h = `<h4>Volume do take</h4>${chips('volP', [[0, 'Mudo'], [.5, '50%'], [1, '100%'], [1.5, '150%']], o.vol)}${sl('vol', 'Volume', 0, 2, .05, o.vol, v => Math.round(v * 100) + '%')}${sl('fIn', 'Entrar suave', 0, 2, .1, o.fIn, v => fmt(v) + 's')}${sl('fOut', 'Sair suave', 0, 2, .1, o.fOut, v => fmt(v) + 's')}`;
   else if (f === 'enquadrar' && o) h = `<h4>Enquadrar <button data-b="todosEnq">Aplicar a todos</button></h4>${chips('modo', [['preencher', 'Preencher a tela'], ['ajustar', 'Vídeo inteiro']], o.modo)}${o.modo === 'ajustar' ? chips('fundo', [['video', 'Fundo desfocado'], ['preto', 'Fundo preto'], ['branco', 'Fundo branco']], o.fundo) : ''}
     ${sl('zoom', 'Zoom', .3, 4, .01, o.zoom, v => v.toFixed(2) + 'x')}${sl('x', 'Horizontal', -1, 1, .005, o.x)}${sl('y', 'Vertical', -1, 1, .005, o.y)}${sl('rot', 'Girar', -180, 180, .5, o.rot, v => Math.round(v) + '°')}
-    <div class="row2"><button data-b="centrar">Centralizar</button><button data-b="girar90">Girar 90°</button></div><p class="nota">Na prévia: arraste para mover, pinça para aproximar e girar com dois dedos.</p>`;
+    <div class="row2"><button data-b="centrar">Centralizar</button><button data-b="girar90">Girar 90°</button></div><p class="nota">Na prévia: arraste para mover, pinça para aproximar e girar com dois dedos.</p>
+    <p class="nota" style="margin-top:10px">Olhos borrados (paciente sem autorização de imagem)</p>${chips('olhos', [['', 'Sem borrar'], ['todos', 'Todos os rostos'], ['baixo', 'Só o rosto de baixo'], ['cima', 'Só o de cima']], o.olhos || '')}`;
   else if (f === 'cor' && o) h = `<h4>Cor <span><button data-b="zerarCor">Zerar</button> <button data-b="todosCor">Aplicar a todos</button></span></h4><div class="looks" id="looks">${LOOKS.map((l, i) => `<button class="look${o.look === i ? ' on' : ''}" data-look="${i}"><canvas width="96" height="126"></canvas>${l[0]}</button>`).join('')}</div>${AJUSTES.map(([k, n, a, b]) => sl('adj.' + k, n, a, b, .01, o.adj[k] || 0)).join('')}`;
   else if (f === 'transicao' && o) { const i = P.clipes.indexOf(o);
     h = i >= P.clipes.length - 1 ? `<h4>Transição</h4><p class="nota">A transição fica entre este take e o próximo. Este é o último.</p>` : `<h4>Transição para o take ${i + 2} <button data-b="todasTr">Aplicar a todas</button></h4>${chips('tr', TRANS, o.tr.tipo)}${sl('trd', 'Duração', .2, 1.5, .05, o.tr.d, v => fmt(v) + 's')}`; }
@@ -998,7 +1044,7 @@ function atualizarPainel() {
     ${sl('tam', 'Tamanho', 20, 400, 1, o.tam, v => Math.round(v))}${sl('larg', 'Largura', .3, .96, .01, o.larg)}${sl('rotT', 'Girar', -180, 180, .5, o.rot, v => Math.round(v) + '°')}
     <div class="row2"><button data-b="deAqui">Começa aqui (${fmt(o.de)}s)</button><button data-b="ateAqui">Termina aqui (${fmt(o.ate)}s)</button></div><div class="row2"><button data-b="todoVideo">O vídeo todo</button><button data-b="centrarT">Centralizar</button></div>`;
   else if (f === 'fonte' && o) h = `<h4>Fonte</h4><div class="fontes">${FONTES.map((ft, i) => `<button class="fonte${o.fonte === i ? ' on' : ''}" data-fonte="${i}" style="font:${ft[1]} 18px '${ft[0]}'">${ft[2]}</button>`).join('')}</div>`;
-  else if (f === 'estiloTexto' && o) h = `<h4>Estilo</h4>${chips('atras', [[false, 'Na frente da pessoa'], [true, 'Atrás da pessoa']], !!o.atras)}${chips('estilo', EST_TEXTO, o.estilo)}${['contorno', 'caixaCor'].includes(o.estilo) ? '<p class="nota" style="margin-top:10px">Cor do ' + (o.estilo === 'contorno' ? 'contorno' : 'fundo') + '</p>' + paleta('cor2', o.cor2) : ''}`;
+  else if (f === 'estiloTexto' && o) h = `<h4>Kit editorial</h4>${chips('kit', Object.entries(KIT).map(([k, v]) => [k, v.nome]), o.kit || '')}<h4 style="margin-top:12px">Estilo</h4>${chips('atras', [[false, 'Na frente da pessoa'], [true, 'Atrás da pessoa']], !!o.atras)}${chips('estilo', EST_TEXTO, o.estilo)}${['contorno', 'caixaCor'].includes(o.estilo) ? '<p class="nota" style="margin-top:10px">Cor do ' + (o.estilo === 'contorno' ? 'contorno' : 'fundo') + '</p>' + paleta('cor2', o.cor2) : ''}`;
   else if (f === 'corTexto' && o) h = `<h4>Cor do texto</h4>${paleta('cor', o.cor)}<p class="nota" style="margin-top:10px">Cor do contorno ou da caixa</p>${paleta('cor2', o.cor2)}`;
   else if (f === 'animacao' && o) h = `<h4>Entrada</h4>${chips('anim', ANIM_IN, o.anim)}<h4 style="margin-top:12px">Saída</h4>${chips('saida', [['nenhuma', 'Corte'], ['sumir', 'Sumir']], o.saida)}`;
   else if (f === 'legenda') { const L = P.leg;
@@ -1034,6 +1080,7 @@ function atualizarPainel() {
       ${G.ativo ? chips('gPartes', [['zoom', (G.zoom ? '✓ ' : '') + 'Zoom no rosto'], ['antecipacao', (G.antecipacao ? '✓ ' : '') + 'Som até o corte'], ['impacto', (G.impacto ? '✓ ' : '') + 'Impacto no corte']], '') + sl('gForca', 'Força do zoom', .05, .35, .01, G.forca, v => '+' + Math.round(v * 100) + '%') : ''}
       <p class="nota" style="margin-top:10px">Ritmo: zoom nas palavras fortes (a cada 2 a 3 s)</p>${P.palavras.length ? chips('rAtivo', [[true, 'Ritmo ligado'], [false, 'Desligado']], !!P.ritmo?.ativo) + (P.ritmo?.ativo ? sl('rForca', 'Força do zoom', .05, .3, .01, P.ritmo.forca, v => '+' + Math.round(v * 100) + '%') + chips('rSom', [[false, 'Sem som'], [true, 'Som no zoom']], !!P.ritmo.som) + `<div class="row2"><button data-b="rGerar">Gerar de novo</button><button data-b="rAqui">Zoom aqui (${fmt(st.t)}s)</button></div><div style="margin-top:6px">${P.ritmo.eventos.map((e, k) => `<div style="display:flex;gap:10px;align-items:center;padding:5px 0;border-bottom:1px solid #ffffff12"><small style="min-width:46px;opacity:.7">${fmt(e.t)}s</small><span style="flex:1;font-size:13px">${esc(e.w || 'zoom manual')}</span><button data-b="rTirar:${k}" style="font-size:12px;padding:6px 10px">Tirar</button></div>`).join('')}</div>` : '') : `<p class="nota">Precisa da legenda: é ela que diz quais palavras são fortes.</p><button data-b="conf:legenda" style="width:100%">Gerar legenda</button>`}
       <p class="nota" style="margin-top:10px">Sons do padrão (os que você escolheu no Mac, ficam guardados neste aparelho)</p>${PD.SONS.map(([id, nome, arq]) => `<label class="chip${SB[id] ? ' on' : ''}" style="display:flex;justify-content:space-between;margin:4px 0"><span>${nome}: ${SB[id] ? 'pronto' : 'escolher ' + arq}</span><input type="file" accept="audio/*" data-som="${id}" hidden></label>`).join('')}<p class="nota">Os arquivos estão no iCloud Drive, pasta Media Studio sons. Sem eles, o gancho fica só com o zoom: o programa não inventa som.</p>
+      <p class="nota" style="margin-top:10px">Respiro depois do gancho (padrão Black Friday 4)</p><button data-b="respiro" style="width:100%">${P.clipes.some(c => c.respiro) ? 'Trocar o B-roll do respiro' : 'Pôr respiro: 1,2 s de B-roll com título'}</button>
       <p class="nota" style="margin-top:10px">Voz</p>${chips('vAuto', [[true, 'Volume da fala automático'], [false, 'Como gravado']], P.padrao?.voz?.auto !== false)}
       ${P.palavras.length ? `<div class="row2"><button data-b="cortarPausas">Cortar pausas da fala (mais de 0,5 s)</button></div>` : ''}
       <p class="nota" style="margin-top:10px">Música quando há fala</p>${chips('dAtivo', [[true, 'Abaixa na fala'], [false, 'Volume fixo']], D.duck.ativo)}${D.duck.ativo ? sl('dNivel', 'Volume da música na fala', .1, .8, .01, D.duck.nivel, v => Math.round(v * 100) + '%') : ''}
@@ -1090,6 +1137,8 @@ $('painel').addEventListener('click', e => {
   if (b.dataset.c) { const k = b.dataset.c, raw = b.dataset.v, v = raw === 'true' ? true : raw === 'false' ? false : isNaN(+raw) ? raw : +raw;
     if (k === 'volP') o.vol = v; else if (k === 'tr') o.tr.tipo = v; else if (k === 'formato') mudarFormato(v);
     else if (k === 'expRes' || k === 'expFps' || k === 'expQ') { const o = expOp(); o[{ expRes: 'res', expFps: 'fps', expQ: 'q' }[k]] = k === 'expFps' ? +raw : raw; ls('ms-video-exp', JSON.stringify(o)); return atualizarPainel(); }
+    else if (k === 'olhos') { o.olhos = raw || null; olhosUlt = null; if (raw) detectorRosto(); }
+    else if (k === 'kit') { const K = KIT[v]; if (K) { const { nome, ...campos } = K; Object.assign(o, campos, { kit: v, cor: '#ffffff', x: .5 }); } }
     else if (k === 'adEstilo') { o.ad.estilo = v; rotulosAD(o, false); } else if (k === 'bDur') { const md = M[o.media]?.dur || 60; o.ate = o.de + Math.min(v, (md - o.ini) / (o.vel || 1)); }
     else if (k === 'gAtivo') { PD.padrao(P).gancho.ativo = v; } else if (k === 'gPartes') { const G = PD.padrao(P).gancho; G[raw] = !G[raw]; }
     else if (k === 'vAuto') { PD.padrao(P).voz = { auto: v }; }
@@ -1111,7 +1160,7 @@ $('painel').addEventListener('click', e => {
   else if (a === 'zerarCor') { o.adj = { ...ZERO }; o.look = 0; }
   else if (a === 'todosCor') P.clipes.forEach(c => { c.adj = { ...o.adj }; c.look = o.look; });
   else if (a === 'todasTr') P.clipes.forEach(c => { c.tr = { ...o.tr }; });
-  else if (a === 'deAqui') { o.de = Math.min(st.t, o.ate - .2); delete o.ad; } else if (a === 'ateAqui') { o.ate = Math.max(st.t, o.de + .2); delete o.ad; }
+  else if (a === 'deAqui') { o.de = Math.min(st.t, o.ate - .2); delete o.ad; delete o.respiro; } else if (a === 'ateAqui') { o.ate = Math.max(st.t, o.de + .2); delete o.ad; delete o.respiro; }
   else if (a === 'todoVideo') { o.de = 0; o.ate = total(); delete o.ad; }
   else if (a === 'adTrocar') { [o.media, o.depois] = [o.depois, o.media]; }
   else if (a === 'adRotulos') { const tem = P.textos.some(t => t.ad?.clip === o.id); if (tem) P.textos = P.textos.filter(t => t.ad?.clip !== o.id); else rotulosAD(o, true); }
@@ -1128,6 +1177,7 @@ $('painel').addEventListener('click', e => {
     else if (q === 'dividir') { const L = layout(); irPara(L[0].ini + Math.min(4, L[0].d / 2)); selecionar({ tipo: 'clipe', id: L[0].c.id }); return status('Agulha a 4 s do primeiro take: toque em Dividir para fechar o gancho aqui.'); }
     else if (q === 'padrao') { return abrirPainel('padrao'); }
     else if (q === 'ritmo') { PD.gerarRitmo(P, layout(), total(), pesoKW); } }
+  else if (a === 'respiro') { return $('arqRespiro').click(); }
   else if (a === 'cortarPausas') { const n = PD.cortarPausas(P, layout()); limparVideos(); status(n ? n + ' pausa(s) cortada(s). Desfazer volta como estava.' : 'Nenhuma pausa acima de 0,5 s.'); if (P.ritmo?.ativo) PD.gerarRitmo(P, layout(), total(), pesoKW); }
   else if (a === 'rGerar') { PD.gerarRitmo(P, layout(), total(), pesoKW); status(P.ritmo.eventos.length + ' zooms no ritmo.'); }
   else if (a === 'rAqui') { P.ritmo.eventos = P.ritmo.eventos.filter(e => Math.abs(e.t - st.t) >= .3); P.ritmo.eventos.push({ t: st.t, w: '', manual: true }); P.ritmo.eventos.sort((x, y) => x.t - y.t); }
@@ -1423,6 +1473,7 @@ async function seekExato(v, t) { // busca e espera o quadro novo estar de fato p
   if (pintou) { const veio = await pintou; seekExato.n = (seekExato.n || 0) + 1; if (!veio) seekExato.f = (seekExato.f || 0) + 1; if (seekExato.n === 6 && seekExato.f >= 5) { rvfcOk = false; reg('exportação: o aparelho não avisa o quadro pintado; seguindo só pelo fim da busca'); } }
 }
 async function exportarQuadros({ vc, ac }, e) {
+  if ([...P.clipes, ...(P.camadas || [])].some(c => c.olhos) && !(await detectorRosto())) throw new Error('Não consegui carregar o detector de rosto para borrar os olhos. Exportação cancelada para não sair rosto sem borrar.');
   const T = Math.min(total(), e.limite || 1e9), fps = e.fps, N = Math.max(1, Math.round(T * fps)), sr = 48000; let nAud = 0, nVid = 0, buscas = 0;
   const mux = new Muxer({ target: new ArrayBufferTarget(), video: { codec: 'avc', width: e.w, height: e.h, frameRate: fps }, audio: { codec: ac.mux, numberOfChannels: 2, sampleRate: sr }, fastStart: 'in-memory', firstTimestampBehavior: 'offset' });
   let falha = null;
@@ -1568,3 +1619,16 @@ async function carregarSom(id, file) { try { const ac = AC || new (window.AudioC
 (async () => { for (const [id] of PD.SONS) { const f = await dbGet('som:' + id).catch(() => null); if (f) await carregarSom(id, f); } })();
 $('painel').addEventListener('change', async e => { const id = e.target.dataset?.som; if (!id || !e.target.files[0]) return; const f = e.target.files[0]; e.target.value = '';
   await dbPut('som:' + id, f).catch(() => {}); await carregarSom(id, f); status(SB[id] ? 'Som guardado no aparelho.' : 'Não consegui abrir esse arquivo de som.', !SB[id]); atualizarPainel(); });
+
+/* ================= respiro depois do gancho: B-roll de 1,2 s com música cheia e título do kit ================= */
+$('arqRespiro').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f || P.clipes.length < 1) return;
+  try { status('Abrindo o B-roll do respiro…', false, 0); const m = await adicionarMidia(f), ini = Math.min(1, Math.max(0, m.dur - 1.2));
+    const velho = P.clipes.findIndex(c => c.respiro); if (velho >= 0) P.clipes.splice(velho, 1);
+    const c = { id: novoId('c'), media: m.id, ini, fim: Math.min(m.dur, ini + 1.2), vel: 1, vol: 0, fIn: 0, fOut: 0, modo: 'preencher', fundo: 'video', zoom: 1, x: 0, y: 0, rot: 0, adj: { ...ZERO }, look: 0, tr: { tipo: 'nenhuma', d: .5 }, respiro: true };
+    P.clipes.splice(1, 0, c); PD.padrao(P).gancho.ativo = true;
+    const L = layout().find(l => l.c.id === c.id);
+    if (!P.textos.some(t => t.respiro)) { const { nome, ...K } = KIT.titulo; P.textos.push({ id: novoId('t'), texto: 'TÍTULO', cor: '#ffffff', cor2: '#000000', alinh: 'center', rot: 0, x: .5, ...K, kit: 'titulo', respiro: true, de: L.ini, ate: L.ini + L.d }); }
+    else { const t = P.textos.find(t => t.respiro); t.de = L.ini; t.ate = L.ini + L.d; }
+    status(''); commit(); atualizarTudo(); irPara(L.ini + .3); const t = P.textos.find(t => t.respiro); selecionar({ tipo: 'texto', id: t.id }); abrirPainel('editarTexto');
+    setTimeout(() => { const ta = $('pTexto'); ta && (ta.focus(), ta.select()); }, 60);
+  } catch (err) { status(err.message || String(err), true); } };
