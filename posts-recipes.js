@@ -1,3 +1,4 @@
+import { contorno, janela } from './titulos-motion.js';   // C44 e C45 do Video Studio (Caio 03/12/2026)
 // Estilos de palavra do Video Studio no Media Studio · Foto (Caio 24/11/2026 20:02: "todos os estilos transferidos").
 // Porte em canvas das receitas de recipes.py (Mac), para rodar também no celular, sem servidor. Cada receita é uma camada
 // forma:'receita' com progresso q (0..1) no tempo do clipe; na foto parada usa F.qParado (o estado já assentado).
@@ -17,6 +18,8 @@ export const RECEITAS = [
   { id: 'cordinha', nome: 'Palavra na cordinha (B3)' },
   { id: 'contorno', nome: 'Contorno da pessoa (B4)' },
   { id: 'aba', nome: 'Aba lateral (D1)' },
+  { id: 'contornoOco', nome: 'Contorno no objeto (C44)', atras: true },
+  { id: 'janela', nome: 'Janela, faixa vazada (C45)' },
   { id: 'rotulo', nome: 'Rótulo no objeto (C1 · B6)', objeto: true },
   { id: 'malha', nome: 'Triangulação (C2)', objeto: true },
   { id: 'cristal', nome: 'Área tratada (C3)', objeto: true },
@@ -40,6 +43,8 @@ export function novaReceita(id, { W, H, bx, palavra = 'NATURAL', frase = '', obj
     cordinha: { x: W / 2, y: H * .76, w: 500 * S, h: 200 * S, tam: 96 * S },
     contorno: { x: bx.x, y: bx.y, w: bx.w, h: bx.h, tam: 50 * S, margem: 40 * S },
     aba: { x: W * .18, y: H / 2, w: W * .36, h: H, tam: 210 * S, frac: .36, lado: 'esquerda' },
+    contornoOco: { x: clamp(bx.x - bx.w * .22, W * .14, W * .86), y: H * .56, w: 250 * S, h: H * .8, tam: 240 * S, vertical: true, corCheio: '#0f1013', corLinha: '#ffffff' },
+    janela: { x: W * .2, y: H / 2, w: W * .4, h: H, tam: 100 * S, frac: .4, cor: '#e7e8ea' },
     rotulo: { x: W / 2, y: H * .3, w: 360 * S, h: 120 * S, tam: 46 * S },
     malha: { x: W / 2, y: H / 2, w: 300 * S, h: 300 * S, tam: 46 * S },
     cristal: { x: W / 2, y: H / 2, w: 300 * S, h: 300 * S, tam: 46 * S },
@@ -168,6 +173,17 @@ const DESENHOS = {
       const P = sm[k], Q = sm[Math.min(sm.length - 1, k + 1)], X = P[0] + (Q[0] - P[0]) * u, Y = P[1] + (Q[1] - P[1]) * u;
       fc.save(); fc.translate(X, Y); fc.rotate(Math.atan2(p1[1] - p0[1], p1[0] - p0[0])); fc.fillText(ch, 0, 0); fc.restore();
     }
+  },
+  contornoOco({ tc, fc, F, env, W, H, s }) {
+    const cx = contorno({ cheio: tc, oco: fc, texto: F.texto, x: F.x, y: F.y, size: F.tam, vertical: F.vertical !== false, corCheio: F.corCheio || '#0f1013',
+      corLinha: F.corLinha || F.cor || '#ffffff', s, max: (F.vertical !== false ? H : W) * .94 });
+    if (env.pessoa) { fc.save(); fc.globalCompositeOperation = 'destination-in'; fc.drawImage(env.pessoa.canvas, 0, 0); fc.restore(); }
+    if (cx) F._box = { ...cx, rot: 0 };
+  },
+  janela({ fc, F, W, H, s }) {
+    const lado = F.x > W / 2 ? 'direita' : 'esquerda';
+    const cx = janela(fc, { W, H, texto: String(F.texto || '').toUpperCase(), cor: F.cor && F.cor !== '#ffffff' ? F.cor : '#e7e8ea', lado, frac: F.frac ?? .4, s, escala: (F.tam || 100) / (100 * W / 1080) });
+    F._box = { ...cx, rot: 0 };
   },
   aba({ fc, F, W, H, S, q, cor, TXT }) {
     const e = ease(q * 3), frac = F.frac ?? .36, wpx = Math.max(2, W * frac * e), dir = F.lado === 'direita';
