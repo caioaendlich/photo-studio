@@ -25,32 +25,21 @@ export function zoomGancho(P, L, t) {
 // tempo do corte do gancho (fim do primeiro take, descontada a transição)
 export const corteGancho = L => L.length > 1 ? L[1].ini : L.length ? L[0].ini + L[0].d : 0;
 
-function ruido(ac, seg) { const n = Math.max(1, Math.floor(ac.sampleRate * seg)), b = ac.createBuffer(1, n, ac.sampleRate), d = b.getChannelData(0);
-  let s = 1234567; for (let i = 0; i < n; i++) { s = (s * 1103515245 + 12345) & 0x7fffffff; d[i] = s / 0x3fffffff - 1; } return b; }
 
-// sons do gancho, sintetizados (o mesmo grafo serve à prévia e ao arquivo); tIni = onde a reprodução começa, quando = relógio do contexto
-export function agendarSonsGancho(ac, P, L, tIni, quando, saida) {
+// Sons do gancho: os mesmos arquivos que Caio escolheu na tabela de sons do Mac (padroes/som.json), guardados no aparelho.
+// Regra de Caio: nunca som sintetizado pelo programa; ação sem som escolhido fica sem som. sons = { 'gancho-antecipacao': AudioBuffer, ... }
+export const SONS = [['gancho-antecipacao', 'Antecipação do gancho', 'riser-5s'], ['gancho-resolucao', 'Impacto no corte', 'impact-bass-1'], ['zoom', 'Zoom do ritmo', 'whoosh-short']];
+const VOL_SOM = .55;   // som atrás da voz (tabela: volume relativo baixo, nada na frente)
+function tocarBuf(ac, buf, quando, off, saida, vol) { const s = ac.createBufferSource(); s.buffer = buf; const g = ac.createGain(); g.gain.value = vol; s.connect(g); g.connect(saida); s.start(Math.max(0, quando), Math.max(0, off)); return s; }
+export function agendarSonsGancho(ac, P, L, tIni, quando, saida, sons = {}) {
   const g = P.padrao?.gancho; if (!g?.ativo || !L.length) return [];
   const corte = corteGancho(L), fontes = [], em = tt => quando + (tt - tIni);
-  if (g.antecipacao && corte > tIni) { // sobe do início do vídeo até o corte e para seco no corte
-    const de = Math.max(L[0].ini, corte - Math.min(4, Math.max(1.2, corte))), dur = corte - de, t0 = Math.max(de, tIni), off = t0 - de;
-    const nz = ac.createBufferSource(); nz.buffer = ruido(ac, dur + .1);
-    const bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 1.2; bp.frequency.setValueAtTime(300 + 4700 * off / dur, em(t0)); bp.frequency.exponentialRampToValueAtTime(5000, em(corte));
-    const gn = ac.createGain(); gn.gain.setValueAtTime(.02 + .3 * Math.pow(off / dur, 2), em(t0)); gn.gain.linearRampToValueAtTime(.32, em(corte) - .02); gn.gain.linearRampToValueAtTime(0, em(corte));
-    nz.connect(bp); bp.connect(gn); gn.connect(saida); nz.start(em(t0), off); nz.stop(em(corte) + .01); fontes.push(nz);
-    const os = ac.createOscillator(); os.type = 'sawtooth'; os.frequency.setValueAtTime(110 * Math.pow(4, off / dur), em(t0)); os.frequency.exponentialRampToValueAtTime(440, em(corte));
-    const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1800; const go = ac.createGain(); go.gain.setValueAtTime(.015 + .09 * off / dur, em(t0)); go.gain.linearRampToValueAtTime(.1, em(corte) - .02); go.gain.linearRampToValueAtTime(0, em(corte));
-    os.connect(lp); lp.connect(go); go.connect(saida); os.start(em(t0)); os.stop(em(corte) + .01); fontes.push(os);
-  }
-  if (g.impacto && L.length > 1 && corte >= tIni - .01) { // batida grave e estalo curto no começo do segundo take
-    const t = em(Math.max(corte, tIni));
-    const os = ac.createOscillator(); os.type = 'sine'; os.frequency.setValueAtTime(120, t); os.frequency.exponentialRampToValueAtTime(42, t + .45);
-    const go = ac.createGain(); go.gain.setValueAtTime(.0001, t); go.gain.exponentialRampToValueAtTime(.85, t + .012); go.gain.exponentialRampToValueAtTime(.0001, t + .7);
-    os.connect(go); go.connect(saida); os.start(t); os.stop(t + .75); fontes.push(os);
-    const nz = ac.createBufferSource(); nz.buffer = ruido(ac, .25); const hp = ac.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 2500;
-    const gn = ac.createGain(); gn.gain.setValueAtTime(.25, t); gn.gain.exponentialRampToValueAtTime(.0001, t + .18);
-    nz.connect(hp); hp.connect(gn); gn.connect(saida); nz.start(t); fontes.push(nz);
-  }
+  const ant = sons['gancho-antecipacao'];
+  if (g.antecipacao && ant && corte > tIni) { // termina exatamente no corte: começa antes, ou entra pelo meio se o take for curto
+    const ini = Math.max(L[0].ini, corte - ant.duration), off = ant.duration - (corte - ini), t0 = Math.max(ini, tIni);
+    const s = tocarBuf(ac, ant, em(t0), off + (t0 - ini), saida, VOL_SOM); s.stop(em(corte)); fontes.push(s); }
+  const imp = sons['gancho-resolucao'];
+  if (g.impacto && imp && L.length > 1 && corte >= tIni - .01) fontes.push(tocarBuf(ac, imp, em(Math.max(corte, tIni)), Math.max(0, tIni - corte), saida, VOL_SOM));
   return fontes;
 }
 
@@ -82,14 +71,10 @@ export function zoomRitmo(P, l, t) {
   if (tEv === null) return 1; const p = clamp((t - tEv) / .14, 0, 1);
   return antes + (nivel - antes) * (1 - Math.pow(1 - p, 3));
 }
-// som curto de deslocamento no zoom (opcional)
-export function agendarSonsRitmo(ac, P, tIni, quando, saida) {
-  const R = P.ritmo; if (!R?.ativo || !R.som) return [];
-  const out = []; for (const e of R.eventos) { if (e.t < tIni) continue; const t = quando + (e.t - tIni) - .06;
-    const nz = ac.createBufferSource(); nz.buffer = ruido(ac, .22); const bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = .9; bp.frequency.setValueAtTime(700, t); bp.frequency.exponentialRampToValueAtTime(3200, t + .18);
-    const g = ac.createGain(); g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.14, t + .06); g.gain.exponentialRampToValueAtTime(.0001, t + .2);
-    nz.connect(bp); bp.connect(g); g.connect(saida); nz.start(t); out.push(nz); }
-  return out;
+// som no zoom (opcional): o som de zoom da tabela, só nos zooms que aproximam
+export function agendarSonsRitmo(ac, P, tIni, quando, saida, sons = {}) {
+  const R = P.ritmo, z = sons.zoom; if (!R?.ativo || !R.som || !z) return [];
+  return R.eventos.filter((e, k) => k % 2 === 0 && e.t >= tIni).map(e => tocarBuf(ac, z, quando + (e.t - tIni) - .08, 0, saida, VOL_SOM));
 }
 
 // ---------- música abaixa na fala ----------
@@ -132,8 +117,9 @@ export function conferir(P, L, T) {
   // primeiro bloco de 3 a 5 s, com gancho completo
   const d0 = L[0].d; add('primeiro_bloco', d0 >= 2.4 && d0 <= 5.2 ? 'ok' : 'aviso', d0 >= 2.4 && d0 <= 5.2 ? `Primeiro take com ${d0.toFixed(1)} s.` : `Primeiro take com ${d0.toFixed(1)} s; o padrão é de 3 a 5 s.`, d0 > 5.2 ? 'dividir' : null);
   const g = P.padrao?.gancho;
-  add('gancho_completo', g?.ativo && g.zoom && g.antecipacao && g.impacto && L.length > 1 ? 'ok' : 'aviso',
-    g?.ativo ? (L.length > 1 ? 'Zoom, antecipação e impacto no corte.' : 'O gancho precisa de um segundo take para o impacto.') : 'Gancho padrão desligado.', g?.ativo ? null : 'gancho');
+  const semSom = SONS.slice(0, 2).filter(([id]) => !(P._sons || {})[id]).map(x => x[1].toLowerCase());
+  add('gancho_completo', g?.ativo && g.zoom && g.antecipacao && g.impacto && L.length > 1 && !semSom.length ? 'ok' : 'aviso',
+    !g?.ativo ? 'Gancho padrão desligado.' : L.length < 2 ? 'O gancho precisa de um segundo take para o impacto.' : semSom.length ? 'Faltam no aparelho os sons do padrão: ' + semSom.join(' e ') + '.' : 'Zoom, antecipação e impacto no corte.', g?.ativo ? (semSom.length ? 'padrao' : null) : 'gancho');
   // antes e depois parado (sem zoom nem enquadramento girado)
   const adMov = P.clipes.filter(c => c.tipo === 'ad' && (Math.abs(c.zoom - 1) > .01 || c.rot));
   if (P.clipes.some(c => c.tipo === 'ad')) add('antes_depois', adMov.length ? 'aviso' : 'ok', adMov.length ? 'Antes e depois com zoom ou giro: a comparação precisa ficar parada.' : 'Antes e depois parado.');

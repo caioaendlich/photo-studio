@@ -14,7 +14,7 @@ const $ = id => document.getElementById(id);
 /* ================= registro de diagnóstico (pedido de Caio, 02/12/2026) =================
    Cada etapa vai, na hora, para um canal reservado (ntfy.sh) que o Claude lê pelo Mac, e fica também no aparelho.
    Só dado técnico: etapa, tempo, memória, tamanho e formato do vídeo, erro. Nunca o vídeo, o nome do arquivo ou o texto da fala. */
-const VERSAO = '202612030025', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
+const VERSAO = '202612030043', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
 function reg(msg) {
   const l = '[' + VERSAO + ' ' + SESSAO + ' +' + ((Date.now() - T0) / 1000).toFixed(1) + 's] ' + msg; console.log(l);
   try { const a = JSON.parse(localStorage.getItem('ms-video-log') || '[]'); a.push(new Date().toISOString().slice(11, 19) + ' ' + l); localStorage.setItem('ms-video-log', JSON.stringify(a.slice(-80))); } catch {}
@@ -91,6 +91,7 @@ const novoProjeto = () => ({ formato: '9:16', clipes: [], textos: [], palavras: 
   leg: { estilo: 'padrao', fonte: F_LEG, tam: 68, cor: '#ffffff', corAtiva: '#ffe14d', y: 0.70, ppl: 5, caixaAlta: false },
   musica: null });
 let P = novoProjeto();
+const SB = {};   // sons do padrão guardados no aparelho (id da ação → AudioBuffer)
 const M = {};                       // mídias: id → { id, file, url, dur, thumbs, buf }
 const V = {};                       // vídeo por clipe: clipId → <video>
 const st = { t: 0, tocando: false, sel: null, pps: 60, painel: null, exportando: false, guias: null };
@@ -703,7 +704,7 @@ function agendarAudio(ac, tIni, quando, saida, { semMusica = false } = {}) {
       s.start(t0, off, Math.max(0.01, fimM - tl0)); fontes.push(s);
     }
   }
-  if (!semMusica) fontes.push(...PD.agendarSonsGancho(ac, P, layout(), tIni, quando, saida), ...PD.agendarSonsRitmo(ac, P, tIni, quando, saida));   // antecipação e impacto do gancho
+  if (!semMusica) fontes.push(...PD.agendarSonsGancho(ac, P, layout(), tIni, quando, saida, SB), ...PD.agendarSonsRitmo(ac, P, tIni, quando, saida, SB));   // antecipação e impacto do gancho
   return fontes;
 }
 async function prepararAudio() {
@@ -1032,6 +1033,7 @@ function atualizarPainel() {
     h = `<h4>Padrão do Video Studio</h4><p class="nota">Gancho de abertura</p>${chips('gAtivo', [[true, 'Gancho ligado'], [false, 'Desligado']], G.ativo)}
       ${G.ativo ? chips('gPartes', [['zoom', (G.zoom ? '✓ ' : '') + 'Zoom no rosto'], ['antecipacao', (G.antecipacao ? '✓ ' : '') + 'Som até o corte'], ['impacto', (G.impacto ? '✓ ' : '') + 'Impacto no corte']], '') + sl('gForca', 'Força do zoom', .05, .35, .01, G.forca, v => '+' + Math.round(v * 100) + '%') : ''}
       <p class="nota" style="margin-top:10px">Ritmo: zoom nas palavras fortes (a cada 2 a 3 s)</p>${P.palavras.length ? chips('rAtivo', [[true, 'Ritmo ligado'], [false, 'Desligado']], !!P.ritmo?.ativo) + (P.ritmo?.ativo ? sl('rForca', 'Força do zoom', .05, .3, .01, P.ritmo.forca, v => '+' + Math.round(v * 100) + '%') + chips('rSom', [[false, 'Sem som'], [true, 'Som no zoom']], !!P.ritmo.som) + `<div class="row2"><button data-b="rGerar">Gerar de novo</button><button data-b="rAqui">Zoom aqui (${fmt(st.t)}s)</button></div><div style="margin-top:6px">${P.ritmo.eventos.map((e, k) => `<div style="display:flex;gap:10px;align-items:center;padding:5px 0;border-bottom:1px solid #ffffff12"><small style="min-width:46px;opacity:.7">${fmt(e.t)}s</small><span style="flex:1;font-size:13px">${esc(e.w || 'zoom manual')}</span><button data-b="rTirar:${k}" style="font-size:12px;padding:6px 10px">Tirar</button></div>`).join('')}</div>` : '') : `<p class="nota">Precisa da legenda: é ela que diz quais palavras são fortes.</p><button data-b="conf:legenda" style="width:100%">Gerar legenda</button>`}
+      <p class="nota" style="margin-top:10px">Sons do padrão (os que você escolheu no Mac, ficam guardados neste aparelho)</p>${PD.SONS.map(([id, nome, arq]) => `<label class="chip${SB[id] ? ' on' : ''}" style="display:flex;justify-content:space-between;margin:4px 0"><span>${nome}: ${SB[id] ? 'pronto' : 'escolher ' + arq}</span><input type="file" accept="audio/*" data-som="${id}" hidden></label>`).join('')}<p class="nota">Os arquivos estão no iCloud Drive, pasta Media Studio sons. Sem eles, o gancho fica só com o zoom: o programa não inventa som.</p>
       <p class="nota" style="margin-top:10px">Voz</p>${chips('vAuto', [[true, 'Volume da fala automático'], [false, 'Como gravado']], P.padrao?.voz?.auto !== false)}
       ${P.palavras.length ? `<div class="row2"><button data-b="cortarPausas">Cortar pausas da fala (mais de 0,5 s)</button></div>` : ''}
       <p class="nota" style="margin-top:10px">Música quando há fala</p>${chips('dAtivo', [[true, 'Abaixa na fala'], [false, 'Volume fixo']], D.duck.ativo)}${D.duck.ativo ? sl('dNivel', 'Volume da música na fala', .1, .8, .01, D.duck.nivel, v => Math.round(v * 100) + '%') : ''}
@@ -1510,7 +1512,7 @@ async function exportarTempoReal() { // aparelho sem WebCodecs: toca do começo 
 }
 
 /* ================= início ================= */
-function atualizarTudo() { PD.padrao(P); P.camadas = P.camadas || []; sincronizarRotulos(); $('vazioPrev').style.display = P.clipes.length ? 'none' : 'flex'; desenharTL(); desenharFerramentas(); if (st.painel) atualizarPainel(); desenhar(); }
+function atualizarTudo() { PD.padrao(P); Object.defineProperty(P, '_sons', { value: SB, enumerable: false, configurable: true }); P.camadas = P.camadas || []; sincronizarRotulos(); $('vazioPrev').style.display = P.clipes.length ? 'none' : 'flex'; desenharTL(); desenharFerramentas(); if (st.painel) atualizarPainel(); desenhar(); }
 $('play').onclick = () => st.tocando ? parar() : tocar();
 $('inicio').onclick = () => { parar(); irPara(0); }; $('fim').onclick = () => { parar(); irPara(total()); };
 $('qAnt').onclick = () => { parar(); irPara(st.t - 1 / 30); }; $('qProx').onclick = () => { parar(); irPara(st.t + 1 / 30); };
@@ -1559,3 +1561,10 @@ $('arqCopia').onchange = async e => { const f = e.target.files[0]; e.target.valu
 
 $('arqBroll').onchange = e => { const f = e.target.files; adicionarBrolls(f); e.target.value = ''; };
 $('arqAD').onchange = e => { const f = [...e.target.files]; e.target.value = ''; novoAntesDepois(f); };
+
+/* ================= sons do padrão (tabela de sons do Caio; nunca som sintetizado) ================= */
+async function carregarSom(id, file) { try { const ac = AC || new (window.AudioContext || window.webkitAudioContext)(); const ab = await file.arrayBuffer();
+  SB[id] = await new Promise((ok, no) => { const r = ac.decodeAudioData(ab, ok, no); if (r && r.then) r.then(ok, no); }); } catch (e) { reg('som do padrão ' + id + ' não abriu: ' + (e.message || e)); } }
+(async () => { for (const [id] of PD.SONS) { const f = await dbGet('som:' + id).catch(() => null); if (f) await carregarSom(id, f); } })();
+$('painel').addEventListener('change', async e => { const id = e.target.dataset?.som; if (!id || !e.target.files[0]) return; const f = e.target.files[0]; e.target.value = '';
+  await dbPut('som:' + id, f).catch(() => {}); await carregarSom(id, f); status(SB[id] ? 'Som guardado no aparelho.' : 'Não consegui abrir esse arquivo de som.', !SB[id]); atualizarPainel(); });
