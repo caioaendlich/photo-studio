@@ -14,7 +14,7 @@ const $ = id => document.getElementById(id);
 /* ================= registro de diagnóstico (pedido de Caio, 02/12/2026) =================
    Cada etapa vai, na hora, para um canal reservado (ntfy.sh) que o Claude lê pelo Mac, e fica também no aparelho.
    Só dado técnico: etapa, tempo, memória, tamanho e formato do vídeo, erro. Nunca o vídeo, o nome do arquivo ou o texto da fala. */
-const VERSAO = '202612022256', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
+const VERSAO = '202612022301', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
 function reg(msg) {
   const l = '[' + VERSAO + ' ' + SESSAO + ' +' + ((Date.now() - T0) / 1000).toFixed(1) + 's] ' + msg; console.log(l);
   try { const a = JSON.parse(localStorage.getItem('ms-video-log') || '[]'); a.push(new Date().toISOString().slice(11, 19) + ' ' + l); localStorage.setItem('ms-video-log', JSON.stringify(a.slice(-80))); } catch {}
@@ -413,7 +413,7 @@ function desenhar(t = st.t, exportando = false) {
         else if (tr.tipo === 'deslizar') o = { dx: ehB ? (1 - p) * W : -p * W };
         else if (tr.tipo === 'subir') o = { dy: ehB ? (1 - p) * H : -p * H };
       }
-      if (l.i === 0) { const z = PD.zoomGancho(P, layout(), t); if (z !== 1) o = { ...o, esc: (o.esc || 1) * z }; }
+      { const z = (l.i === 0 ? PD.zoomGancho(P, layout(), t) : 1) * PD.zoomRitmo(P, l, t); if (z !== 1) o = { ...o, esc: (o.esc || 1) * z, dy: (o.dy || 0) + (z - 1) * H * .18 }; }   // gancho e ritmo: aproxima mirando o terço de cima (rosto)
       pintarClipe(l.c, src, o);
     });
     brollsEm(t).forEach((l, k) => { const v = V[l.c.id]; if (!v || v.readyState < 2) return; const src = quadroDe(v, 2 + (k % 2), maxLado); if (src) pintarClipe(l.c, src, { alfa: alfaBroll(l.c, t) }); });
@@ -702,7 +702,7 @@ function agendarAudio(ac, tIni, quando, saida, { semMusica = false } = {}) {
       s.start(t0, off, Math.max(0.01, fimM - tl0)); fontes.push(s);
     }
   }
-  if (!semMusica) fontes.push(...PD.agendarSonsGancho(ac, P, layout(), tIni, quando, saida));   // antecipação e impacto do gancho
+  if (!semMusica) fontes.push(...PD.agendarSonsGancho(ac, P, layout(), tIni, quando, saida), ...PD.agendarSonsRitmo(ac, P, tIni, quando, saida));   // antecipação e impacto do gancho
   return fontes;
 }
 async function prepararAudio() {
@@ -811,6 +811,7 @@ function desenharTL() {
     h += `<div class="bloco v${sel ? ' sel' : ''}" data-tipo="clipe" data-id="${c.id}" style="left:${x}px;width:${w}px">${imgs}<span class="rot">${fmt(l.d)}s${c.vel !== 1 ? ' · ' + c.vel + 'x' : ''}${c.vol === 0 ? ' · mudo' : ''}</span><div class="alca e" data-alca="e"></div><div class="alca d" data-alca="d"></div></div>`;
     if (l.i < L.length - 1) { const xb = pad + (L[l.i + 1].ini + l.ov / 2) * pps; h += `<button class="trans${c.tr.tipo !== 'nenhuma' ? ' on' : ''}" data-tr="${c.id}" style="left:${xb}px" title="Transição">${ic('transicao')}</button>`; }
   }
+  if (P.ritmo?.ativo) for (const e of P.ritmo.eventos) h += `<i class="rt" style="left:${pad + e.t * pps}px" title="Zoom ${esc(e.w || '')}"></i>`;
   h += `<button class="addcl" id="addFim" style="left:${pad + T * pps + 12}px" title="Adicionar vídeos">${ic('mais')}</button>`;
   for (const tx of P.textos) { const sel = st.sel?.tipo === 'texto' && st.sel.id === tx.id;
     h += `<div class="bloco t${sel ? ' sel' : ''}" data-tipo="texto" data-id="${tx.id}" style="left:${pad + tx.de * pps}px;width:${Math.max(16, (tx.ate - tx.de) * pps)}px">${esc(tx.texto.split('\n')[0]) || 'Texto'}<div class="alca e" data-alca="e"></div><div class="alca d" data-alca="d"></div></div>`; }
@@ -1029,6 +1030,7 @@ function atualizarPainel() {
   else if (f === 'padrao') { const D = PD.padrao(P), G = D.gancho, it = PD.conferir(P, layout(), total());
     h = `<h4>Padrão do Video Studio</h4><p class="nota">Gancho de abertura</p>${chips('gAtivo', [[true, 'Gancho ligado'], [false, 'Desligado']], G.ativo)}
       ${G.ativo ? chips('gPartes', [['zoom', (G.zoom ? '✓ ' : '') + 'Zoom no rosto'], ['antecipacao', (G.antecipacao ? '✓ ' : '') + 'Som até o corte'], ['impacto', (G.impacto ? '✓ ' : '') + 'Impacto no corte']], '') + sl('gForca', 'Força do zoom', .05, .35, .01, G.forca, v => '+' + Math.round(v * 100) + '%') : ''}
+      <p class="nota" style="margin-top:10px">Ritmo: zoom nas palavras fortes (a cada 2 a 3 s)</p>${P.palavras.length ? chips('rAtivo', [[true, 'Ritmo ligado'], [false, 'Desligado']], !!P.ritmo?.ativo) + (P.ritmo?.ativo ? sl('rForca', 'Força do zoom', .05, .3, .01, P.ritmo.forca, v => '+' + Math.round(v * 100) + '%') + chips('rSom', [[false, 'Sem som'], [true, 'Som no zoom']], !!P.ritmo.som) + `<div class="row2"><button data-b="rGerar">Gerar de novo</button><button data-b="rAqui">Zoom aqui (${fmt(st.t)}s)</button></div><div style="margin-top:6px">${P.ritmo.eventos.map((e, k) => `<div style="display:flex;gap:10px;align-items:center;padding:5px 0;border-bottom:1px solid #ffffff12"><small style="min-width:46px;opacity:.7">${fmt(e.t)}s</small><span style="flex:1;font-size:13px">${esc(e.w || 'zoom manual')}</span><button data-b="rTirar:${k}" style="font-size:12px;padding:6px 10px">Tirar</button></div>`).join('')}</div>` : '') : `<p class="nota">Precisa da legenda: é ela que diz quais palavras são fortes.</p><button data-b="conf:legenda" style="width:100%">Gerar legenda</button>`}
       <p class="nota" style="margin-top:10px">Música quando há fala</p>${chips('dAtivo', [[true, 'Abaixa na fala'], [false, 'Volume fixo']], D.duck.ativo)}${D.duck.ativo ? sl('dNivel', 'Volume da música na fala', .1, .8, .01, D.duck.nivel, v => Math.round(v * 100) + '%') : ''}
       <p class="nota" style="margin-top:10px">Prévia</p>${chips('zonas', [[true, 'Mostrar zonas do Instagram'], [false, 'Esconder']], D.zonas)}
       <h4 style="margin-top:14px">Conferência das regras <small style="opacity:.6;font-weight:400">${PD.resumo(it)}</small></h4>${conferenciaHtml(it)}`; }
@@ -1037,7 +1039,7 @@ function atualizarPainel() {
   if (f === 'cor' && o) miniLooks(o);
 }
 function conferenciaHtml(it) { // lista da conferência; o botão leva à ferramenta que resolve
-  const cor = { ok: '#9be38a', aviso: '#ffcf6b', olho: '#9fb4ff' }, nome = { ok: 'ok', aviso: 'atenção', olho: 'no olho' }, ir = { legenda: 'Gerar legenda', dividir: 'Dividir o take', gancho: 'Ligar o gancho', padrao: 'Abrir Padrão', zonas: 'Ver zonas' };
+  const cor = { ok: '#9be38a', aviso: '#ffcf6b', olho: '#9fb4ff' }, nome = { ok: 'ok', aviso: 'atenção', olho: 'no olho' }, ir = { legenda: 'Gerar legenda', dividir: 'Dividir o take', gancho: 'Ligar o gancho', padrao: 'Abrir Padrão', zonas: 'Ver zonas', ritmo: 'Gerar ritmo' };
   return `<div class="conf">${it.map(i => `<div style="display:flex;gap:8px;align-items:flex-start;padding:6px 0;border-bottom:1px solid #ffffff14"><b style="color:${cor[i.estado]};min-width:62px;font-size:12px">${nome[i.estado]}</b><span style="flex:1;font-size:13px">${esc(i.detalhe)}</span>${i.acao && i.estado === 'aviso' ? `<button data-b="conf:${i.acao}" style="font-size:12px">${ir[i.acao]}</button>` : ''}</div>`).join('')}</div>`;
 }
 function atualizarPainelLeve() { // durante o gesto, só os números do enquadramento/texto
@@ -1065,12 +1067,13 @@ $('painel').addEventListener('input', e => {
   else if (k === 'rotT') o.rot = v; else if (k === 'trd') o.tr.d = v;
   else if (k === 'lTam') P.leg.tam = v; else if (k === 'lY') { P.leg.y = v; P.leg.yManual = true; }
   else if (k === 'adDur') { o.fim = o.ini + v; rotulosAD(o, false); desenharTL(); } else if (k === 'bFade') o.fade = v;
+  else if (k === 'rForca') P.ritmo.forca = v;
   else if (k === 'gForca') PD.padrao(P).gancho.forca = v; else if (k === 'dNivel') PD.padrao(P).duck.nivel = v;
   else if (k === 'mVol') P.musica.vol = v; else if (k === 'mIn') P.musica.fIn = v; else if (k === 'mOut') P.musica.fOut = v;
   else if (k === 'lCor' || k === 'lCorAtiva') P.leg[k === 'lCor' ? 'cor' : 'corAtiva'] = v;
   else if (o && k in o) o[k] = v;
   if (out) { const f = { vel: x => x.toFixed(2) + 'x', vol: x => Math.round(x * 100) + '%', zoom: x => x.toFixed(2) + 'x', rot: x => Math.round(x) + '°', rotT: x => Math.round(x) + '°', tam: x => Math.round(x), lTam: x => Math.round(x), mVol: x => Math.round(x * 100) + '%' }[k];
-    if (k === 'adDur') out.textContent = fmt(v) + 's'; else if (k === 'bFade') out.textContent = fmt(v) + 's'; else
+    if (k === 'rForca') out.textContent = '+' + Math.round(v * 100) + '%'; else if (k === 'adDur') out.textContent = fmt(v) + 's'; else if (k === 'bFade') out.textContent = fmt(v) + 's'; else
     if (k === 'gForca') out.textContent = '+' + Math.round(v * 100) + '%'; else if (k === 'dNivel') out.textContent = Math.round(v * 100) + '%'; else
     out.textContent = f ? f(v) : ['fIn', 'fOut', 'trd', 'mIn', 'mOut'].includes(k) ? fmt(v) + 's' : Math.round(v * 100); }
   if (['vel', 'trd'].includes(k)) desenharTL();
@@ -1084,6 +1087,7 @@ $('painel').addEventListener('click', e => {
     else if (k === 'expRes' || k === 'expFps' || k === 'expQ') { const o = expOp(); o[{ expRes: 'res', expFps: 'fps', expQ: 'q' }[k]] = k === 'expFps' ? +raw : raw; ls('ms-video-exp', JSON.stringify(o)); return atualizarPainel(); }
     else if (k === 'adEstilo') { o.ad.estilo = v; rotulosAD(o, false); } else if (k === 'bDur') { const md = M[o.media]?.dur || 60; o.ate = o.de + Math.min(v, (md - o.ini) / (o.vel || 1)); }
     else if (k === 'gAtivo') { PD.padrao(P).gancho.ativo = v; } else if (k === 'gPartes') { const G = PD.padrao(P).gancho; G[raw] = !G[raw]; }
+    else if (k === 'rAtivo') { if (v && !P.ritmo?.eventos?.length) PD.gerarRitmo(P, layout(), total(), pesoKW); else P.ritmo.ativo = v; } else if (k === 'rSom') P.ritmo.som = v;
     else if (k === 'dAtivo') PD.padrao(P).duck.ativo = v; else if (k === 'zonas') PD.padrao(P).zonas = v;
     else if (k === 'kwEstilo' || k === 'kwMax') { P.story = P.story || { kwEstilo: 'atras', kwMax: 2 }; P.story[k] = v; if (P.palavras.length) aplicarPalavrasChave(); }
     else if (k === 'lEstilo') { P.leg.estilo = v; if (v === 'padrao') { P.leg.fonte = F_LEG; P.leg.tam = 68; P.leg.caixaAlta = false; } } else if (k === 'lppl') P.leg.ppl = v; else if (k === 'lCaixa') P.leg.caixaAlta = v; else if (k === 'modelo') st.modelo = v;
@@ -1116,7 +1120,11 @@ $('painel').addEventListener('click', e => {
     if (q === 'gancho') { PD.padrao(P).gancho.ativo = true; }
     else if (q === 'zonas') { PD.padrao(P).zonas = true; }
     else if (q === 'dividir') { const L = layout(); irPara(L[0].ini + Math.min(4, L[0].d / 2)); selecionar({ tipo: 'clipe', id: L[0].c.id }); return status('Agulha a 4 s do primeiro take: toque em Dividir para fechar o gancho aqui.'); }
-    else if (q === 'padrao') { return abrirPainel('padrao'); } }
+    else if (q === 'padrao') { return abrirPainel('padrao'); }
+    else if (q === 'ritmo') { PD.gerarRitmo(P, layout(), total(), pesoKW); } }
+  else if (a === 'rGerar') { PD.gerarRitmo(P, layout(), total(), pesoKW); status(P.ritmo.eventos.length + ' zooms no ritmo.'); }
+  else if (a === 'rAqui') { P.ritmo.eventos = P.ritmo.eventos.filter(e => Math.abs(e.t - st.t) >= .3); P.ritmo.eventos.push({ t: st.t, w: '', manual: true }); P.ritmo.eventos.sort((x, y) => x.t - y.t); }
+  else if (a.startsWith('rTirar:')) { P.ritmo.eventos.splice(+a.slice(7), 1); }
   else if (a === 'soPalavras') { aplicarPalavrasChave(); }
   else if (a === 'escolherMusica') return $('arqMusica').click();
   else if (a === 'mAqui') P.musica.de = st.t;

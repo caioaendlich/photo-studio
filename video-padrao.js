@@ -54,6 +54,44 @@ export function agendarSonsGancho(ac, P, L, tIni, quando, saida) {
   return fontes;
 }
 
+// ---------- ritmo: zoom nas palavras fortes (Video Studio: efeitos de ritmo e palavra até a próxima mudança) ----------
+// Regra do Caio: algo muda a cada 2 a 3 s, nunca menos de 1 s entre efeitos, até 5 s em explicação. O zoom entra na palavra
+// forte e fica até a próxima mudança (aproxima numa, solta na outra); cada corte volta ao enquadramento do take.
+export const RITMO = () => ({ ativo: false, forca: .12, som: false, eventos: [] });
+export function gerarRitmo(P, L, T, peso) {
+  const R = P.ritmo = Object.assign(RITMO(), P.ritmo || {}); R.eventos = R.eventos.filter(e => e.manual);
+  const ws = P.palavras || []; if (!ws.length || !L.length) return R;
+  const cortes = L.map(l => l.ini).concat([T]), textos = (P.textos || []).map(t => t.de), inicio = L.length > 1 ? L[1].ini + .8 : L[0].ini + 1;
+  const livre = t => cortes.every(c => Math.abs(c - t) >= .8) && textos.every(c => Math.abs(c - t) >= .8) && R.eventos.every(e => Math.abs(e.t - t) >= 1);
+  const doTake = t => L.find(l => t >= l.ini && t < l.ini + l.d);
+  const cand = ws.map((w, i) => ({ t: w.de, w: w.w, p: peso(ws, i) })).filter(c => c.p > 3 && c.t >= inicio && doTake(c.t)?.c?.tipo !== 'ad');
+  let ult = inicio - 2;
+  while (true) {
+    const corte = cortes.find(c => c > ult && c < ult + 2.2); if (corte !== undefined) { ult = corte; continue; }   // o corte já é a mudança
+    const janela = (a, b) => cand.filter(c => c.t >= a && c.t <= b && livre(c.t)).sort((x, y) => y.p - x.p)[0];
+    const c = janela(ult + 1.6, ult + 3.2) || janela(ult + 3.2, ult + 5); if (!c) { const prox = cand.find(c => c.t > ult + 5 && livre(c.t)); if (!prox) break; ult = prox.t - 2.5; continue; }
+    R.eventos.push({ t: c.t, w: c.w }); ult = c.t;
+  }
+  R.eventos.sort((a, b) => a.t - b.t); R.ativo = true; return R;
+}
+// nível de zoom no tempo t dentro do take l: alterna aproximar e soltar a cada evento, recomeça em 1 a cada take
+export function zoomRitmo(P, l, t) {
+  const R = P.ritmo; if (!R?.ativo || !R.eventos.length || l.c?.tipo === 'ad') return 1;
+  let nivel = 1, antes = 1, tEv = null, k = 0;
+  for (const e of R.eventos) { if (e.t < l.ini || e.t >= l.ini + l.d) continue; if (e.t > t) break; antes = nivel; nivel = k++ % 2 === 0 ? 1 + R.forca : 1; tEv = e.t; }
+  if (tEv === null) return 1; const p = clamp((t - tEv) / .14, 0, 1);
+  return antes + (nivel - antes) * (1 - Math.pow(1 - p, 3));
+}
+// som curto de deslocamento no zoom (opcional)
+export function agendarSonsRitmo(ac, P, tIni, quando, saida) {
+  const R = P.ritmo; if (!R?.ativo || !R.som) return [];
+  const out = []; for (const e of R.eventos) { if (e.t < tIni) continue; const t = quando + (e.t - tIni) - .06;
+    const nz = ac.createBufferSource(); nz.buffer = ruido(ac, .22); const bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = .9; bp.frequency.setValueAtTime(700, t); bp.frequency.exponentialRampToValueAtTime(3200, t + .18);
+    const g = ac.createGain(); g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.14, t + .06); g.gain.exponentialRampToValueAtTime(.0001, t + .2);
+    nz.connect(bp); bp.connect(g); g.connect(saida); nz.start(t); out.push(nz); }
+  return out;
+}
+
 // ---------- música abaixa na fala ----------
 // trechos de fala na linha do tempo, juntando pausas curtas (as palavras da legenda já estão no tempo da sequência)
 export function trechosFala(palavras, junta = .45) {
@@ -111,9 +149,9 @@ export function conferir(P, L, T) {
     else add('zonas_instagram', 'ok', 'Nada nas zonas do Instagram.');
   }
   // ritmo: algo muda a cada 2 a 3 s, nunca mais de 5 s parado
-  const ev = [...new Set([0, ...L.map(l => l.ini), ...P.textos.map(t => t.de), T].map(x => Math.round(x * 10) / 10))].sort((a, b) => a - b);
+  const ev = [...new Set([0, ...L.map(l => l.ini), ...P.textos.map(t => t.de), ...(P.ritmo?.ativo ? P.ritmo.eventos.map(e => e.t) : []), ...(P.camadas || []).map(b => b.de), T].map(x => Math.round(x * 10) / 10))].sort((a, b) => a - b);
   const vazio = ev.slice(1).map((b, i) => [ev[i], b]).filter(([a, b]) => b - a > 5.5);
-  add('ritmo_efeitos', vazio.length ? 'aviso' : 'ok', vazio.length ? 'Mais de 5 s sem corte nem texto: ' + vazio.map(([a, b]) => a.toFixed(1) + ' a ' + b.toFixed(1) + ' s').join(', ') : 'Ritmo dentro da regra.');
+  add('ritmo_efeitos', vazio.length ? 'aviso' : 'ok', vazio.length ? 'Mais de 5 s sem corte, texto ou zoom: ' + vazio.map(([a, b]) => a.toFixed(1) + ' a ' + b.toFixed(1) + ' s').join(', ') : 'Ritmo dentro da regra.', vazio.length ? (P.palavras.length ? 'ritmo' : 'legenda') : null);
   // duração do vídeo (padrão 40 a 60 s em Reels; story livre)
   if (!P.story) add('duracao', T >= 20 && T <= 75 ? 'ok' : 'aviso', `Vídeo com ${Math.round(T)} s` + (T >= 20 && T <= 75 ? '.' : '; o padrão de Reels é de 40 a 60 s.'));
   // regras que só o olho decide
