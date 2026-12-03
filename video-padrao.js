@@ -161,3 +161,44 @@ export function conferir(P, L, T) {
   return out;
 }
 export const resumo = itens => { const n = e => itens.filter(i => i.estado === e).length; return `${n('ok')} ok · ${n('aviso')} avisos · ${n('olho')} para conferir no olho`; };
+
+// ---------- ganho automático da voz (como montage.voice_gain do Mac: fala em torno de -16 dB) ----------
+export function ganhoVoz(buf) { // ganho para levar a fala do take ao alvo; mede só os trechos com som (acima de -45 dB)
+  if (!buf) return 1; if (buf._ganho) return buf._ganho;
+  const d = buf.getChannelData(0), sr = buf.sampleRate, J = Math.round(sr * .05); let soma = 0, n = 0;
+  for (let i = 0; i + J <= d.length; i += J) { let e = 0; for (let k = i; k < i + J; k += 4) e += d[k] * d[k]; e /= J / 4; if (e > 3.2e-5) { soma += e; n++; } }
+  if (!n) return (buf._ganho = 1);
+  const db = 10 * Math.log10(soma / n), alvo = -16;
+  return (buf._ganho = Math.min(6, Math.max(.6, Math.pow(10, (alvo - db) / 20))));
+}
+
+// ---------- corte das pausas (Video Studio: corte do padrão) ----------
+// Pausas sem palavra acima de `min` segundos saem do take, com uma folga de `folga` de cada lado. Devolve quantos cortes.
+export function cortarPausas(P, L, { min = .5, folga = .12 } = {}) {
+  const ws = [...(P.palavras || [])].sort((a, b) => a.de - b.de); if (!ws.length) return 0;
+  const novos = [], tiros = [];   // tiros: intervalos da linha do tempo que saem
+  for (const l of L) {
+    const c = l.c, v = c.vel || 1; if (c.tipo === 'ad' || c.vol <= 0) { novos.push(c); continue; }
+    const ent = l.i > 0 ? L[l.i - 1].ov : 0, sai = l.ov, a0 = l.ini + ent, a1 = l.ini + l.d - sai;
+    const pw = ws.filter(w => w.ate > l.ini && w.de < l.ini + l.d);
+    const buracos = []; let cur = a0;
+    for (const w of pw) { if (w.de - cur > min) buracos.push([cur + (cur === a0 ? 0 : folga), w.de - folga]); cur = Math.max(cur, w.ate); }
+    if (a1 - cur > min) buracos.push([cur + folga, a1]);
+    const ok = buracos.filter(([a, b]) => b - a > .08);
+    if (!ok.length) { novos.push(c); continue; }
+    let ini = c.ini; const pedacos = [];
+    for (const [a, b] of ok) { const sa = c.ini + (a - l.ini) * v, sb = c.ini + (b - l.ini) * v; if (sa - ini > .15) pedacos.push([ini, sa]); ini = sb; tiros.push([a, b]); }
+    if (c.fim - ini > .15) pedacos.push([ini, c.fim]);
+    pedacos.forEach(([i0, i1], k) => novos.push({ ...JSON.parse(JSON.stringify(c)), id: k ? c.id + 'p' + k + Date.now().toString(36) : c.id, ini: i0, fim: i1, fIn: k ? 0 : c.fIn, fOut: k < pedacos.length - 1 ? 0 : c.fOut,
+      tr: k < pedacos.length - 1 ? { tipo: 'nenhuma', d: .5 } : c.tr }));
+  }
+  if (!tiros.length) return 0;
+  const mapa = t => { let s = 0; for (const [a, b] of tiros) { if (t >= b) s += b - a; else if (t > a) return a - s; } return t - s; };
+  P.clipes = novos;
+  for (const w of P.palavras) { w.de = mapa(w.de); w.ate = Math.max(w.de + .05, mapa(w.ate)); }
+  for (const t of P.textos || []) { if (t.ad) continue; t.de = mapa(t.de); t.ate = Math.max(t.de + .2, mapa(t.ate)); }
+  for (const b of P.camadas || []) { const d = b.ate - b.de; b.de = mapa(b.de); b.ate = b.de + d; }
+  if (P.ritmo?.eventos) P.ritmo.eventos.forEach(e => e.t = mapa(e.t));
+  if (P.musica) P.musica.de = mapa(P.musica.de);
+  return tiros.length;
+}
