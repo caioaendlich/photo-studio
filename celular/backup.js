@@ -1,0 +1,73 @@
+// Cópia de segurança de tudo que o Media Studio guarda no aparelho (Foto e Vídeo), num arquivo só.
+// Motivo (Caio, 24/11/2026): apagar o atalho da tela inicial apagou um projeto, porque o iPhone guarda os dados por
+// atalho. Com a cópia, trocar de atalho, de aparelho ou passar para o app nativo não perde nada.
+// Formato .mediastudio: "MSBK1\n" + tamanho do cabeçalho (4 bytes) + cabeçalho JSON + bytes das mídias em sequência.
+// O cabeçalho guarda cada banco, cada loja e cada registro; Blob e File viram {__blob: n} e voltam iguais.
+const BANCOS = ['media-studio-video', 'photo-studio'];
+const MAGICO = 'MSBK1\n';
+
+const abrir = nome => new Promise((ok, no) => { const r = indexedDB.open(nome); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); r.onupgradeneeded = () => {}; });
+const req = r => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+
+function trocar(v, blobs) { // tira Blob e File do valor, guardando a ordem
+  if (v instanceof Blob) { blobs.push(v); return { __blob: blobs.length - 1, type: v.type, name: v.name || null, mod: v.lastModified || null }; }
+  if (Array.isArray(v)) return v.map(x => trocar(x, blobs));
+  if (v && typeof v === 'object' && v.constructor === Object) { const o = {}; for (const k in v) o[k] = trocar(v[k], blobs); return o; }
+  return v;
+}
+function devolver(v, pegar) {
+  if (Array.isArray(v)) return v.map(x => devolver(x, pegar));
+  if (v && typeof v === 'object') { if ('__blob' in v) return pegar(v); const o = {}; for (const k in v) o[k] = devolver(v[k], pegar); return o; }
+  return v;
+}
+
+export async function gerarCopia(aoProgredir = () => {}) {
+  const blobs = [], cab = { versao: 1, criado: new Date().toISOString(), bancos: [] };
+  for (const nome of BANCOS) {
+    let db; try { db = await abrir(nome); } catch { continue; }
+    const lojas = [...db.objectStoreNames], b = { nome, versao: db.version, lojas: [] };
+    for (const loja of lojas) {
+      const t = db.transaction(loja), s = t.objectStore(loja), chaves = await req(s.getAllKeys()), valores = await req(s.getAll());
+      b.lojas.push({ nome: loja, keyPath: s.keyPath, registros: valores.map((v, i) => ({ k: s.keyPath ? undefined : chaves[i], v: trocar(v, blobs) })) });
+      aoProgredir(nome + ' · ' + loja);
+    }
+    db.close(); cab.bancos.push(b);
+  }
+  cab.blobs = blobs.map(b => b.size);
+  const json = new TextEncoder().encode(JSON.stringify(cab)), tam = new Uint8Array(4); new DataView(tam.buffer).setUint32(0, json.length);
+  const nRegs = cab.bancos.reduce((a, b) => a + b.lojas.reduce((x, l) => x + l.registros.length, 0), 0);
+  return { arquivo: new File([MAGICO, tam, json, ...blobs], 'media-studio-' + new Date().toISOString().slice(0, 10) + '.mediastudio', { type: 'application/octet-stream' }),
+    registros: nRegs, mb: blobs.reduce((a, b) => a + b.size, 0) / 1e6 };
+}
+
+// restaura sem apagar o que já existe: registro com a mesma chave é substituído pela versão da cópia
+export async function restaurarCopia(arquivo, aoProgredir = () => {}) {
+  const ini = new TextDecoder().decode(await arquivo.slice(0, MAGICO.length).arrayBuffer());
+  if (ini !== MAGICO) throw new Error('Este arquivo não é uma cópia do Media Studio.');
+  const n = new DataView(await arquivo.slice(MAGICO.length, MAGICO.length + 4).arrayBuffer()).getUint32(0);
+  const base = MAGICO.length + 4, cab = JSON.parse(new TextDecoder().decode(await arquivo.slice(base, base + n).arrayBuffer()));
+  const inicio = []; let p = base + n; for (const t of cab.blobs) { inicio.push(p); p += t; }
+  const pegar = m => { const b = arquivo.slice(inicio[m.__blob], inicio[m.__blob] + cab.blobs[m.__blob], m.type || '');
+    return m.name ? new File([b], m.name, { type: m.type || '', lastModified: m.mod || Date.now() }) : b; };
+  let total = 0;
+  for (const b of cab.bancos) {
+    const db = await new Promise((ok, no) => { const r = indexedDB.open(b.nome, b.versao);
+      r.onupgradeneeded = () => { for (const l of b.lojas) if (!r.result.objectStoreNames.contains(l.nome)) r.result.createObjectStore(l.nome, l.keyPath ? { keyPath: l.keyPath } : undefined); };
+      r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+    for (const l of b.lojas) {
+      // Blob vindo de File.slice precisa virar dado real antes de entrar no banco (o iPhone não guarda referência ao arquivo)
+      const regs = []; for (const r of l.registros) regs.push({ k: r.k, v: await materializar(devolver(r.v, pegar)) });
+      await new Promise((ok, no) => { const t = db.transaction(l.nome, 'readwrite'), s = t.objectStore(l.nome);
+        for (const r of regs) l.keyPath ? s.put(r.v) : s.put(r.v, r.k); t.oncomplete = ok; t.onerror = () => no(t.error); });
+      total += regs.length; aoProgredir(b.nome + ' · ' + l.nome);
+    }
+    db.close();
+  }
+  return { registros: total, criado: cab.criado };
+}
+async function materializar(v) {
+  if (v instanceof Blob) { const buf = await v.arrayBuffer(); return v instanceof File ? new File([buf], v.name, { type: v.type, lastModified: v.lastModified }) : new Blob([buf], { type: v.type }); }
+  if (Array.isArray(v)) { const o = []; for (const x of v) o.push(await materializar(x)); return o; }
+  if (v && typeof v === 'object') { const o = {}; for (const k in v) o[k] = await materializar(v[k]); return o; }
+  return v;
+}

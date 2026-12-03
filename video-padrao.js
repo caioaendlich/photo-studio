@@ -1,0 +1,122 @@
+// Media Studio · Vídeo: padrões do Video Studio que rodam no aparelho, sem servidor (Caio, 02/12/2026 22:25:
+// "conter o máximo de funcionalidades do Video Studio"). Funções puras: o editor (video-lite.js) chama na prévia
+// e na exportação, então o que se vê tocando é o que sai no arquivo.
+//   - gancho padrão (Black Friday 4): aproximação lenta no rosto durante o primeiro take, som de antecipação que
+//     termina exatamente no corte e impacto no começo do segundo take;
+//   - música abaixa quando há fala (pelas palavras da legenda), como o duck do Video Studio;
+//   - zonas do Instagram na prévia (nunca no arquivo), as mesmas de app/montage-safe-zones.js;
+//   - conferência das regras do Caio (versão do conferencia_regras.py para o celular).
+
+export const PADRAO = () => ({ gancho: { ativo: false, zoom: true, antecipacao: true, impacto: true, forca: 0.16 },
+  duck: { ativo: true, nivel: 0.32 }, zonas: false });
+export const padrao = P => { P.padrao = Object.assign(PADRAO(), P.padrao || {}); P.padrao.gancho = Object.assign(PADRAO().gancho, P.padrao.gancho || {});
+  P.padrao.duck = Object.assign(PADRAO().duck, P.padrao.duck || {}); return P.padrao; };
+
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const suave = p => p * p * (3 - 2 * p);
+
+// ---------- gancho ----------
+// fator de escala do take no tempo t (só o primeiro take): começa em 1 e chega a 1 + força no corte
+export function zoomGancho(P, L, t) {
+  const g = P.padrao?.gancho; if (!g?.ativo || !g.zoom || !L.length) return 1;
+  const a = L[0]; if (t < a.ini || t > a.ini + a.d) return 1;
+  return 1 + g.forca * suave(clamp((t - a.ini) / Math.max(.1, a.d), 0, 1));
+}
+// tempo do corte do gancho (fim do primeiro take, descontada a transição)
+export const corteGancho = L => L.length > 1 ? L[1].ini : L.length ? L[0].ini + L[0].d : 0;
+
+function ruido(ac, seg) { const n = Math.max(1, Math.floor(ac.sampleRate * seg)), b = ac.createBuffer(1, n, ac.sampleRate), d = b.getChannelData(0);
+  let s = 1234567; for (let i = 0; i < n; i++) { s = (s * 1103515245 + 12345) & 0x7fffffff; d[i] = s / 0x3fffffff - 1; } return b; }
+
+// sons do gancho, sintetizados (o mesmo grafo serve à prévia e ao arquivo); tIni = onde a reprodução começa, quando = relógio do contexto
+export function agendarSonsGancho(ac, P, L, tIni, quando, saida) {
+  const g = P.padrao?.gancho; if (!g?.ativo || !L.length) return [];
+  const corte = corteGancho(L), fontes = [], em = tt => quando + (tt - tIni);
+  if (g.antecipacao && corte > tIni) { // sobe do início do vídeo até o corte e para seco no corte
+    const de = Math.max(L[0].ini, corte - Math.min(4, Math.max(1.2, corte))), dur = corte - de, t0 = Math.max(de, tIni), off = t0 - de;
+    const nz = ac.createBufferSource(); nz.buffer = ruido(ac, dur + .1);
+    const bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 1.2; bp.frequency.setValueAtTime(300 + 4700 * off / dur, em(t0)); bp.frequency.exponentialRampToValueAtTime(5000, em(corte));
+    const gn = ac.createGain(); gn.gain.setValueAtTime(.02 + .3 * Math.pow(off / dur, 2), em(t0)); gn.gain.linearRampToValueAtTime(.32, em(corte) - .02); gn.gain.linearRampToValueAtTime(0, em(corte));
+    nz.connect(bp); bp.connect(gn); gn.connect(saida); nz.start(em(t0), off); nz.stop(em(corte) + .01); fontes.push(nz);
+    const os = ac.createOscillator(); os.type = 'sawtooth'; os.frequency.setValueAtTime(110 * Math.pow(4, off / dur), em(t0)); os.frequency.exponentialRampToValueAtTime(440, em(corte));
+    const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1800; const go = ac.createGain(); go.gain.setValueAtTime(.015 + .09 * off / dur, em(t0)); go.gain.linearRampToValueAtTime(.1, em(corte) - .02); go.gain.linearRampToValueAtTime(0, em(corte));
+    os.connect(lp); lp.connect(go); go.connect(saida); os.start(em(t0)); os.stop(em(corte) + .01); fontes.push(os);
+  }
+  if (g.impacto && L.length > 1 && corte >= tIni - .01) { // batida grave e estalo curto no começo do segundo take
+    const t = em(Math.max(corte, tIni));
+    const os = ac.createOscillator(); os.type = 'sine'; os.frequency.setValueAtTime(120, t); os.frequency.exponentialRampToValueAtTime(42, t + .45);
+    const go = ac.createGain(); go.gain.setValueAtTime(.0001, t); go.gain.exponentialRampToValueAtTime(.85, t + .012); go.gain.exponentialRampToValueAtTime(.0001, t + .7);
+    os.connect(go); go.connect(saida); os.start(t); os.stop(t + .75); fontes.push(os);
+    const nz = ac.createBufferSource(); nz.buffer = ruido(ac, .25); const hp = ac.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 2500;
+    const gn = ac.createGain(); gn.gain.setValueAtTime(.25, t); gn.gain.exponentialRampToValueAtTime(.0001, t + .18);
+    nz.connect(hp); hp.connect(gn); gn.connect(saida); nz.start(t); fontes.push(nz);
+  }
+  return fontes;
+}
+
+// ---------- música abaixa na fala ----------
+// trechos de fala na linha do tempo, juntando pausas curtas (as palavras da legenda já estão no tempo da sequência)
+export function trechosFala(palavras, junta = .45) {
+  const out = []; for (const w of [...(palavras || [])].sort((a, b) => a.de - b.de)) {
+    const u = out[out.length - 1]; if (u && w.de - u.ate <= junta) u.ate = Math.max(u.ate, w.ate); else out.push({ de: w.de, ate: w.ate }); }
+  return out;
+}
+// automação de um ganho extra da música: 1 sem fala, nivel durante a fala, rampas de 0,15 s
+export function automatizarDuck(param, P, tIni, quando, fim) {
+  const d = P.padrao?.duck; param.setValueAtTime(1, quando); if (!d?.ativo || !P.palavras?.length) return;
+  const em = tt => quando + Math.max(0, tt - tIni), r = .15;
+  for (const s of trechosFala(P.palavras)) {
+    if (s.ate < tIni || s.de > fim) continue;
+    const a = Math.max(tIni, s.de - r), b = Math.max(tIni, s.ate);
+    if (s.de - r > tIni) param.setValueAtTime(1, em(a)); else param.setValueAtTime(d.nivel, em(tIni));
+    param.linearRampToValueAtTime(d.nivel, em(Math.max(tIni, s.de))); param.setValueAtTime(d.nivel, em(b)); param.linearRampToValueAtTime(1, em(b + r));
+  }
+}
+
+// ---------- zonas do Instagram (Reels 1080 × 1920): perfil no topo, legenda/música embaixo, botões à direita ----------
+export const ZONAS = [[0, 0, 1, 230 / 1920], [0, 1 - 380 / 1920, 1, 1], [1 - 140 / 1080, 880 / 1920, 1, 1 - 380 / 1920]];
+export function desenharZonas(ctx, W, H) {
+  ctx.save(); ctx.fillStyle = 'rgba(255,60,120,.16)'; ctx.strokeStyle = 'rgba(255,60,120,.7)'; ctx.lineWidth = 3; ctx.setLineDash([14, 10]);
+  for (const [x0, y0, x1, y1] of ZONAS) { ctx.fillRect(x0 * W, y0 * H, (x1 - x0) * W, (y1 - y0) * H); ctx.strokeRect(x0 * W, y0 * H, (x1 - x0) * W, (y1 - y0) * H); }
+  ctx.restore();
+}
+const naZona = (r) => ZONAS.some(z => r[0] < z[2] && r[2] > z[0] && r[1] < z[3] && r[3] > z[1]);
+
+// ---------- conferência das regras (mesmos nomes de padroes/regras.json) ----------
+// item: {regra, estado: ok | aviso | olho, detalhe, acao?}
+export function conferir(P, L, T) {
+  const out = [], add = (regra, estado, detalhe, acao) => out.push({ regra, estado, detalhe, acao });
+  const fala = P.clipes.some(c => c.vol > 0);
+  if (!L.length) return out;
+  // legenda em toda fala
+  if (fala && !P.palavras.length) add('legenda', 'aviso', 'Há fala e o vídeo está sem legenda.', 'legenda');
+  else if (fala) add('legenda', 'ok', 'Fala com legenda.');
+  // primeiro bloco de 3 a 5 s, com gancho completo
+  const d0 = L[0].d; add('primeiro_bloco', d0 >= 2.4 && d0 <= 5.2 ? 'ok' : 'aviso', d0 >= 2.4 && d0 <= 5.2 ? `Primeiro take com ${d0.toFixed(1)} s.` : `Primeiro take com ${d0.toFixed(1)} s; o padrão é de 3 a 5 s.`, d0 > 5.2 ? 'dividir' : null);
+  const g = P.padrao?.gancho;
+  add('gancho_completo', g?.ativo && g.zoom && g.antecipacao && g.impacto && L.length > 1 ? 'ok' : 'aviso',
+    g?.ativo ? (L.length > 1 ? 'Zoom, antecipação e impacto no corte.' : 'O gancho precisa de um segundo take para o impacto.') : 'Gancho padrão desligado.', g?.ativo ? null : 'gancho');
+  // música abaixa na fala
+  if (P.musica && fala) add('musica_na_fala', P.padrao?.duck?.ativo && P.palavras.length ? 'ok' : 'aviso',
+    !P.padrao?.duck?.ativo ? 'A música não abaixa quando há fala.' : P.palavras.length ? 'Música abaixa na fala.' : 'A música só abaixa na fala depois de gerar a legenda.', P.palavras.length ? 'padrao' : 'legenda');
+  // zonas do Instagram (texto livre; a legenda tem posição própria)
+  if (P.formato === '9:16') {
+    const hits = P.textos.filter(t => { const w = Math.min(1, t.larg), h = Math.min(.5, t.tam * 1.2 * Math.max(1, Math.ceil(t.texto.length * t.tam * .55 / (1080 * t.larg))) / 1920);
+      return naZona([t.x - w / 2, t.y - h / 2, t.x + w / 2, t.y + h / 2]) && t.larg < .95; });
+    const legZona = P.palavras.length && (P.leg.y > 1 - 380 / 1920 - .02 || P.leg.y < 230 / 1920);
+    if (hits.length || legZona) add('zonas_instagram', 'aviso', [hits.length ? 'Texto na zona do Instagram: ' + hits.map(t => '"' + t.texto.slice(0, 20) + '"').join(', ') : '', legZona ? 'legenda embaixo demais (a legenda do Reels cobre)' : ''].filter(Boolean).join('; '), 'zonas');
+    else add('zonas_instagram', 'ok', 'Nada nas zonas do Instagram.');
+  }
+  // ritmo: algo muda a cada 2 a 3 s, nunca mais de 5 s parado
+  const ev = [...new Set([0, ...L.map(l => l.ini), ...P.textos.map(t => t.de), T].map(x => Math.round(x * 10) / 10))].sort((a, b) => a - b);
+  const vazio = ev.slice(1).map((b, i) => [ev[i], b]).filter(([a, b]) => b - a > 5.5);
+  add('ritmo_efeitos', vazio.length ? 'aviso' : 'ok', vazio.length ? 'Mais de 5 s sem corte nem texto: ' + vazio.map(([a, b]) => a.toFixed(1) + ' a ' + b.toFixed(1) + ' s').join(', ') : 'Ritmo dentro da regra.');
+  // duração do vídeo (padrão 40 a 60 s em Reels; story livre)
+  if (!P.story) add('duracao', T >= 20 && T <= 75 ? 'ok' : 'aviso', `Vídeo com ${Math.round(T)} s` + (T >= 20 && T <= 75 ? '.' : '; o padrão de Reels é de 40 a 60 s.'));
+  // regras que só o olho decide
+  add('sem_marca', 'olho', 'Nenhuma marca de aparelho aparece.');
+  add('texto_fora_do_rosto', 'olho', 'Nenhum texto cobre rosto em primeiro plano.');
+  add('olhos_borrados', 'olho', 'Rosto de paciente sem autorização de imagem com os olhos borrados.');
+  return out;
+}
+export const resumo = itens => { const n = e => itens.filter(i => i.estado === e).length; return `${n('ok')} ok · ${n('aviso')} avisos · ${n('olho')} para conferir no olho`; };

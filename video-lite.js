@@ -6,16 +6,19 @@
 // exportação quadro a quadro em MP4 (WebCodecs), com gravação em tempo real quando o aparelho não tiver WebCodecs.
 // Claude, 27/11/2026, refeito a pedido de Caio.
 import { Muxer, ArrayBufferTarget } from './celular/mp4-muxer.mjs';
+import * as PD from './video-padrao.js';
+import * as PL from './celular/plataforma.js';   // ponte com o aparelho (web hoje, nativo quando empacotado)
+import * as BK from './celular/backup.js';       // cópia de segurança de todos os projetos   // padrões do Video Studio no aparelho (Caio, 02/12/2026)
 
 const $ = id => document.getElementById(id);
 /* ================= registro de diagnóstico (pedido de Caio, 02/12/2026) =================
    Cada etapa vai, na hora, para um canal reservado (ntfy.sh) que o Claude lê pelo Mac, e fica também no aparelho.
    Só dado técnico: etapa, tempo, memória, tamanho e formato do vídeo, erro. Nunca o vídeo, o nome do arquivo ou o texto da fala. */
-const VERSAO = 'teste7', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
+const VERSAO = '202612022236', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
 function reg(msg) {
   const l = '[' + VERSAO + ' ' + SESSAO + ' +' + ((Date.now() - T0) / 1000).toFixed(1) + 's] ' + msg; console.log(l);
   try { const a = JSON.parse(localStorage.getItem('ms-video-log') || '[]'); a.push(new Date().toISOString().slice(11, 19) + ' ' + l); localStorage.setItem('ms-video-log', JSON.stringify(a.slice(-80))); } catch {}
-  try { fetch(CANAL, { method: 'POST', body: l, keepalive: true }).catch(() => {}); } catch {}
+  if (!window.MS_NATIVO) try { fetch(CANAL, { method: 'POST', body: l, keepalive: true }).catch(() => {}); } catch {}   // no app nativo o registro fica só no aparelho
 }
 window.addEventListener('error', e => reg('ERRO ' + (e.message || e.error) + ' @' + String(e.filename || '').split('/').pop() + ':' + e.lineno));
 window.addEventListener('unhandledrejection', e => reg('PROMESSA ' + (e.reason?.message || e.reason)));
@@ -48,7 +51,7 @@ const IC = {
   editar: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>', fonte: '<path d="M4 20L10 4h1l6 16M6.5 14h8"/>',
   estilo: '<rect x="3" y="8" width="18" height="8" rx="2"/><path d="M7 12h10"/>', animacao: '<path d="M2 8h4M3 12h5M4 16h4"/><circle cx="15" cy="12" r="6"/>',
   zoomTl: '<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3M8 11h6M11 8v6"/>',
-  ok: '<path d="M5 12l5 5 9-10"/>', baixo: '<path d="M6 9l6 6 6-6"/>', story: '<rect x="6" y="2.5" width="12" height="19" rx="3"/><path d="M10 7.5l4.5 2.8-4.5 2.8z" fill="currentColor"/><path d="M9.5 17h5"/>',
+  ok: '<path d="M5 12l5 5 9-10"/>', padrao: '<path d="M12 3l2.4 5.6L20 9.3l-4.3 3.9 1.2 5.8L12 16l-4.9 3 1.2-5.8L4 9.3l5.6-.7z"/>', baixo: '<path d="M6 9l6 6 6-6"/>', story: '<rect x="6" y="2.5" width="12" height="19" rx="3"/><path d="M10 7.5l4.5 2.8-4.5 2.8z" fill="currentColor"/><path d="M9.5 17h5"/>',
   novo: '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M12 12v6M9 15h6"/>'
 };
 const ic = n => `<svg viewBox="0 0 24 24">${IC[n] || ''}</svg>`;
@@ -342,6 +345,7 @@ function desenhar(t = st.t, exportando = false) {
         else if (tr.tipo === 'deslizar') o = { dx: ehB ? (1 - p) * W : -p * W };
         else if (tr.tipo === 'subir') o = { dy: ehB ? (1 - p) * H : -p * H };
       }
+      if (l.i === 0) { const z = PD.zoomGancho(P, layout(), t); if (z !== 1) o = { ...o, esc: (o.esc || 1) * z }; }
       pintarClipe(l.c, src, o);
     });
     ctx.drawImage(glc, 0, 0, W, H);
@@ -357,6 +361,7 @@ function desenhar(t = st.t, exportando = false) {
   if (frente) { P.textos.forEach((tx, i) => { if (tx.atras && t >= tx.de && t < tx.ate) desenharTexto(tx, t, i); }); ctx.drawImage(frente, 0, 0, W, H); }
   P.textos.forEach((tx, i) => { if (!(frente && tx.atras) && t >= tx.de && t < tx.ate) desenharTexto(tx, t, i); });
   desenharLegenda(t);
+  if (!exportando && P.padrao?.zonas && P.formato === '9:16') PD.desenharZonas(ctx, W, H);
   if (!exportando && st.guias) { ctx.save(); ctx.strokeStyle = '#ff4fd8'; ctx.lineWidth = 3; ctx.setLineDash([18, 14]);
     if (st.guias.v) { ctx.beginPath(); ctx.moveTo(W / 2, 0); ctx.lineTo(W / 2, H); ctx.stroke(); }
     if (st.guias.h) { ctx.beginPath(); ctx.moveTo(0, H / 2); ctx.lineTo(W, H / 2); ctx.stroke(); } ctx.restore(); }
@@ -619,14 +624,16 @@ function agendarAudio(ac, tIni, quando, saida, { semMusica = false } = {}) {
   if (!semMusica && mb) {
     const fimM = Math.min(total(), mu.de + mu.dur);
     if (fimM > tIni) {
-      const s = ac.createBufferSource(); s.buffer = mb; const g = ac.createGain(); s.connect(g); g.connect(saida);
+      const s = ac.createBufferSource(); s.buffer = mb; const g = ac.createGain(), gd = ac.createGain(); s.connect(g); g.connect(gd); gd.connect(saida);
       const atraso = Math.max(0, mu.de - tIni), off = mu.ini + Math.max(0, tIni - mu.de), t0 = quando + atraso, tl0 = Math.max(mu.de, tIni);
       const nivel = tt => { const r = tt - mu.de, a = mu.fIn ? clamp(r / mu.fIn, 0, 1) : 1, z = mu.fOut ? clamp((fimM - tt) / mu.fOut, 0, 1) : 1; return mu.vol * Math.min(a, z); };
       g.gain.setValueAtTime(nivel(tl0), t0);
       for (let k = 1; k <= 24; k++) { const tt = tl0 + (fimM - tl0) * k / 24; g.gain.linearRampToValueAtTime(nivel(tt), quando + (tt - tIni)); }
+      PD.automatizarDuck(gd.gain, P, tIni, quando, fimM);   // música abaixa na fala
       s.start(t0, off, Math.max(0.01, fimM - tl0)); fontes.push(s);
     }
   }
+  if (!semMusica) fontes.push(...PD.agendarSonsGancho(ac, P, layout(), tIni, quando, saida));   // antecipação e impacto do gancho
   return fontes;
 }
 async function prepararAudio() {
@@ -843,11 +850,11 @@ tela.addEventListener('wheel', e => { const s = st.sel; if (!s) return; e.preven
 const selObj = () => { const s = st.sel; if (!s) return null; if (s.tipo === 'clipe') return P.clipes.find(c => c.id === s.id); if (s.tipo === 'texto') return P.textos.find(t => t.id === s.id); if (s.tipo === 'musica') return P.musica; return null; };
 function selecionar(s) { st.sel = s; if (st.painel && !painelServe(st.painel)) fecharPainelJa(); desenharTL(); desenharFerramentas(); pedirDesenho(); }
 const PAINEIS_DE = { clipe: ['velocidade', 'volume', 'enquadrar', 'cor', 'transicao'], texto: ['editarTexto', 'fonte', 'estiloTexto', 'corTexto', 'animacao'], legenda: ['legenda'], musica: ['musica'] };
-function painelServe(p) { const t = st.sel?.tipo; if (!t) return ['story', 'legenda', 'formato', 'musica', 'exportar'].includes(p); return (PAINEIS_DE[t] || []).includes(p) || p === 'exportar'; }
+function painelServe(p) { const t = st.sel?.tipo; if (!t) return ['story', 'legenda', 'formato', 'musica', 'exportar', 'padrao'].includes(p); return (PAINEIS_DE[t] || []).includes(p) || p === 'exportar'; }
 function fb(id, icone, nome, extra = '') { return `<button class="fb${st.painel === id ? ' on' : ''} ${extra}" data-f="${id}">${ic(icone)}<span>${nome}</span></button>`; }
 function desenharFerramentas() {
   const t = st.sel?.tipo; let h = '';
-  if (!t) h = fb('story', 'story', 'Story', 'story') + fb('addVideo', 'video', 'Vídeos') + fb('addTexto', 'texto', 'Texto') + fb('legenda', 'legenda', 'Legendas') + fb('musica', 'musica', 'Música') + fb('formato', 'formato', 'Formato');
+  if (!t) h = fb('story', 'story', 'Story', 'story') + fb('addVideo', 'video', 'Vídeos') + fb('addTexto', 'texto', 'Texto') + fb('legenda', 'legenda', 'Legendas') + fb('musica', 'musica', 'Música') + fb('padrao', 'padrao', 'Padrão') + fb('formato', 'formato', 'Formato');
   else { h = `<button class="fb volta" data-f="desmarcar">${ic('voltar')}</button>`;
     if (t === 'clipe') h += fb('dividir', 'dividir', 'Dividir') + fb('velocidade', 'velocidade', 'Velocidade') + fb('volume', 'volume', 'Volume') + fb('enquadrar', 'enquadrar', 'Enquadrar') + fb('cor', 'cor', 'Cor') + fb('transicao', 'transicao', 'Transição') + fb('duplicar', 'duplicar', 'Duplicar') + fb('moverE', 'esq', 'Mover') + fb('moverD', 'dir', 'Mover') + fb('inserir', 'mais', 'Inserir') + fb('apagar', 'apagar', 'Apagar', 'perigo');
     if (t === 'texto') h += fb('editarTexto', 'editar', 'Editar') + fb('fonte', 'fonte', 'Fonte') + fb('estiloTexto', 'estilo', 'Estilo') + fb('corTexto', 'cor', 'Cor') + fb('animacao', 'animacao', 'Animação') + fb('duplicar', 'duplicar', 'Duplicar') + fb('apagar', 'apagar', 'Apagar', 'perigo');
@@ -926,10 +933,20 @@ function atualizarPainel() {
     h = `<h4>Exportar</h4><p class="nota">Resolução</p>${chips('expRes', EXP_RES, e.res)}<p class="nota">Quadros por segundo</p>${chips('expFps', EXP_FPS, e.fps)}<p class="nota">Qualidade (bitrate)</p>${chips('expQ', EXP_Q, e.q)}
       <p class="nota" style="margin-top:10px">Sai em <b>${e.w} × ${e.h}</b>, ${e.fps} quadros por segundo, ${(e.bps / 1e6).toFixed(0)} Mbps, MP4 (H.264 + AAC). Arquivo de cerca de <b>${e.mb < 10 ? e.mb.toFixed(1) : Math.round(e.mb)} MB</b> para ${Math.round(total())} s de vídeo.</p>
       <button class="exp" data-b="exportarAgora" style="width:100%;justify-content:center;margin-top:6px;padding:14px">${ic('exportar')} Exportar vídeo</button>
-      <button data-b="testeAparelho" style="width:100%;margin-top:10px">Testar este aparelho (4 s, envia o resultado ao Claude)</button>`; }
+      ${(() => { const it = PD.conferir(P, layout(), total()).filter(i => i.estado === 'aviso'); return it.length ? '<h4 style="margin-top:14px">Antes de exportar</h4>' + conferenciaHtml(it) : ''; })()}`; }
+  else if (f === 'padrao') { const D = PD.padrao(P), G = D.gancho, it = PD.conferir(P, layout(), total());
+    h = `<h4>Padrão do Video Studio</h4><p class="nota">Gancho de abertura</p>${chips('gAtivo', [[true, 'Gancho ligado'], [false, 'Desligado']], G.ativo)}
+      ${G.ativo ? chips('gPartes', [['zoom', (G.zoom ? '✓ ' : '') + 'Zoom no rosto'], ['antecipacao', (G.antecipacao ? '✓ ' : '') + 'Som até o corte'], ['impacto', (G.impacto ? '✓ ' : '') + 'Impacto no corte']], '') + sl('gForca', 'Força do zoom', .05, .35, .01, G.forca, v => '+' + Math.round(v * 100) + '%') : ''}
+      <p class="nota" style="margin-top:10px">Música quando há fala</p>${chips('dAtivo', [[true, 'Abaixa na fala'], [false, 'Volume fixo']], D.duck.ativo)}${D.duck.ativo ? sl('dNivel', 'Volume da música na fala', .1, .8, .01, D.duck.nivel, v => Math.round(v * 100) + '%') : ''}
+      <p class="nota" style="margin-top:10px">Prévia</p>${chips('zonas', [[true, 'Mostrar zonas do Instagram'], [false, 'Esconder']], D.zonas)}
+      <h4 style="margin-top:14px">Conferência das regras <small style="opacity:.6;font-weight:400">${PD.resumo(it)}</small></h4>${conferenciaHtml(it)}`; }
   else if (f === 'formato') h = `<h4>Formato</h4>${chips('formato', Object.keys(FORMATOS).map(k => [k, k + (k === '9:16' ? ' · Reels e story' : k === '4:5' ? ' · feed' : k === '1:1' ? ' · quadrado' : ' · horizontal')]), P.formato)}`;
   el.innerHTML = `<button class="puxador" data-b="fecharP">${ic('baixo')}<span>Voltar à linha do tempo</span></button><button class="fecharP" data-b="fecharP" title="Fechar">${ic('ok')}</button>` + h;
   if (f === 'cor' && o) miniLooks(o);
+}
+function conferenciaHtml(it) { // lista da conferência; o botão leva à ferramenta que resolve
+  const cor = { ok: '#9be38a', aviso: '#ffcf6b', olho: '#9fb4ff' }, nome = { ok: 'ok', aviso: 'atenção', olho: 'no olho' }, ir = { legenda: 'Gerar legenda', dividir: 'Dividir o take', gancho: 'Ligar o gancho', padrao: 'Abrir Padrão', zonas: 'Ver zonas' };
+  return `<div class="conf">${it.map(i => `<div style="display:flex;gap:8px;align-items:flex-start;padding:6px 0;border-bottom:1px solid #ffffff14"><b style="color:${cor[i.estado]};min-width:62px;font-size:12px">${nome[i.estado]}</b><span style="flex:1;font-size:13px">${esc(i.detalhe)}</span>${i.acao && i.estado === 'aviso' ? `<button data-b="conf:${i.acao}" style="font-size:12px">${ir[i.acao]}</button>` : ''}</div>`).join('')}</div>`;
 }
 function atualizarPainelLeve() { // durante o gesto, só os números do enquadramento/texto
   if (!st.painel || !['enquadrar', 'editarTexto'].includes(st.painel)) return; const o = selObj(); if (!o) return;
@@ -955,10 +972,12 @@ $('painel').addEventListener('input', e => {
   if (k.startsWith('adj.')) { o.adj[k.slice(4)] = v; }
   else if (k === 'rotT') o.rot = v; else if (k === 'trd') o.tr.d = v;
   else if (k === 'lTam') P.leg.tam = v; else if (k === 'lY') { P.leg.y = v; P.leg.yManual = true; }
+  else if (k === 'gForca') PD.padrao(P).gancho.forca = v; else if (k === 'dNivel') PD.padrao(P).duck.nivel = v;
   else if (k === 'mVol') P.musica.vol = v; else if (k === 'mIn') P.musica.fIn = v; else if (k === 'mOut') P.musica.fOut = v;
   else if (k === 'lCor' || k === 'lCorAtiva') P.leg[k === 'lCor' ? 'cor' : 'corAtiva'] = v;
   else if (o && k in o) o[k] = v;
   if (out) { const f = { vel: x => x.toFixed(2) + 'x', vol: x => Math.round(x * 100) + '%', zoom: x => x.toFixed(2) + 'x', rot: x => Math.round(x) + '°', rotT: x => Math.round(x) + '°', tam: x => Math.round(x), lTam: x => Math.round(x), mVol: x => Math.round(x * 100) + '%' }[k];
+    if (k === 'gForca') out.textContent = '+' + Math.round(v * 100) + '%'; else if (k === 'dNivel') out.textContent = Math.round(v * 100) + '%'; else
     out.textContent = f ? f(v) : ['fIn', 'fOut', 'trd', 'mIn', 'mOut'].includes(k) ? fmt(v) + 's' : Math.round(v * 100); }
   if (['vel', 'trd'].includes(k)) desenharTL();
   if (k === 'vel' || k === 'trd') irPara(st.t); else pedirDesenho();
@@ -969,6 +988,8 @@ $('painel').addEventListener('click', e => {
   if (b.dataset.c) { const k = b.dataset.c, raw = b.dataset.v, v = raw === 'true' ? true : raw === 'false' ? false : isNaN(+raw) ? raw : +raw;
     if (k === 'volP') o.vol = v; else if (k === 'tr') o.tr.tipo = v; else if (k === 'formato') mudarFormato(v);
     else if (k === 'expRes' || k === 'expFps' || k === 'expQ') { const o = expOp(); o[{ expRes: 'res', expFps: 'fps', expQ: 'q' }[k]] = k === 'expFps' ? +raw : raw; ls('ms-video-exp', JSON.stringify(o)); return atualizarPainel(); }
+    else if (k === 'gAtivo') { PD.padrao(P).gancho.ativo = v; } else if (k === 'gPartes') { const G = PD.padrao(P).gancho; G[raw] = !G[raw]; }
+    else if (k === 'dAtivo') PD.padrao(P).duck.ativo = v; else if (k === 'zonas') PD.padrao(P).zonas = v;
     else if (k === 'kwEstilo' || k === 'kwMax') { P.story = P.story || { kwEstilo: 'atras', kwMax: 2 }; P.story[k] = v; if (P.palavras.length) aplicarPalavrasChave(); }
     else if (k === 'lEstilo') { P.leg.estilo = v; if (v === 'padrao') { P.leg.fonte = F_LEG; P.leg.tam = 68; P.leg.caixaAlta = false; } } else if (k === 'lppl') P.leg.ppl = v; else if (k === 'lCaixa') P.leg.caixaAlta = v; else if (k === 'modelo') st.modelo = v;
     else if (k === 'modo') { o.modo = v; o.zoom = 1; o.x = 0; o.y = 0; } else o[k] = v;
@@ -991,6 +1012,12 @@ $('painel').addEventListener('click', e => {
   else if (a === 'aplicarStory') return modoStory();
   else if (a === 'exportarAgora') return exportarAgora();
   else if (a === 'testeAparelho') return testeDoAparelho();
+  else if (a.startsWith('conf:')) { const q = a.slice(5); // atalhos da conferência
+    if (q === 'legenda') { selecionar({ tipo: 'legenda' }); return abrirPainel('legenda'); }
+    if (q === 'gancho') { PD.padrao(P).gancho.ativo = true; }
+    else if (q === 'zonas') { PD.padrao(P).zonas = true; }
+    else if (q === 'dividir') { const L = layout(); irPara(L[0].ini + Math.min(4, L[0].d / 2)); selecionar({ tipo: 'clipe', id: L[0].c.id }); return status('Agulha a 4 s do primeiro take: toque em Dividir para fechar o gancho aqui.'); }
+    else if (q === 'padrao') { return abrirPainel('padrao'); } }
   else if (a === 'soPalavras') { aplicarPalavrasChave(); }
   else if (a === 'escolherMusica') return $('arqMusica').click();
   else if (a === 'mAqui') P.musica.de = st.t;
@@ -1091,7 +1118,7 @@ function commit() {
   const s = JSON.stringify(P); if (s === ultimo) return;
   if (ultimo) hist.push(ultimo); if (hist.length > 80) hist.shift(); futuro = []; ultimo = s; botoesHist(); salvarDepois();
 }
-function restaurar(s) { P = JSON.parse(s); ultimo = s; [W, H] = FORMATOS[P.formato]; ajustarTela();
+function restaurar(s) { P = JSON.parse(s); PD.padrao(P); ultimo = s; [W, H] = FORMATOS[P.formato]; ajustarTela();
   if (st.sel && !selObj() && st.sel.tipo !== 'legenda') st.sel = null; limparVideos(); atualizarTudo(); irPara(st.t); salvarDepois(); }
 $('desfazer').onclick = () => { if (!hist.length) return; futuro.push(ultimo); restaurar(hist.pop()); botoesHist(); };
 $('refazer').onclick = () => { if (!futuro.length) return; hist.push(ultimo); restaurar(futuro.pop()); botoesHist(); };
@@ -1177,6 +1204,7 @@ const quando = ts => { const d = new Date(ts), h = new Date(), ontem = new Date(
   return d.toDateString() === h.toDateString() ? 'hoje, ' + hm : d.toDateString() === ontem.toDateString() ? 'ontem, ' + hm : d.toLocaleDateString('pt-BR', { day: 'numeric', month: 'short' }).replace('.', '') + ', ' + hm; };
 async function mostrarProjetos() {
   document.body.classList.remove('editor'); $('app').hidden = true; $('projetos').hidden = false;
+  PL.espaco().then(e => { if (e && $('pjEspaco')) $('pjEspaco').textContent = 'Ocupando ' + Math.round(e.usadoMB) + ' MB no aparelho'; });
   const lista = await lerLista();
   $('pjLista').innerHTML = lista.length ? lista.map(p => `<div class="pj-card" data-pj="${esc(p.id)}">${p.capa ? `<img class="cap" src="${p.capa}" alt="">` : '<div class="cap"></div>'}
     <div class="inf"><b>${esc(p.nome)}</b><small>${p.n || 0} take${p.n === 1 ? '' : 's'} · ${Math.round(p.dur || 0)} s</small><small>${quando(p.atualizado)}</small></div><button class="mais" data-pjm="${esc(p.id)}" aria-label="Opções">⋯</button></div>`).join('')
@@ -1248,6 +1276,7 @@ async function suportaWebCodecs(e = expCalc()) {
 $('exportar').onclick = () => { if (!P.clipes.length) return status('Adicione os takes primeiro.', true); if (st.exportando) return; parar(); selecionar(null); st.painel === 'exportar' ? fecharPainel() : abrirPainel('exportar'); };
 async function exportarAgora() {
   if (!P.clipes.length || st.exportando) return; parar(); fecharPainelJa(); st.exportando = true; cancelar = false; const sel = st.sel; st.sel = null;
+  PL.telaAcesa.pedida = true; PL.telaAcesa(true);   // tela apagada para a exportação no iPhone
   const e = expCalc(), t0 = performance.now(); let info = { ...e, caminho: '', som: null };
   reg('exportação: pedida ' + e.w + 'x' + e.h + ' ' + e.fps + ' qps ' + (e.bps / 1e6).toFixed(1) + ' Mbps, ' + total().toFixed(1) + ' s');
   try {
@@ -1264,7 +1293,7 @@ async function exportarAgora() {
     reg('exportação: pronta por ' + info.caminho + ', ' + (blob.size / 1e6).toFixed(1) + ' MB em ' + info.seg.toFixed(0) + ' s · som no arquivo: ' + (conf ? (conf.ok ? 'ok pico ' + conf.pico.toFixed(3) : 'FALHOU ' + (conf.motivo || 'mudo')) : 'não conferido') + ' · mixado: ' + (info.som ? 'pico ' + info.som.pico.toFixed(3) + ', ' + info.som.pacotes + ' pacotes ' + info.som.codec : 'sem informação') + (info.quadros ? ' · ' + info.quadros + ' quadros, ' + info.buscas + ' buscas' : ''));
     progresso(); mostrarFim(blob, info);
   } catch (err) { console.error(err); reg('exportação FALHOU: ' + (err.message || err)); progresso(); await aviso('A exportação falhou', String(err.message || err)); }
-  finally { progresso(); st.exportando = false; st.sel = sel; ajustarTela(1); irPara(st.t); }
+  finally { progresso(); st.exportando = false; st.sel = sel; PL.telaAcesa.pedida = false; PL.telaAcesa(false); ajustarTela(1); irPara(st.t); }
 }
 let rvfcOk = true;
 async function seekExato(v, t) { // busca e espera o quadro novo estar de fato pintado (senão o arquivo sai com quadros repetidos)
@@ -1338,9 +1367,7 @@ function mostrarFim(blob, info) {
   $('fimTela').hidden = false; if (!history.state?.fim) history.pushState({ ed: 1, fim: 1 }, '');
 }
 function fecharFim() { $('fimTela').hidden = true; try { $('fimVideo').pause(); } catch {} }
-async function compartilharFim(tipo) { if (!fimAtual) return;
-  if (navigator.canShare && navigator.canShare({ files: [fimAtual.arq] })) { try { await navigator.share({ files: [fimAtual.arq] }); reg('finalização: folha de compartilhar aberta (' + tipo + ')'); return; } catch (err) { if (err.name === 'AbortError') return; reg('finalização: compartilhar falhou: ' + (err.message || err)); } }
-  baixarFim(); }
+async function compartilharFim(tipo) { if (!fimAtual) return; const r = await PL.compartilhar(fimAtual.arq); reg('finalização: ' + r + ' (' + tipo + ')'); }
 function baixarFim() { if (!fimAtual) return; const a = document.createElement('a'); a.href = fimAtual.url; a.download = fimAtual.nome; document.body.appendChild(a); a.click(); a.remove(); reg('finalização: arquivo baixado'); }
 $('fimSalvar').onclick = () => compartilharFim('salvar'); $('fimRedes').onclick = () => compartilharFim('redes'); $('fimBaixar').onclick = baixarFim;
 $('fimVoltar').onclick = () => { if (history.state?.fim) history.back(); else fecharFim(); };
@@ -1365,7 +1392,7 @@ async function exportarTempoReal() { // aparelho sem WebCodecs: toca do começo 
 }
 
 /* ================= início ================= */
-function atualizarTudo() { $('vazioPrev').style.display = P.clipes.length ? 'none' : 'flex'; desenharTL(); desenharFerramentas(); if (st.painel) atualizarPainel(); desenhar(); }
+function atualizarTudo() { PD.padrao(P); $('vazioPrev').style.display = P.clipes.length ? 'none' : 'flex'; desenharTL(); desenharFerramentas(); if (st.painel) atualizarPainel(); desenhar(); }
 $('play').onclick = () => st.tocando ? parar() : tocar();
 $('inicio').onclick = () => { parar(); irPara(0); }; $('fim').onclick = () => { parar(); irPara(total()); };
 $('qAnt').onclick = () => { parar(); irPara(st.t - 1 / 30); }; $('qProx').onclick = () => { parar(); irPara(st.t + 1 / 30); };
@@ -1382,7 +1409,7 @@ document.addEventListener('keydown', e => {
 });
 document.addEventListener('dragover', e => { e.preventDefault(); }); document.addEventListener('drop', e => { e.preventDefault(); if (e.dataTransfer.files.length) adicionarArquivos(e.dataTransfer.files); });
 window.addEventListener('resize', () => desenharTL());
-window.__videoLite = { get P() { return P; }, set P(v) { P = v; }, gerarLegendas, reg, posicionarStory, segmentador, mascaraDe, bufDe, aacDoArquivo, criarProjeto, abrirProjeto, voltarProjetos, voltarUmNivel, mostrarProjetos, lerLista, salvarAgora, get projAtual() { return projAtual; }, get storyRodando() { return storyRodando; }, aplicarPalavrasChave, modoStory, gruposPadrao, commit, atualizarTudo, st, M, V, total, camadas, desenhar, irPara, tocar, parar, acao, selecionar, abrirPainel, dividir, novoTexto, exportarQuadros, exportarAgora, expCalc, get fimAtual() { return fimAtual; }, suportaWebCodecs, grupos };
+window.__videoLite = { get P() { return P; }, set P(v) { P = v; }, gerarLegendas, reg, posicionarStory, segmentador, mascaraDe, bufDe, aacDoArquivo, criarProjeto, abrirProjeto, voltarProjetos, voltarUmNivel, mostrarProjetos, lerLista, salvarAgora, get projAtual() { return projAtual; }, get storyRodando() { return storyRodando; }, aplicarPalavrasChave, modoStory, gruposPadrao, commit, atualizarTudo, st, M, V, total, camadas, desenhar, irPara, tocar, parar, acao, selecionar, abrirPainel, dividir, novoTexto, exportarQuadros, exportarAgora, expCalc, get fimAtual() { return fimAtual; }, suportaWebCodecs, grupos, agendarAudio, layout, PD };
 botaoPlay(); botoesHist(); ultimo = JSON.stringify(P);
 $('icNovo').innerHTML = ic('novo'); $('icNovoStory').innerHTML = ic('story');
 try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
@@ -1398,3 +1425,16 @@ history.replaceState(null, ''); migrar().then(mostrarProjetos).then(() => { // s
     if (proj && d && Date.now() - d.t < 6e5 && r.length < 3) { r.push(Date.now()); ls('ms-video-retomadas', JSON.stringify(r)); reg('retomando o story sozinho (tentativa ' + r.length + ')');
       status('O iPhone fechou a página no meio. Retomando o story com outro motor de fala…', false, 6000); abrirProjeto(proj).then(() => { if (P.clipes.length) modoStory({ retomar: true }); }); }
     else if (!d || Date.now() - d.t < 864e5) aviso('O app fechou no meio do story', 'Da última vez o iPhone fechou a página ao ' + (d?.e || 'escrever a legenda') + '. O registro técnico já foi enviado ao Claude. O projeto está guardado: abra-o e toque em Story > Montar o story.'); } catch (e) { reg('ERRO na retomada: ' + (e.message || e)); } });
+
+/* ================= cópia de segurança (Caio, 02/12/2026: pronto para virar app sem perder projeto) ================= */
+PL.guardarDeVez();
+$('pjCopia').onclick = async () => {
+  try { progresso('Cópia de segurança', 'Juntando projetos e vídeos…', .2); const c = await BK.gerarCopia(m => progresso('Cópia de segurança', m, .5)); progresso();
+    const r = await PL.compartilhar(c.arquivo); reg('cópia: ' + c.registros + ' registros, ' + c.mb.toFixed(0) + ' MB, ' + r);
+    if (r !== 'cancelado') status('Cópia pronta: ' + c.registros + ' itens, ' + Math.round(c.mb) + ' MB. Guarde no Arquivos ou no iCloud.', false, 6000);
+  } catch (err) { progresso(); aviso('Não consegui fazer a cópia', String(err.message || err)); }
+};
+$('arqCopia').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  try { progresso('Restaurando', 'Lendo a cópia…', .2); const r = await BK.restaurarCopia(f, m => progresso('Restaurando', m, .6)); progresso();
+    status('Cópia de ' + new Date(r.criado).toLocaleDateString('pt-BR') + ' restaurada: ' + r.registros + ' itens.', false, 6000); mostrarProjetos();
+  } catch (err) { progresso(); aviso('Não consegui restaurar', String(err.message || err)); } };
