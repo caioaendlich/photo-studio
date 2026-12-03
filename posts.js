@@ -795,7 +795,7 @@ function interfaceAtual() {
   $('selName').textContent = L ? L.nome : st.img ? 'Clique numa camada para editar' : '';
   for (const id of ['tbFrente', 'tbTras', 'tbDuplicar', 'tbApagar']) $(id).disabled = !L;
   $('desfazer').disabled = $('atDesfazer').disabled = hist.pos <= 0; $('refazer').disabled = $('atRefazer').disabled = hist.pos >= hist.pilha.length - 1; $('atApagar').disabled = !L;
-  $('empty').classList.toggle('hide', !!st.img);
+  $('empty').classList.toggle('hide', !!st.img); document.body.classList.toggle('semFoto', !st.img);   // sem foto: só o convite para escolher, sem painel e abas
   pontosLinhaTempo();
 }
 function pontosLinhaTempo() {
@@ -956,7 +956,7 @@ function painel() {
     d.querySelector('.eye').onclick = e => { e.stopPropagation(); L.oculto = !L.oculto; registrar(); desenhar(); };
     $('layers').prepend(d);
   });
-  if (!st.camadas.length) $('layers').innerHTML = '<div class="empty-note">Sem camadas. Use as abas da esquerda para adicionar texto, formas ou efeitos.</div>';
+  if (!st.camadas.length) $('layers').innerHTML = '<div class="empty-note">Sem camadas. Use as abas ' + ((window.PHOTO_STUDIO_AUTONOMO || matchMedia('(max-width: 820px)').matches) ? 'de baixo' : 'da esquerda') + ' para adicionar texto, formas ou efeitos.</div>';
   // planos da foto
   const L = st.camadas[st.sel];
   $('objs').innerHTML = '';
@@ -1732,7 +1732,7 @@ async function abrirImagem(f) {
     st.motion = { duration: 6, time: 0, preview: false }; $('motionDuration').value = 6; $('motionTime').max = 6; $('motionTime').value = 0; $('motionClock').textContent = '0.00 s';
     st.objetos = []; st.pessoa = null; st.rosto = null; status('Recortando a pessoa da foto…'); desenhar();
     await recortarPessoa();   // Caio 24/11 01:25: a foto entra limpa, sem texto automático
-    if (st.pessoa) status('Foto pronta. Adicione texto, estilos, formas ou efeitos pelas abas da esquerda.');
+    if (st.pessoa) status('Foto pronta. Adicione texto, estilos, formas ou efeitos pelas abas ' + ((window.PHOTO_STUDIO_AUTONOMO || matchMedia('(max-width: 820px)').matches) ? 'de baixo.' : 'da esquerda.'));
     miniaturas(); desenhar(); registrar();
   } catch { status('Não consegui abrir essa imagem. Tente JPG, PNG ou WebP.', true); }
   finally { imageLoading = false; }
@@ -1884,7 +1884,11 @@ if (ehCelular()) {
   const aj = document.createElement('button'); aj.dataset.tab = 'ajustes';
   aj.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>Ajustes';
   $('rail').prepend(aj);
-  $('exportarVideo').textContent = $('exportarVideo').dataset.rotulo = 'Clipe'; $('exportar').textContent = 'PNG';
+  $('exportarVideo').textContent = $('exportarVideo').dataset.rotulo = 'Vídeo'; $('exportar').textContent = 'Salvar';
+  // Celular (Caio 03/12/2026, "botões sem sentido"): Projetos sai do topo (fica no Início); abas na ordem de uso, Texto logo depois da Foto
+  $('projetosBtn').style.display = 'none';
+  const ordem = ['foto', 'texto', 'efeitos', 'fundo', 'desfoques', 'elementos', 'animar', 'ia', 'ajustes'];
+  [...$('rail').children].sort((a, b) => ordem.indexOf(a.dataset.tab) - ordem.indexOf(b.dataset.tab)).forEach(b => $('rail').appendChild(b));
   if (window.PHOTO_STUDIO_AUTONOMO) { $('rail').querySelector('[data-tab="ia"]')?.remove(); const t = $('projetosDlg').querySelector('.pj-sub'); if (t) t.textContent = 'Salvos neste celular, com salvamento automático.'; }
 }
 // toque duplo no celular (Caio 24/11/2026 19:17): menu do que dá para fazer com o objeto tocado, direto na tela
@@ -2022,6 +2026,11 @@ $('exportar').onclick = () => {
 window.__posts = st;   // inspeção em testes
 window.__render = () => render(ctx, { selecao: true });
 await carregarFontes(); miniaturas(); desenhar(); registrar(); recentesNaTelaInicial();
+// Vindo do Início do Media Studio (Caio 03/12/2026): ?projeto=ID abre o projeto; ?novo=story|feed já escolhe o formato.
+{ const q = new URLSearchParams(location.search);
+  if (q.get('projeto')) await abrirDaBiblioteca(q.get('projeto'));
+  else if (['story', 'feed'].includes(q.get('novo'))) { const b = $('formato')?.querySelector(`[data-v="${q.get('novo')}"]`); if (b && !b.classList.contains('on')) b.click(); }
+  if (q.toString()) history.replaceState(null, '', location.pathname); }
 
 // Caio 01/12/2026: texto atrás só de um objeto qualquer da foto e na frente das pessoas.
 // A autodetecção junta à pessoa o que ela segura. Duas formas de dizer qual é o objeto:

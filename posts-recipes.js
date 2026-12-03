@@ -1,4 +1,4 @@
-import { contorno, janela } from './titulos-motion.js';   // C44 e C45 do Video Studio (Caio 03/12/2026)
+import { contorno, janela, placar, linhaViva, FONTE_TITULO } from './titulos-motion.js';   // C44 e C45 do Video Studio (Caio 03/12/2026)
 // Estilos de palavra do Video Studio no Media Studio · Foto (Caio 24/11/2026 20:02: "todos os estilos transferidos").
 // Porte em canvas das receitas de recipes.py (Mac), para rodar também no celular, sem servidor. Cada receita é uma camada
 // forma:'receita' com progresso q (0..1) no tempo do clipe; na foto parada usa F.qParado (o estado já assentado).
@@ -8,22 +8,25 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 try { const f = new FontFace('InstrSI', 'url(fonts/InstrumentSerif-Italic.ttf)', { style: 'italic' }); document.fonts.add(f); f.load().catch(() => {}); } catch (e) { }
 
 export const RECEITAS = [
-  { id: 'letreiro', nome: 'Letreiro alto (B1)', atras: true },
-  { id: 'fantasma', nome: 'Palavra e fantasma (A3)', atras: true },
+  { id: 'letreiro', nome: 'Letreiro alto', atras: true },
+  { id: 'fantasma', nome: 'Palavra e fantasma', atras: true },
   { id: 'pisca', nome: 'Letreiro que pisca' },
-  { id: 'anel', nome: 'Anel 360 (A1 · B2)', atras: true },
-  { id: 'anelCabeca', nome: 'Anel na cabeça (A1b)', atras: true },
-  { id: 'papel', nome: 'Palavra repetida (B1b)', atras: true },
-  { id: 'palavras', nome: 'Palavras-chave (B1c)', atras: true },
-  { id: 'cordinha', nome: 'Palavra na cordinha (B3)' },
-  { id: 'contorno', nome: 'Contorno da pessoa (B4)' },
-  { id: 'aba', nome: 'Aba lateral (D1)' },
-  { id: 'contornoOco', nome: 'Contorno no objeto (C44)', atras: true },
-  { id: 'janela', nome: 'Janela, faixa vazada (C45)' },
-  { id: 'rotulo', nome: 'Rótulo no objeto (C1 · B6)', objeto: true },
-  { id: 'malha', nome: 'Triangulação (C2)', objeto: true },
-  { id: 'cristal', nome: 'Área tratada (C3)', objeto: true },
-  { id: 'destaque', nome: 'Objeto em destaque (D2)', objeto: true },
+  { id: 'anel', nome: 'Anel em volta', atras: true },
+  { id: 'anelCabeca', nome: 'Anel na cabeça', atras: true },
+  { id: 'papel', nome: 'Palavra repetida', atras: true },
+  { id: 'palavras', nome: 'Palavras-chave', atras: true },
+  { id: 'cordinha', nome: 'Palavra na cordinha' },
+  { id: 'contorno', nome: 'Frase no contorno' },
+  { id: 'aba', nome: 'Aba lateral' },
+  { id: 'palco', nome: 'Palco', atras: true },
+  { id: 'placar', nome: 'Placar' },
+  { id: 'linhaViva', nome: 'Linha viva' },
+  { id: 'contornoOco', nome: 'Contorno no objeto', atras: true },
+  { id: 'janela', nome: 'Janela' },
+  { id: 'rotulo', nome: 'Rótulo no objeto', objeto: true },
+  { id: 'malha', nome: 'Triangulação', objeto: true },
+  { id: 'cristal', nome: 'Área tratada', objeto: true },
+  { id: 'destaque', nome: 'Objeto em destaque', objeto: true },
 ];
 export const receitaPorId = id => RECEITAS.find(r => r.id === id);
 
@@ -43,6 +46,9 @@ export function novaReceita(id, { W, H, bx, palavra = 'NATURAL', frase = '', obj
     cordinha: { x: W / 2, y: H * .76, w: 500 * S, h: 200 * S, tam: 96 * S },
     contorno: { x: bx.x, y: bx.y, w: bx.w, h: bx.h, tam: 50 * S, margem: 40 * S },
     aba: { x: W * .18, y: H / 2, w: W * .36, h: H, tam: 210 * S, frac: .36, lado: 'esquerda' },
+    palco: { x: W / 2, y: Math.max(H * .12, topo + bx.h * .02), w: W * .94, h: H * .3, tam: 300 * S },
+    placar: { x: W / 2, y: H * .2, w: W * .8, h: 140 * S, tam: 120 * S },
+    linhaViva: { x: W / 2, y: H * .8, w: W * .9, h: 120 * S, tam: 92 * S },
     contornoOco: { x: clamp(bx.x - bx.w * .22, W * .14, W * .86), y: H * .56, w: 250 * S, h: H * .8, tam: 240 * S, vertical: true, corCheio: '#0f1013', corLinha: '#ffffff' },
     janela: { x: W * .2, y: H / 2, w: W * .4, h: H, tam: 100 * S, frac: .4, cor: '#e7e8ea' },
     rotulo: { x: W / 2, y: H * .3, w: 360 * S, h: 120 * S, tam: 46 * S },
@@ -174,6 +180,18 @@ const DESENHOS = {
       fc.save(); fc.translate(X, Y); fc.rotate(Math.atan2(p1[1] - p0[1], p1[0] - p0[0])); fc.fillText(ch, 0, 0); fc.restore();
     }
   },
+  // Palco (Video Studio): palavra enorme em duas linhas atrás da pessoa, letras virando como placar
+  palco({ tc, F, W, s }) {
+    const ls = String(F.texto || '').toUpperCase().trim().split(/\s+/).filter(Boolean); if (!ls.length) return;
+    const linhas = ls.length > 2 ? [ls.slice(0, Math.ceil(ls.length / 2)).join(' '), ls.slice(Math.ceil(ls.length / 2)).join(' ')] : ls;
+    const fonte = sz => `900 ${sz}px -apple-system, "SF Pro Display", "Helvetica Neue", Arial, sans-serif`;
+    let y = F.y + F.tam * .72, larg = 0;
+    linhas.forEach((l, k) => { const b = placar(tc, { texto: l, x: F.x, y, size: F.tam, fonte, cor: F.cor || '#e7e8ea', s: s == null ? null : s - k * .22, max: W * .94 });
+      if (b) larg = Math.max(larg, b.w); y += F.tam * .86; });
+    F._box = { x: F.x, y: F.y + F.tam * .86 * linhas.length / 2, w: larg, h: F.tam * .86 * linhas.length, rot: 0 };
+  },
+  placar({ fc, F, W, s }) { const b = placar(fc, { texto: String(F.texto || '').toUpperCase(), x: F.x, y: F.y + F.tam * .36, size: F.tam, cor: F.cor || '#e7e8ea', s, max: W * .92 }); if (b) F._box = { ...b, rot: 0 }; },
+  linhaViva({ fc, F, W, S, s }) { sombra(fc, S, 6, .5, 2); const b = linhaViva(fc, { texto: F.sub || F.texto, x: F.x, y: F.y, size: F.tam, cor: F.cor || '#f5f5f7', s, max: W * .92 }); if (b) F._box = { ...b, rot: 0 }; },
   contornoOco({ tc, fc, F, env, W, H, s }) {
     const cx = contorno({ cheio: tc, oco: fc, texto: F.texto, x: F.x, y: F.y, size: F.tam, vertical: F.vertical !== false, corCheio: F.corCheio || '#0f1013',
       corLinha: F.corLinha || F.cor || '#ffffff', s, max: (F.vertical !== false ? H : W) * .94 });

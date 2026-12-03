@@ -15,15 +15,19 @@ const $ = id => document.getElementById(id);
 /* ================= registro de diagnóstico (pedido de Caio, 02/12/2026) =================
    Cada etapa vai, na hora, para um canal reservado (ntfy.sh) que o Claude lê pelo Mac, e fica também no aparelho.
    Só dado técnico: etapa, tempo, memória, tamanho e formato do vídeo, erro. Nunca o vídeo, o nome do arquivo ou o texto da fala. */
-const VERSAO = '202612030819', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
+const VERSAO = '202612030911', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
 function reg(msg) {
   const l = '[' + VERSAO + ' ' + SESSAO + ' +' + ((Date.now() - T0) / 1000).toFixed(1) + 's] ' + msg; console.log(l);
   try { const a = JSON.parse(localStorage.getItem('ms-video-log') || '[]'); a.push(new Date().toISOString().slice(11, 19) + ' ' + l); localStorage.setItem('ms-video-log', JSON.stringify(a.slice(-80))); } catch {}
-  if (!window.MS_NATIVO) try { fetch(CANAL, { method: 'POST', body: l, keepalive: true }).catch(() => {}); } catch {}   // no app nativo o registro fica só no aparelho
+  if (!window.MS_NATIVO && !/^(127\.|localhost)/.test(location.hostname)) { FILA_REG.push(l); if (!FILA_T) FILA_T = setTimeout(enviarReg, 4000); }   // no app nativo e no teste do Mac fica só no aparelho
 }
-window.addEventListener('error', e => reg('ERRO ' + (e.message || e.error) + ' @' + String(e.filename || '').split('/').pop() + ':' + e.lineno));
+// Envia o registro em lotes (um envio a cada 4 s): mandar linha por linha estourava o limite do ntfy (erro 429) e perdia o registro.
+let FILA_REG = [], FILA_T = 0;
+function enviarReg(final) { FILA_T = 0; if (!FILA_REG.length) return; const corpo = FILA_REG.join('\n'); FILA_REG = [];
+  try { if (final && navigator.sendBeacon) navigator.sendBeacon(CANAL, corpo); else fetch(CANAL, { method: 'POST', body: corpo, keepalive: true }).catch(() => {}); } catch {} }
+window.addEventListener('error', e => reg('ERRO ' + (e?.message || e.error) + ' @' + String(e.filename || '').split('/').pop() + ':' + e.lineno));
 window.addEventListener('unhandledrejection', e => reg('PROMESSA ' + (e.reason?.message || e.reason)));
-window.addEventListener('pagehide', () => reg('página saiu (pagehide)'));
+window.addEventListener('pagehide', () => { reg('página saiu (pagehide)'); enviarReg(true); });
 document.addEventListener('visibilitychange', () => reg('visível: ' + document.visibilityState));
 const tela = $('tela'), ctx = tela.getContext('2d');
 let W = 1080, H = 1920;
@@ -82,7 +86,7 @@ const TRANS = [['nenhuma', 'Corte seco'], ['dissolver', 'Dissolver'], ['preto', 
   ['zoom', 'Zoom'], ['deslizar', 'Deslizar'], ['subir', 'Empurrar para cima']];
 const EST_TEXTO = [['suave', 'Sombra suave'], ['simples', 'Simples'], ['sombra', 'Sombra'], ['contorno', 'Contorno'], ['caixa', 'Caixa escura'], ['caixaClara', 'Caixa clara'], ['caixaCor', 'Caixa colorida'], ['oco', 'Contorno no objeto'], ['janela', 'Janela (faixa vazada)']];
 const ehAtras = tx => tx.atras || tx.estilo === 'oco';   // o contorno no objeto sempre usa o recorte da pessoa
-const ANIM_IN = [['nenhuma', 'Nenhuma'], ['aproximar', 'Aproximar e subir'], ['surgir', 'Surgir'], ['subir', 'Subir'], ['pop', 'Pop'], ['digitar', 'Digitar'], ['palavra', 'Palavra a palavra']];
+const ANIM_IN = [['placar', 'Placar'], ['linhaViva', 'Linha viva'], ['nenhuma', 'Nenhuma'], ['aproximar', 'Aproximar e subir'], ['surgir', 'Surgir'], ['subir', 'Subir'], ['pop', 'Pop'], ['digitar', 'Digitar'], ['palavra', 'Palavra a palavra']];
 const EST_LEG = [['padrao', 'Padrão Caio'], ['reels', 'Reels'], ['caixa', 'Palavra em caixa'], ['karaoke', 'Karaokê'], ['limpa', 'Limpa'], ['editorial', 'Editorial']];
 const FORMATOS = { '9:16': [1080, 1920], '4:5': [1080, 1350], '1:1': [1080, 1080], '16:9': [1920, 1080] };
 
@@ -155,10 +159,10 @@ async function adicionarImagem(file, guardar = true, idFixo) {
   const id = idFixo || novoId('m'), url = URL.createObjectURL(file);
   const img = await new Promise((ok, no) => { const i = new Image(); i.decoding = 'async'; i.onload = () => ok(i); i.onerror = () => no(new Error('Não consegui abrir a foto ' + (file.name || ''))); i.src = url; });
   const m = { id, file, url, img, nome: file.name || 'foto', dur: 1e6, vw: img.naturalWidth, vh: img.naturalHeight, thumbs: [{ t: 0, src: url }], buf: null, imagem: true };
-  M[id] = m; if (guardar) dbPut('midia:' + id, { file, nome: m.nome, imagem: true }).catch(() => {});
+  M[id] = m; if (guardar) guardarArquivo('midia:' + id, { file, nome: m.nome, imagem: true }).catch(() => {});
   return m;
 }
-const AD_ESTILOS = [['cortina', 'Cortina'], ['corte', 'Corte com flash'], ['lado', 'Lado a lado']];
+const AD_ESTILOS = [['cortina', 'Cortina'], ['corte', 'Corte com flash'], ['difracao', 'Difração'], ['giro', 'Giro'], ['lado', 'Lado a lado']];
 async function novoAntesDepois(files) {
   const fs = [...files].filter(f => /^image\//.test(f.type) || /\.(jpe?g|png|heic|heif|webp)$/i.test(f.name)).slice(0, 2);
   if (fs.length < 2) return aviso('Antes e depois', 'Escolha as duas fotos juntas: primeiro a de antes, depois a de depois. Se vierem trocadas, use "Trocar antes e depois".');
@@ -168,10 +172,10 @@ async function novoAntesDepois(files) {
       adj: { ...ZERO }, look: 0, tr: { tipo: 'nenhuma', d: .5 }, ad: { estilo: 'cortina' } };
     P.clipes.splice(pos, 0, c); rotulosAD(c, true); commit(); atualizarTudo(); selecionar({ tipo: 'clipe', id: c.id });
     const L = layout().find(l => l.c.id === c.id); irPara(L.ini + .05); abrirPainel('antesDepois');
-  } catch (e) { aviso('Antes e depois', String(e.message || e)); }
+  } catch (e) { aviso('Antes e depois', String(e?.message || e)); }
 }
 // tempos de cada estilo dentro do bloco (fração da duração): quando a cortina corre e quando cada rótulo aparece
-const AD_T = { cortina: { a: .32, b: .62, antes: [0, .32], depois: [.62, 1] }, corte: { a: .5, b: .5, antes: [0, .5], depois: [.5, 1] }, lado: { a: 0, b: 0, antes: [0, 1], depois: [0, 1] } };
+const AD_T = { cortina: { a: .32, b: .62, antes: [0, .32], depois: [.62, 1] }, corte: { a: .5, b: .5, antes: [0, .5], depois: [.5, 1] }, lado: { a: 0, b: 0, antes: [0, 1], depois: [0, 1] }, difracao: { a: .4, b: .54, antes: [0, .38], depois: [.58, 1] }, giro: { a: .44, b: .56, antes: [0, .3], depois: [.66, 1] } };
 function rotulosAD(c, criar) { // cria ou reposiciona os textos ANTES e DEPOIS do bloco
   const L = layout().find(l => l.c.id === c.id); if (!L) return; const T = AD_T[c.ad.estilo] || AD_T.cortina, lado = c.ad.estilo === 'lado';
   for (const papel of ['antes', 'depois']) { let tx = P.textos.find(t => t.ad?.clip === c.id && t.ad.papel === papel);
@@ -196,12 +200,36 @@ function quadroAD(c, local, max, k) { // desenha o quadro do bloco antes e depoi
   g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
   if (est === 'lado') { const vert = h > w; if (vert) { cobrir(g, a, 0, 0, w, h / 2); cobrir(g, d, 0, h / 2, w, h / 2); g.fillStyle = '#fff'; g.fillRect(0, h / 2 - 2 * s, w, 4 * s); }
     else { cobrir(g, a, 0, 0, w / 2, h); cobrir(g, d, w / 2, 0, w / 2, h); g.fillStyle = '#fff'; g.fillRect(w / 2 - 2 * s, 0, 4 * s, h); } return r.c; }
+  if (est === 'difracao' || est === 'giro') return quadroADMov(g, r.c, a, d, p, w, h, s, est, T);
   cobrir(g, a, 0, 0, w, h);
   if (est === 'corte') { if (p >= T.a) cobrir(g, d, 0, 0, w, h); const fl = 1 - Math.abs(p - T.a) / .04; if (fl > 0) { g.fillStyle = `rgba(255,255,255,${Math.min(1, fl)})`; g.fillRect(0, 0, w, h); } return r.c; }
   const q = clamp((p - T.a) / Math.max(.01, T.b - T.a), 0, 1), e = q < .5 ? 4 * q * q * q : 1 - Math.pow(-2 * q + 2, 3) / 2, xc = w * e;
   if (xc > 0) { g.save(); g.beginPath(); g.rect(0, 0, xc, h); g.clip(); cobrir(g, d, 0, 0, w, h); g.restore(); }
   if (q > 0 && q < 1) { g.save(); g.fillStyle = '#fff'; g.shadowColor = 'rgba(0,0,0,.45)'; g.shadowBlur = 10 * s; g.fillRect(xc - 3 * s, 0, 6 * s, h); g.restore(); }
   return r.c;
+}
+
+// Difração e Giro do Video Studio no celular (03/12/2026), em 2D e sem filtro de canvas (o Safari do iPhone ignora):
+// Difração: cópias saem para os lados com arrasto e voltam rápido; a troca para o depois acontece no encontro.
+// Giro: a foto gira no plano e volta com desfoque de rotação (várias cópias); a troca acontece no pico do movimento.
+const rampa = (p, a, b) => clamp((p - a) / (b - a), 0, 1), suave = q => q * q * (3 - 2 * q);
+function quadroADMov(g, cv, a, d, p, w, h, s, est, T) {
+  const mix = suave(rampa(p, T.a, T.b));
+  const base = (x, y, alfa, ang = 0, esc = 1) => { g.save(); g.translate(w / 2 + x, h / 2 + y); if (ang) g.rotate(ang); if (esc !== 1) g.scale(esc, esc); g.translate(-w / 2, -h / 2);
+    g.globalAlpha = alfa * (1 - mix); if (1 - mix > .001) cobrir(g, a, 0, 0, w, h); g.globalAlpha = alfa * mix; if (mix > .001) cobrir(g, d, 0, 0, w, h); g.restore(); };
+  g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
+  if (est === 'difracao') {
+    const sai = suave(rampa(p, .1, .34)), volta = Math.pow(rampa(p, .36, .5), 2.2), dd = .2 * w * sai * (1 - volta), op = rampa(p, .08, .16) * (1 - rampa(p, .5, .56));
+    base(0, 0, 1);
+    if (op > .01 && dd > 1) { g.save(); g.globalCompositeOperation = 'screen';
+      for (const lado of [-1, 1]) for (let k = 0; k < 4; k++) base(lado * dd * (.82 + k * .1), 0, op * .16, 0, 1); g.restore(); }
+    const fl = Math.exp(-Math.pow((p - .5) / .025, 2)) * .22; if (fl > .01) { g.fillStyle = `rgba(255,255,255,${fl})`; g.fillRect(0, 0, w, h); }
+    return cv;
+  }
+  const v = Math.exp(-Math.pow((p - .5) / .1, 2)), th = 9 * Math.PI / 180 * Math.sin(Math.PI * rampa(p, .26, .74)), esc = 1 + .14 * Math.sin(Math.PI * rampa(p, .26, .74));
+  const K = v < .05 ? 1 : 10;
+  for (let k = 0; k < K; k++) { const u = K === 1 ? 0 : k / (K - 1) - .5; base(-u * .06 * w * v, 0, K === 1 ? 1 : (k ? 1 / (k + 1) : 1), th - u * .25 * v, esc); }
+  return cv;
 }
 
 /* ================= mídia ================= */
@@ -225,7 +253,7 @@ async function adicionarMidia(file, guardar = true, idFixo) {
   reg('vídeo: ' + (file.size / 1e6).toFixed(0) + ' MB, ' + v.videoWidth + 'x' + v.videoHeight + ', ' + (v.duration || 0).toFixed(1) + ' s, ' + (file.type || '?'));
   const m = { id, file, url, nome: file.name || 'vídeo', dur: isFinite(v.duration) && v.duration > 0 ? v.duration : 10, vw: v.videoWidth, vh: v.videoHeight, thumbs: [], buf: undefined };
   M[id] = m; v.remove();
-  if (guardar) m.guardando = dbPut('midia:' + id, { file, nome: m.nome }).then(() => true, e => { console.warn('guardar vídeo', e); m.naoGuardou = String(e?.message || e); return false; });
+  if (guardar) m.guardando = guardarArquivo('midia:' + id, { file, nome: m.nome }).then(() => true, e => { console.warn('guardar vídeo', e); m.naoGuardou = String(e?.message || e); return false; });
   filaMiniaturas.push(m); rodarMiniaturas();
   return m;
 }
@@ -274,9 +302,9 @@ async function bufDe(m) { // áudio decodificado da mídia (null se não tiver s
     const dec = ab => new Promise((ok, no) => { const r = ac.decodeAudioData(ab, ok, no); if (r && r.then) r.then(ok, no); });
     let buf = null;
     // 1º: só a faixa AAC, lida do arquivo em pedaços (vídeo 4K do iPhone tem centenas de MB; carregar inteiro derruba o Safari)
-    try { const adts = await aacDoArquivo(m.file, m); if (adts) { buf = await dec(adts); m.somPor = 'faixa AAC'; } } catch (e) { console.warn('som do container', e); m.somErro = String(e.message || e); }
+    try { const adts = await aacDoArquivo(m.file, m); if (adts) { buf = await dec(adts); m.somPor = 'faixa AAC'; } } catch (e) { console.warn('som do container', e); m.somErro = String(e?.message || e); }
     // 2º: arquivo inteiro, só quando é pequeno (mp3, m4a, vídeos curtos)
-    if ((!buf || picoDe(buf) < .002) && m.file.size < 120e6) { try { const b = await dec(await m.file.arrayBuffer()); if (b && (!buf || picoDe(b) > picoDe(buf))) { buf = b; m.somPor = 'direto'; } } catch (e) { m.somErro = (m.somErro ? m.somErro + '; ' : '') + String(e.message || e); } }
+    if ((!buf || picoDe(buf) < .002) && m.file.size < 120e6) { try { const b = await dec(await m.file.arrayBuffer()); if (b && (!buf || picoDe(b) > picoDe(buf))) { buf = b; m.somPor = 'direto'; } } catch (e) { m.somErro = (m.somErro ? m.somErro + '; ' : '') + String(e?.message || e); } }
     if (ac !== AC && ac.close) ac.close();
     reg('som: ' + (buf ? (m.somPor + ', ' + buf.duration.toFixed(1) + ' s, pico ' + picoDe(buf).toFixed(3)) : 'NÃO LIDO') + (m.somErro ? ' · erro: ' + m.somErro : ''));
     m.buf = buf; return buf;
@@ -468,6 +496,17 @@ function desenharTexto(tx, t, i) {
       : TM.janela(ctx, { W, H, texto: (tx.caixaAlta ? tx.texto.toUpperCase() : tx.texto).replace(/\s*\n\s*/g, ' '), cor: tx.cor, lado: tx.x > .5 ? 'direita' : 'esquerda', frac: .4, s: Math.max(0, t - tx.de), escala: tx.tam / 96 });
     ctx.restore(); if (b) hits.push({ id: tx.id, cx: b.x, cy: b.y, rot: 0, w: b.w, h: b.h }); return;
   }
+  if (tx.anim === 'placar' || tx.anim === 'linhaViva') {   // entradas do Video Studio (Placar e Linha viva), uma linha por quebra
+    ctx.save(); if (tx.saida === 'sumir') ctx.globalAlpha = clamp((tx.ate - t) / .3, 0, 1);
+    if (tx.estilo === 'sombra' || tx.estilo === 'suave') { ctx.shadowColor = 'rgba(0,0,0,.4)'; ctx.shadowBlur = tx.tam * .2; ctx.shadowOffsetY = tx.tam * .03; }
+    const linhas = (tx.caixaAlta ? tx.texto.toUpperCase() : tx.texto).split('\n').filter(l => l.trim()), lh = tx.tam * 1.12, fonte = sz => fonteCss(tx.fonte, sz);
+    let y0 = tx.y * H - (linhas.length - 1) * lh / 2, larg = 0;
+    linhas.forEach((l, k) => { const s = Math.max(0, t - tx.de - k * .3);
+      const b = tx.anim === 'placar' ? TM.placar(ctx, { texto: l, x: tx.x * W, y: y0 + k * lh + tx.tam * .36, size: tx.tam, fonte, cor: tx.cor, s, max: W * tx.larg, sombra: false })
+        : TM.linhaViva(ctx, { texto: l, x: tx.x * W, y: y0 + k * lh, size: tx.tam, fonte, cor: tx.cor, s, max: W * tx.larg });
+      if (b) larg = Math.max(larg, b.w); });
+    ctx.restore(); hits.push({ id: tx.id, cx: tx.x * W, cy: tx.y * H, rot: 0, w: Math.max(larg, 40), h: linhas.length * lh }); return;
+  }
   const viva = t - tx.de, resta = tx.ate - t, dA = 0.45;
   let alfa = 1, dy = 0, esc = 1, corte = Infinity, palavrasVis = Infinity;
   const p = clamp(viva / dA, 0, 1), e = 1 - Math.pow(1 - p, 3);
@@ -616,7 +655,7 @@ function segmentador() {
       const op = d => ({ baseOptions: { modelAssetPath: base + '/selfie_segmenter.tflite', delegate: d }, runningMode: 'IMAGE', outputConfidenceMasks: true, outputCategoryMask: false });
       try { seg = await ImageSegmenter.createFromOptions(fs, op('GPU')); } catch { seg = await ImageSegmenter.createFromOptions(fs, op('CPU')); }
       return seg;
-    } catch (e) { console.warn('recorte da pessoa', e); reg('recorte FALHOU: ' + (e.message || e)); return null; }
+    } catch (e) { console.warn('recorte da pessoa', e); reg('recorte FALHOU: ' + (e?.message || e)); return null; }
   })();
 }
 /* ---------- olhos borrados (paciente sem autorização de imagem; Video Studio: eye_blur.py), no aparelho ---------- */
@@ -627,7 +666,7 @@ function detectorRosto() {
       let wasm = base; try { const r = await fetch(base + '/vision_wasm_internal.wasm', { method: 'HEAD' }); if (!r.ok) throw 0; } catch { wasm = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.2.3/wasm'; }
       const fs = await FilesetResolver.forVisionTasks(wasm), op = d => ({ baseOptions: { modelAssetPath: base + '/face_landmarker.task', delegate: d }, runningMode: 'IMAGE', numFaces: 4 });
       try { rosto = await FaceLandmarker.createFromOptions(fs, op('GPU')); } catch { rosto = await FaceLandmarker.createFromOptions(fs, op('CPU')); }
-      return rosto; } catch (e) { reg('olhos: detector FALHOU ' + (e.message || e)); return null; } })();
+      return rosto; } catch (e) { reg('olhos: detector FALHOU ' + (e?.message || e)); return null; } })();
 }
 const OLHO_E = [33, 133, 159, 145, 160, 144, 158, 153, 246, 7], OLHO_D = [263, 362, 386, 374, 387, 373, 385, 380, 466, 249];
 const rIn = document.createElement('canvas'), rG = rIn.getContext('2d'), pix = document.createElement('canvas'), pixG = pix.getContext('2d');
@@ -726,7 +765,7 @@ async function modoStory({ retomar = false } = {}) {
       else { passo('preparar o recorte da pessoa', 'Preparando o recorte da pessoa…', .8); await segmentador(); }
       passo('achar a pessoa e o lugar da legenda', 'Procurando a pessoa e o lugar livre para a legenda…', .9); await posicionarStory();
       etapa = 'escolher as palavras-chave'; n = aplicarPalavrasChave(); reg('story: ' + P.palavras.length + ' palavras, ' + n + ' palavras-chave, recorte ' + (seg ? 'ok' : 'não carregou') + ', pessoa ' + P.clipes.map(c => c.temPessoa ? 'sim' : 'não').join(',')); }
-  } catch (e) { console.error(e); reg('story FALHOU ao ' + etapa + ': ' + (e.message || e)); progresso(); await aviso('O story parou', 'Parou ao ' + etapa + '.\nDetalhe: ' + (e.message || e)); }
+  } catch (e) { console.error(e); reg('story FALHOU ao ' + etapa + ': ' + (e?.message || e)); progresso(); await aviso('O story parou', 'Parou ao ' + etapa + '.\nDetalhe: ' + (e?.message || e)); }
   finally { storyRodando = false; ls('ms-video-retomar', null); diario(null); progresso(); commit(); atualizarTudo(); irPara(0); salvarAgora().catch(() => {}); }
   if (ok) { selecionar(null); const c0 = P.clipes[0], m0 = c0 && M[c0.media], fora = m0 && m0.vw && Math.abs(m0.vw / m0.vh - 9 / 16) > .03 && c0.modo === 'preencher';
     avisarNaoGuardou();
@@ -1248,7 +1287,7 @@ async function gerarLegendas({ silencioso = false } = {}) {
     await prepararAudio();
     const T = total(), OC = window.OfflineAudioContext || window.webkitOfflineAudioContext; let sb, audio;
     try { const oc = new OC(1, Math.ceil(T * 16000) + 1, 16000); agendarAudio(oc, 0, 0, oc.destination, { semMusica: true }); sb = await oc.startRendering(); audio = new Float32Array(sb.getChannelData(0)); }
-    catch (e) { reg('16 kHz direto falhou (' + (e.message || e) + '), usando 48 kHz'); const oc = new OC(1, Math.ceil(T * 48000) + 1, 48000); agendarAudio(oc, 0, 0, oc.destination, { semMusica: true }); sb = await oc.startRendering(); // aparelho que não renderiza em 16 kHz
+    catch (e) { reg('16 kHz direto falhou (' + (e?.message || e) + '), usando 48 kHz'); const oc = new OC(1, Math.ceil(T * 48000) + 1, 48000); agendarAudio(oc, 0, 0, oc.destination, { semMusica: true }); sb = await oc.startRendering(); // aparelho que não renderiza em 16 kHz
       const d = sb.getChannelData(0); audio = new Float32Array(Math.floor(d.length / 3)); for (let i = 0; i < audio.length; i++) audio[i] = (d[i * 3] + d[i * 3 + 1] + d[i * 3 + 2]) / 3; }
     const pico = picoDe(sb); reg('som para legenda: ' + T.toFixed(1) + ' s, pico ' + pico.toFixed(3));
     if (pico < .002) { progresso(); const ms = P.clipes.map(c => M[c.media]).filter(Boolean);
@@ -1264,7 +1303,7 @@ async function gerarLegendas({ silencioso = false } = {}) {
     if (!ws.length) await aviso('Não encontrei fala', 'O app ouviu o vídeo, mas não reconheceu palavras. Se há fala clara, tente de novo em Legendas com a opção "Mais precisa".');
     else if (!silencioso) status(ws.length + ' palavras na legenda. Toque no texto para corrigir.', false, 5000);
     return ws.length > 0;
-  } catch (e) { diarioLeg(null); progresso(); console.error(e); reg('legenda FALHOU ao ' + etapa + ': ' + (e.message || e)); await aviso('A legenda não saiu', 'Parou ao ' + etapa + '.\nDetalhe: ' + (e.message || e) + (/modelo/.test(etapa) ? '\n\nNa primeira vez o app baixa o modelo de fala. Confira a internet e tente de novo.' : '')); return false; }
+  } catch (e) { diarioLeg(null); progresso(); console.error(e); reg('legenda FALHOU ao ' + etapa + ': ' + (e?.message || e)); await aviso('A legenda não saiu', 'Parou ao ' + etapa + '.\nDetalhe: ' + (e?.message || e) + (/modelo/.test(etapa) ? '\n\nNa primeira vez o app baixa o modelo de fala. Confira a internet e tente de novo.' : '')); return false; }
 }
 // se o Safari derrubar a página com o modelo aberto, a próxima tentativa usa o motor seguinte
 const diarioLeg = m => { try { m ? localStorage.setItem('ms-video-leg', m) : localStorage.removeItem('ms-video-leg'); } catch {} };
@@ -1285,7 +1324,7 @@ $('arqMusica').onchange = async e => {
   status('Abrindo a música…', false, 0);
   try { const id = novoId('m'), m = { id, file: f, url: URL.createObjectURL(f), nome: f.name, thumbs: [], buf: undefined };
     M[id] = m; await bufDe(m); if (!m.buf) throw new Error('Não consegui ler o som desse arquivo.');
-    m.dur = m.buf.duration; dbPut('midia:' + id, { file: f, nome: f.name, audio: true }).catch(() => {});
+    m.dur = m.buf.duration; guardarArquivo('midia:' + id, { file: f, nome: f.name, audio: true }).catch(() => {});
     P.musica = { media: id, de: 0, ini: 0, dur: Math.min(m.dur, Math.max(total(), 1)), vol: .8, fIn: .5, fOut: 1.5 };
     commit(); selecionar({ tipo: 'musica' }); abrirPainel('musica'); status('Música pronta.');
   } catch (er) { status(er.message, true); }
@@ -1305,6 +1344,16 @@ function botoesHist() { $('desfazer').disabled = !hist.length; $('refazer').disa
 let db = null;
 function abrirDB() { if (db) return db; db = new Promise((ok, no) => { const r = indexedDB.open('media-studio-video', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }); return db; }
 async function dbPut(k, v) { const d = await abrirDB(); return new Promise((ok, no) => { const t = d.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = ok; t.onerror = () => no(t.error); }); }
+// Guardar arquivo no aparelho (03/12/2026): o Safari às vezes recusa o File que veio do seletor (erro sem mensagem);
+// tenta de novo como Blob lido na memória e, por último, como bytes. Ao abrir, midiaDoRegistro devolve sempre um File.
+async function guardarArquivo(k, rec) {
+  try { await dbPut(k, rec); return; } catch (e1) {
+    const f = rec.file, buf = await f.arrayBuffer(), tipo = f.type || 'video/mp4';
+    try { await dbPut(k, { ...rec, file: new Blob([buf], { type: tipo }), tipo }); return; }
+    catch (e2) { await dbPut(k, { ...rec, file: null, bytes: buf, tipo }); } }
+}
+function midiaDoRegistro(r) { if (!r) return r; const nome = r.nome || 'video.mp4', tipo = r.tipo || r.file?.type || 'video/mp4';
+  if (r.bytes) r.file = new File([r.bytes], nome, { type: tipo }); else if (r.file && !(r.file instanceof File) && typeof File === 'function') r.file = new File([r.file], nome, { type: tipo }); return r; }
 async function dbGet(k) { const d = await abrirDB(); return new Promise((ok, no) => { const r = d.transaction('kv').objectStore('kv').get(k); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }); }
 async function dbDel(k) { const d = await abrirDB(); return new Promise((ok, no) => { const t = d.transaction('kv', 'readwrite'); t.objectStore('kv').delete(k); t.oncomplete = ok; t.onerror = () => no(t.error); }); }
 let tSalvar = 0; function salvarDepois() { clearTimeout(tSalvar); tSalvar = setTimeout(() => salvarAgora().catch(() => {}), 700); }
@@ -1330,13 +1379,13 @@ async function migrar() { // o projeto único das versões anteriores vira o pri
 }
 async function carregarMidias(p) {
   const ids = [...new Set([...p.clipes.flatMap(c => [c.media, c.depois]), ...(p.camadas || []).map(b => b.media), p.musica?.media].filter(Boolean))]; let k = 0;
-  for (const id of ids) { progresso('Abrindo o projeto', 'Vídeo ' + (++k) + ' de ' + ids.length, k / ids.length); const r = await dbGet('midia:' + id); if (!r) continue;
+  for (const id of ids) { progresso('Abrindo o projeto', 'Vídeo ' + (++k) + ' de ' + ids.length, k / ids.length); const r = midiaDoRegistro(await dbGet('midia:' + id)); if (!r) continue;
     try { if (r.imagem) await adicionarImagem(r.file, false, id); else if (r.audio) { const m = { id, file: r.file, url: URL.createObjectURL(r.file), nome: r.nome, thumbs: [], buf: undefined }; M[id] = m; await bufDe(m); m.dur = m.buf?.duration || 0; }
       else await adicionarMidia(r.file, false, id); } catch {} }
   progresso();
   for (const id of ids) { if (M[id] || id === p.musica?.media) continue; // vídeo que o aparelho não guardou: pedir de novo
     const f = await pedirArquivo('Falta um vídeo deste projeto', 'O iPhone não guardou o vídeo original deste projeto (falta de espaço ou limpeza do Safari). Escolha o mesmo vídeo de novo e a legenda, os textos e os cortes voltam como estavam.');
-    if (!f) break; progresso('Abrindo o projeto', 'Abrindo o vídeo…', .5); try { await adicionarMidia(f, true, id); } catch (e) { await aviso('Não abriu', String(e.message || e)); } progresso(); }
+    if (!f) break; progresso('Abrindo o projeto', 'Abrindo o vídeo…', .5); try { await adicionarMidia(f, true, id); } catch (e) { await aviso('Não abriu', String(e?.message || e)); } progresso(); }
   p.clipes = p.clipes.filter(c => M[c.media]); if (p.musica && !M[p.musica.media]) p.musica = null;
 }
 function aplicarFormato() { [W, H] = FORMATOS[P.formato] || FORMATOS['9:16']; ajustarTela(); }
@@ -1384,10 +1433,28 @@ const quando = ts => { const d = new Date(ts), h = new Date(), ontem = new Date(
 async function mostrarProjetos() {
   document.body.classList.remove('editor'); $('app').hidden = true; $('projetos').hidden = false;
   PL.espaco().then(e => { if (e && $('pjEspaco')) $('pjEspaco').textContent = 'Ocupando ' + Math.round(e.usadoMB) + ' MB no aparelho'; });
-  const lista = await lerLista();
-  $('pjLista').innerHTML = lista.length ? lista.map(p => `<div class="pj-card" data-pj="${esc(p.id)}">${p.capa ? `<img class="cap" src="${p.capa}" alt="">` : '<div class="cap"></div>'}
+  const lista = await lerLista(), fotos = await projetosFoto(), f = st.filtroPj || '';
+  document.querySelectorAll('#pjFiltro button').forEach(b => b.classList.toggle('on', b.dataset.f === f));
+  // Início único do Media Studio (Caio 03/12/2026): projetos de vídeo e de foto juntos, do mais recente para o mais antigo
+  const itens = [...(f === 'foto' ? [] : lista.map(p => ({ ...p, tipo: 'video', t: +p.atualizado || 0 }))),
+                 ...(f === 'video' ? [] : fotos.map(p => ({ ...p, tipo: 'foto', t: (+p.atualizado || 0) * (p.atualizado < 1e11 ? 1000 : 1) })))].sort((a, b) => b.t - a.t);
+  $('pjLista').innerHTML = itens.length ? itens.map(p => p.tipo === 'foto'
+    ? `<a class="pj-card" href="${FOTO}?projeto=${encodeURIComponent(p.id)}"><span class="tipo">Foto</span>${p.capa ? `<img class="cap" src="${p.capa}" alt="">` : '<div class="cap"></div>'}
+    <div class="inf"><b>${esc(p.nome || 'Sem nome')}</b><small>${p.formato === 'story' ? 'Story 9:16' : 'Feed 4:5'}</small><small>${quando(p.t)}</small></div></a>`
+    : `<div class="pj-card" data-pj="${esc(p.id)}"><span class="tipo">Vídeo</span>${p.capa ? `<img class="cap" src="${p.capa}" alt="">` : '<div class="cap"></div>'}
     <div class="inf"><b>${esc(p.nome)}</b><small>${p.n || 0} take${p.n === 1 ? '' : 's'} · ${Math.round(p.dur || 0)} s</small><small>${quando(p.atualizado)}</small></div><button class="mais" data-pjm="${esc(p.id)}" aria-label="Opções">⋯</button></div>`).join('')
-    : '<p class="pj-vazio">Nenhum projeto ainda. Toque em Novo story, escolha o vídeo e o app monta a legenda e a palavra-chave.</p>';
+    : '<p class="pj-vazio">Nenhum projeto ainda. Escolha acima o que quer criar.</p>';
+}
+// Editor de foto: posts.html no Mac, foto.html no pacote do celular
+const FOTO = location.port === '8787' ? 'posts.html' : 'foto.html';
+$('novoFotoStory').href = FOTO + '?novo=story'; $('novoFotoFeed').href = FOTO + '?novo=feed';
+$('pjFiltro').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; st.filtroPj = b.dataset.f; mostrarProjetos(); });
+async function projetosFoto() {   // no aparelho: IndexedDB do editor de foto; no Mac: a biblioteca do servidor
+  try { if (location.port === '8787') { const r = await fetch('/api/posts/projetos'); const j = await r.json(); return Array.isArray(j) ? j : []; }
+    const d = await new Promise((ok, no) => { const r = indexedDB.open('photo-studio', 1); r.onupgradeneeded = () => r.result.createObjectStore('projetos', { keyPath: 'id' }); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+    const todos = await new Promise((ok, no) => { const q = d.transaction('projetos').objectStore('projetos').getAll(); q.onsuccess = () => ok(q.result || []); q.onerror = () => no(q.error); });
+    d.close(); return todos.map(p => ({ id: p.id, nome: p.nome, formato: p.formato, atualizado: p.atualizado, capa: p.capa }));
+  } catch (e) { reg('projetos de foto: ' + (e?.message || e)); return []; }
 }
 async function apagarProjeto(id) {
   const lista = (await lerLista()).filter(p => p.id !== id), s = await dbGet('proj:' + id).catch(() => null);
@@ -1405,7 +1472,7 @@ $('pjLista').addEventListener('click', async e => {
         if (pk.faltaram) await aviso('Faltam vídeos', pk.faltaram + ' mídia(s) deste projeto não estão guardadas no aparelho e não vão no arquivo.');
         const ok = await PL.compartilhar(pk.arquivo); reg('enviar para o Mac: ' + pk.mb.toFixed(0) + ' MB, ' + ok);
         if (ok !== 'cancelado') await aviso('Arquivo pronto', 'Salve em Arquivos › iCloud Drive (ou mande por AirDrop). No Mac, arraste o arquivo ' + pk.arquivo.name + ' para o Video Studio: ele abre como projeto novo, com os takes, textos, B-rolls, antes e depois e música.');
-      } catch (err) { progresso(); aviso('Não consegui preparar o envio', String(err.message || err)); } return; }
+      } catch (err) { progresso(); aviso('Não consegui preparar o envio', String(err?.message || err)); } return; }
     if (r === 'ren') { const n = prompt('Nome do projeto', p.nome); if (n && n.trim()) { const s = await dbGet('proj:' + id); const q = JSON.parse(s); q.nome = n.trim(); await dbPut('proj:' + id, JSON.stringify(q)); p.nome = q.nome; await dbPut('projs', lista); } }
     else if (r === 'dup') { const s = await dbGet('proj:' + id), q = JSON.parse(s), nid = novoId('p'); q.nome = p.nome + ' (cópia)'; await dbPut('proj:' + nid, JSON.stringify(q)); lista.unshift({ ...p, id: nid, nome: q.nome, atualizado: Date.now() }); await dbPut('projs', lista); }
     else if (r === 'del') { const c = await aviso('Apagar "' + p.nome + '"?', 'O projeto e os vídeos que só ele usa saem deste aparelho. Os vídeos originais no rolo da câmera continuam lá.', [['Cancelar', null], ['Apagar', 'sim', true]]); if (c === 'sim') await apagarProjeto(id); }
@@ -1477,7 +1544,7 @@ async function exportarAgora() {
     info = { ...info, conf, ...(r.info || {}), caminho: cfg ? 'quadro a quadro' : 'tempo real', tamanho: blob.size, seg: (performance.now() - t0) / 1000, dur: total() };
     reg('exportação: pronta por ' + info.caminho + ', ' + (blob.size / 1e6).toFixed(1) + ' MB em ' + info.seg.toFixed(0) + ' s · som no arquivo: ' + (conf ? (conf.ok ? 'ok pico ' + conf.pico.toFixed(3) : 'FALHOU ' + (conf.motivo || 'mudo')) : 'não conferido') + ' · mixado: ' + (info.som ? 'pico ' + info.som.pico.toFixed(3) + ', ' + info.som.pacotes + ' pacotes ' + info.som.codec : 'sem informação') + (info.quadros ? ' · ' + info.quadros + ' quadros, ' + info.buscas + ' buscas' : ''));
     progresso(); mostrarFim(blob, info);
-  } catch (err) { console.error(err); reg('exportação FALHOU: ' + (err.message || err)); progresso(); await aviso('A exportação falhou', String(err.message || err)); }
+  } catch (err) { console.error(err); reg('exportação FALHOU: ' + (err?.message || err)); progresso(); await aviso('A exportação falhou', String(err?.message || err)); }
   finally { progresso(); st.exportando = false; st.sel = sel; PL.telaAcesa.pedida = false; PL.telaAcesa(false); ajustarTela(1); irPara(st.t); }
 }
 let rvfcOk = true;
@@ -1519,10 +1586,13 @@ async function exportarQuadros({ vc, ac }, e) {
   await ve.flush(); mux.finalize(); if (falha) throw falha;
   return { blob: new Blob([mux.target.buffer], { type: 'video/mp4' }), info: { som: { pico, pacotes: nAud, codec: ac.mux }, quadros: nVid, buscas } };
 }
-async function conferirSom(blob) { // abre o arquivo exportado e mede o som que ficou gravado nele
+async function conferirSom(blob) { // abre o arquivo exportado e mede o som; nunca segura a entrega mais de 8 s (WebKit pode não responder)
+  return Promise.race([conferirSom0(blob), new Promise(ok => setTimeout(() => ok({ ok: null, motivo: 'conferência do som sem resposta' }), 8000))]);
+}
+async function conferirSom0(blob) {
   try { const adts = await aacDoArquivo(blob, {}); if (!adts) return { ok: false, motivo: 'sem faixa AAC no arquivo' };
     const ac = AC || new (window.AudioContext || window.webkitAudioContext)(), b = await new Promise((ok, no) => { const r = ac.decodeAudioData(adts, ok, no); if (r && r.then) r.then(ok, no); });
-    return { ok: picoDe(b) >= .002, pico: picoDe(b), dur: b.duration }; } catch (err) { return { ok: null, motivo: String(err.message || err) }; }
+    return { ok: picoDe(b) >= .002, pico: picoDe(b), dur: b.duration }; } catch (err) { return { ok: null, motivo: String(err?.message || err) }; }
 }
 async function testeDoAparelho() { // roda no próprio iPhone um trecho curto e manda os números ao Claude pelo registro
   if (!P.clipes.length || st.exportando) return; parar(); fecharPainelJa(); st.exportando = true; cancelar = false; const linhas = [], diz = t => { linhas.push(t); reg('TESTE ' + t); };
@@ -1536,7 +1606,7 @@ async function testeDoAparelho() { // roda no próprio iPhone um trecho curto e 
     else { ajustarTela(e.es); const t0 = performance.now(), r = await exportarQuadros(cfg, e), seg = (performance.now() - t0) / 1000;
       if (r) { const c = await conferirSom(r.blob); diz('exportou 4 s em ' + e.w + 'x' + e.h + ' a ' + e.fps + ' qps: ' + seg.toFixed(1) + ' s, ' + (r.blob.size / 1e6).toFixed(1) + ' MB, ' + r.info.quadros + ' quadros, ' + r.info.buscas + ' buscas, aviso de quadro ' + (rvfcOk ? 'ok' : 'não veio') + ' · som mixado pico ' + r.info.som.pico.toFixed(3) + ', ' + r.info.som.pacotes + ' pacotes · som NO ARQUIVO: ' + (c.ok ? 'ok, pico ' + c.pico.toFixed(3) + ', ' + c.dur.toFixed(1) + ' s' : 'FALHOU ' + (c.motivo || 'mudo'))); } }
     progresso(); await aviso('Teste enviado ao Claude', linhas.join('\n'));
-  } catch (err) { diz('FALHOU: ' + (err.message || err)); progresso(); await aviso('O teste parou', linhas.join('\n')); }
+  } catch (err) { diz('FALHOU: ' + (err?.message || err)); progresso(); await aviso('O teste parou', linhas.join('\n')); }
   finally { progresso(); st.exportando = false; ajustarTela(1); irPara(st.t); }
 }
 /* ---------- tela de finalização ---------- */
@@ -1610,7 +1680,7 @@ history.replaceState(null, ''); migrar().then(mostrarProjetos).then(() => { // s
     const r = JSON.parse(ls('ms-video-retomadas') || '[]').filter(t => Date.now() - t < 6e5);
     if (proj && d && Date.now() - d.t < 6e5 && r.length < 3) { r.push(Date.now()); ls('ms-video-retomadas', JSON.stringify(r)); reg('retomando o story sozinho (tentativa ' + r.length + ')');
       status('O iPhone fechou a página no meio. Retomando o story com outro motor de fala…', false, 6000); abrirProjeto(proj).then(() => { if (P.clipes.length) modoStory({ retomar: true }); }); }
-    else if (!d || Date.now() - d.t < 864e5) aviso('O app fechou no meio do story', 'Da última vez o iPhone fechou a página ao ' + (d?.e || 'escrever a legenda') + '. O registro técnico já foi enviado ao Claude. O projeto está guardado: abra-o e toque em Story > Montar o story.'); } catch (e) { reg('ERRO na retomada: ' + (e.message || e)); } });
+    else if (!d || Date.now() - d.t < 864e5) aviso('O app fechou no meio do story', 'Da última vez o iPhone fechou a página ao ' + (d?.e || 'escrever a legenda') + '. O registro técnico já foi enviado ao Claude. O projeto está guardado: abra-o e toque em Story > Montar o story.'); } catch (e) { reg('ERRO na retomada: ' + (e?.message || e)); } });
 
 /* ================= cópia de segurança (Caio, 02/12/2026: pronto para virar app sem perder projeto) ================= */
 PL.guardarDeVez();
@@ -1618,19 +1688,19 @@ $('pjCopia').onclick = async () => {
   try { progresso('Cópia de segurança', 'Juntando projetos e vídeos…', .2); const c = await BK.gerarCopia(m => progresso('Cópia de segurança', m, .5)); progresso();
     const r = await PL.compartilhar(c.arquivo); reg('cópia: ' + c.registros + ' registros, ' + c.mb.toFixed(0) + ' MB, ' + r);
     if (r !== 'cancelado') status('Cópia pronta: ' + c.registros + ' itens, ' + Math.round(c.mb) + ' MB. Guarde no Arquivos ou no iCloud.', false, 6000);
-  } catch (err) { progresso(); aviso('Não consegui fazer a cópia', String(err.message || err)); }
+  } catch (err) { progresso(); aviso('Não consegui fazer a cópia', String(err?.message || err)); }
 };
 $('arqCopia').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return;
   try { progresso('Restaurando', 'Lendo a cópia…', .2); const r = await BK.restaurarCopia(f, m => progresso('Restaurando', m, .6)); progresso();
     status('Cópia de ' + new Date(r.criado).toLocaleDateString('pt-BR') + ' restaurada: ' + r.registros + ' itens.', false, 6000); mostrarProjetos();
-  } catch (err) { progresso(); aviso('Não consegui restaurar', String(err.message || err)); } };
+  } catch (err) { progresso(); aviso('Não consegui restaurar', String(err?.message || err)); } };
 
 $('arqBroll').onchange = e => { const f = e.target.files; adicionarBrolls(f); e.target.value = ''; };
 $('arqAD').onchange = e => { const f = [...e.target.files]; e.target.value = ''; novoAntesDepois(f); };
 
 /* ================= sons do padrão (tabela de sons do Caio; nunca som sintetizado) ================= */
 async function carregarSom(id, file) { try { const ac = AC || new (window.AudioContext || window.webkitAudioContext)(); const ab = await file.arrayBuffer();
-  SB[id] = await new Promise((ok, no) => { const r = ac.decodeAudioData(ab, ok, no); if (r && r.then) r.then(ok, no); }); } catch (e) { reg('som do padrão ' + id + ' não abriu: ' + (e.message || e)); } }
+  SB[id] = await new Promise((ok, no) => { const r = ac.decodeAudioData(ab, ok, no); if (r && r.then) r.then(ok, no); }); } catch (e) { reg('som do padrão ' + id + ' não abriu: ' + (e?.message || e)); } }
 (async () => { for (const [id] of PD.SONS) { const f = await dbGet('som:' + id).catch(() => null); if (f) await carregarSom(id, f); } })();
 $('painel').addEventListener('change', async e => { const id = e.target.dataset?.som; if (!id || !e.target.files[0]) return; const f = e.target.files[0]; e.target.value = '';
   await dbPut('som:' + id, f).catch(() => {}); await carregarSom(id, f); status(SB[id] ? 'Som guardado no aparelho.' : 'Não consegui abrir esse arquivo de som.', !SB[id]); atualizarPainel(); });
@@ -1646,4 +1716,4 @@ $('arqRespiro').onchange = async e => { const f = e.target.files[0]; e.target.va
     else { const t = P.textos.find(t => t.respiro); t.de = L.ini; t.ate = L.ini + L.d; }
     status(''); commit(); atualizarTudo(); irPara(L.ini + .3); const t = P.textos.find(t => t.respiro); selecionar({ tipo: 'texto', id: t.id }); abrirPainel('editarTexto');
     setTimeout(() => { const ta = $('pTexto'); ta && (ta.focus(), ta.select()); }, 60);
-  } catch (err) { status(err.message || String(err), true); } };
+  } catch (err) { status(err?.message || String(err), true); } };

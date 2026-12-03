@@ -65,3 +65,54 @@ export function janela(g, { W, H, texto, cor = '#e7e8ea', lado = 'esquerda', fra
   caixa.x += dx(eB);
   return caixa;
 }
+
+function escurecer(cor, f) { const m = /^#?([0-9a-f]{6})$/i.exec(cor || ''); if (!m) return cor; const n = parseInt(m[1], 16);
+  const c = sh => Math.round(((n >> sh) & 255) * (1 - f)); return `rgb(${c(16)},${c(8)},${c(0)})`; }
+// PLACAR (Video Studio · Placar e Palco): cada letra vira como plaqueta de placar, girando no eixo horizontal,
+// com sombra enquanto gira e assentando sem quique. Uma linha; x é o centro, y a linha de base.
+export function placar(g, { texto, x, y, size, fonte = FONTE_TITULO, cor = '#e7e8ea', s = null, passo = .045, max = 0, sombra = true }) {
+  const TXT = String(texto || ''); if (!TXT.trim()) return null;
+  const m = medir(g, TXT, fonte, size, max); size = m.size;
+  g.save(); g.font = fonte(size); g.textBaseline = 'alphabetic'; g.textAlign = 'left';
+  let px = x - m.w / 2;
+  [...TXT].forEach((ch, i) => {
+    const w = g.measureText(ch).width - size * .03, e = s == null ? 1 : entrada(s - i * passo, 8.2);
+    if (e > .002 && ch.trim()) {
+      const ang = (1 - e) * Math.PI / 2, k = Math.cos(ang), meio = y - size * .36;
+      g.save(); g.translate(px + w / 2, meio); g.scale(1, Math.max(.02, k)); g.translate(-(px + w / 2), -meio);
+      g.globalAlpha *= Math.min(1, e * 1.6);
+      if (sombra) { g.shadowColor = 'rgba(0,0,0,.35)'; g.shadowBlur = size * .08; g.shadowOffsetY = size * .03; }
+      g.fillStyle = k < .98 ? escurecer(cor, .55 * (1 - k)) : cor; g.fillText(ch, px, y);   // a face que gira perde luz
+      g.restore();
+    }
+    px += w;
+  });
+  g.restore();
+  return { x, y: y - size * .36, w: m.w, h: size * 1.05 };
+}
+
+// LINHA VIVA (Video Studio · Linha viva): as palavras da frase entram uma a uma, desfocadas e cinza, e focam em branco;
+// a linha inteira persegue o novo centro numa mola amortecida (sem tranco). x é o centro, y o meio da linha.
+export function linhaViva(g, { texto, x, y, size, fonte = sz => `700 ${sz}px "Neue", "GenSans", -apple-system, sans-serif`, cor = '#f5f5f7', s = null, intervalo = .36, max = 0 }) {
+  const ps = String(texto || '').split(/\s+/).filter(Boolean); if (!ps.length) return null;
+  g.save(); g.font = fonte(size); let esp = g.measureText(' ').width;
+  let larg = ps.map(p => g.measureText(p).width), total = larg.reduce((a, b) => a + b, 0) + esp * (ps.length - 1);
+  if (max && total > max) { size *= max / total; g.font = fonte(size); esp = g.measureText(' ').width; larg = ps.map(p => g.measureText(p).width); total = larg.reduce((a, b) => a + b, 0) + esp * (ps.length - 1); }
+  const n = s == null ? ps.length : Math.min(ps.length, Math.floor(s / intervalo) + 1);
+  const largDe = k => larg.slice(0, k).reduce((a, b) => a + b, 0) + esp * Math.max(0, k - 1);
+  // centro: mola criticamente amortecida do centro da linha com k-1 palavras para o da linha com k palavras
+  let deslocar = 0;
+  if (s != null && n > 1) { const dt = s - (n - 1) * intervalo, w = 9; deslocar = (largDe(n) - largDe(n - 1)) / 2 * (1 + w * dt) * Math.exp(-w * dt); }
+  let px = x - largDe(n) / 2 + deslocar;
+  g.textBaseline = 'middle'; g.textAlign = 'left';
+  for (let i = 0; i < n; i++) {
+    const e = s == null ? 1 : entrada(s - i * intervalo, 11);
+    g.save(); g.globalAlpha *= Math.min(1, e * 1.4);
+    const c = Math.round(110 + 135 * e); g.fillStyle = e > .97 ? cor : `rgb(${c},${c},${c + 2})`;
+    if (e < .97 && 'filter' in g) g.filter = `blur(${((1 - e) * size * .09).toFixed(1)}px)`;
+    g.fillText(ps[i], px, y + (1 - e) * size * .18); g.restore();
+    px += larg[i] + esp;
+  }
+  g.restore();
+  return { x, y, w: total, h: size * 1.2 };
+}
