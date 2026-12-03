@@ -71,3 +71,17 @@ async function materializar(v) {
   if (v && typeof v === 'object') { const o = {}; for (const k in v) o[k] = await materializar(v[k]); return o; }
   return v;
 }
+
+// Um projeto do Vídeo só, com as mídias dele, para abrir no Video Studio do Mac (importar_celular.py).
+export async function gerarPacoteProjeto(id, nome) {
+  const db = await abrir('media-studio-video'), s = db.transaction('kv').objectStore('kv'), blobs = [];
+  const projS = await req(s.get('proj:' + id)); if (!projS) { db.close(); throw new Error('Projeto não encontrado.'); }
+  const P = JSON.parse(projS), ids = new Set([...P.clipes.flatMap(c => [c.media, c.depois]), ...(P.camadas || []).map(b => b.media), P.musica?.media].filter(Boolean));
+  const registros = [{ k: 'proj:' + id, v: projS }];
+  for (const m of ids) { const v = await req(db.transaction('kv').objectStore('kv').get('midia:' + m)); if (v) registros.push({ k: 'midia:' + m, v: trocar(v, blobs) }); }
+  db.close();
+  const cab = { versao: 1, tipo: 'projeto', criado: new Date().toISOString(), bancos: [{ nome: 'media-studio-video', versao: 1, lojas: [{ nome: 'kv', keyPath: null, registros }] }], blobs: blobs.map(b => b.size) };
+  const json = new TextEncoder().encode(JSON.stringify(cab)), tam = new Uint8Array(4); new DataView(tam.buffer).setUint32(0, json.length);
+  const limpo = String(nome || 'projeto').replace(/[^\p{L}\p{N} _-]/gu, '').trim().replace(/\s+/g, '-') || 'projeto';
+  return { arquivo: new File([MAGICO, tam, json, ...blobs], limpo + '.mediastudio', { type: 'application/octet-stream' }), mb: blobs.reduce((a, b) => a + b.size, 0) / 1e6, faltaram: ids.size - (registros.length - 1) };
+}

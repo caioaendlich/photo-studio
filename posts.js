@@ -1738,6 +1738,28 @@ async function abrirImagem(f) {
   finally { imageLoading = false; }
 }
 for (const id of ['arquivo', 'arquivoVazio']) $(id).onchange = async e => { await abrirImagem(e.target.files?.[0]); e.target.value = ''; };
+// Antes e depois na foto (Caio, 02/12/2026, onda 2 do Media Studio): as duas fotos viram a foto base, lado a lado no feed
+// e uma sobre a outra no story, com uma linha fina entre elas; ANTES e DEPOIS entram como textos comuns, editáveis.
+async function antesDepoisFoto(files) {
+  const fs = [...files].filter(f => f.type?.startsWith('image/') || /\.(png|jpe?g|webp|heic|heif)$/i.test(f.name)).slice(0, 2);
+  if (fs.length < 2) return status('Escolha as duas fotos juntas: primeiro a de antes, depois a de depois.', true);
+  try {
+    const [a, d] = [await imagem(await arquivoDados(fs[0])), await imagem(await arquivoDados(fs[1]))];
+    const w = W(), h = H(), vert = st.formato === 'story', c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d');
+    const cobre = (im, x, y, cw, ch) => { const k = Math.max(cw / im.naturalWidth, ch / im.naturalHeight), dw = im.naturalWidth * k, dh = im.naturalHeight * k;
+      g.save(); g.beginPath(); g.rect(x, y, cw, ch); g.clip(); g.drawImage(im, x + (cw - dw) / 2, y + (ch - dh) / 2, dw, dh); g.restore(); };
+    if (vert) { cobre(a, 0, 0, w, h / 2); cobre(d, 0, h / 2, w, h / 2); g.fillStyle = '#fff'; g.fillRect(0, h / 2 - 2, w, 4); }
+    else { cobre(a, 0, 0, w / 2, h); cobre(d, w / 2, 0, w / 2, h); g.fillStyle = '#fff'; g.fillRect(w / 2 - 2, 0, 4, h); }
+    const blob = await new Promise(ok => c.toBlob(ok, 'image/jpeg', .94));
+    await abrirImagem(new File([blob], 'antes-e-depois.jpg', { type: 'image/jpeg' }));
+    if (!st.img) return;
+    const rot = (t, x, y) => texto({ nome: 'Rótulo ' + t, texto: t, fonte: 'Montserrat', peso: 500, pesoDestaque: 500, tam: 30, esp: .3, caixa: true, cor: '#FFFFFF', x, y, sombra: .45 });
+    if (vert) st.camadas.push(rot('ANTES', w / 2, 300), rot('DEPOIS', w / 2, h / 2 + 90)); else st.camadas.push(rot('ANTES', w / 4, 80), rot('DEPOIS', w * 3 / 4, 80));
+    st.sel = st.camadas.length - 1; registrar(); desenhar();
+    status('Antes e depois pronto. ANTES e DEPOIS são textos: toque para mudar fonte, cor e lugar.');
+  } catch { status('Não consegui abrir as duas fotos. Tente JPG ou PNG.', true); }
+}
+$('antesDepoisFoto').onchange = async e => { const f = [...(e.target.files || [])]; e.target.value = ''; await antesDepoisFoto(f); };
 let fileDragDepth = 0;
 const arrastaArquivo = e => Array.from(e.dataTransfer?.types || []).includes('Files');
 const limparArraste = () => { fileDragDepth = 0; document.body.classList.remove('image-drag-over'); };

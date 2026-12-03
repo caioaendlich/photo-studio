@@ -19,7 +19,7 @@ const suave = p => p * p * (3 - 2 * p);
 // fator de escala do take no tempo t (só o primeiro take): começa em 1 e chega a 1 + força no corte
 export function zoomGancho(P, L, t) {
   const g = P.padrao?.gancho; if (!g?.ativo || !g.zoom || !L.length) return 1;
-  const a = L[0]; if (t < a.ini || t > a.ini + a.d) return 1;
+  const a = L[0]; if (a.c?.tipo === 'ad' || t < a.ini || t > a.ini + a.d) return 1;   // antes e depois fica parado
   return 1 + g.forca * suave(clamp((t - a.ini) / Math.max(.1, a.d), 0, 1));
 }
 // tempo do corte do gancho (fim do primeiro take, descontada a transição)
@@ -96,6 +96,9 @@ export function conferir(P, L, T) {
   const g = P.padrao?.gancho;
   add('gancho_completo', g?.ativo && g.zoom && g.antecipacao && g.impacto && L.length > 1 ? 'ok' : 'aviso',
     g?.ativo ? (L.length > 1 ? 'Zoom, antecipação e impacto no corte.' : 'O gancho precisa de um segundo take para o impacto.') : 'Gancho padrão desligado.', g?.ativo ? null : 'gancho');
+  // antes e depois parado (sem zoom nem enquadramento girado)
+  const adMov = P.clipes.filter(c => c.tipo === 'ad' && (Math.abs(c.zoom - 1) > .01 || c.rot));
+  if (P.clipes.some(c => c.tipo === 'ad')) add('antes_depois', adMov.length ? 'aviso' : 'ok', adMov.length ? 'Antes e depois com zoom ou giro: a comparação precisa ficar parada.' : 'Antes e depois parado.');
   // música abaixa na fala
   if (P.musica && fala) add('musica_na_fala', P.padrao?.duck?.ativo && P.palavras.length ? 'ok' : 'aviso',
     !P.padrao?.duck?.ativo ? 'A música não abaixa quando há fala.' : P.palavras.length ? 'Música abaixa na fala.' : 'A música só abaixa na fala depois de gerar a legenda.', P.palavras.length ? 'padrao' : 'legenda');
