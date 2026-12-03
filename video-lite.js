@@ -15,7 +15,7 @@ const $ = id => document.getElementById(id);
 /* ================= registro de diagnóstico (pedido de Caio, 02/12/2026) =================
    Cada etapa vai, na hora, para um canal reservado (ntfy.sh) que o Claude lê pelo Mac, e fica também no aparelho.
    Só dado técnico: etapa, tempo, memória, tamanho e formato do vídeo, erro. Nunca o vídeo, o nome do arquivo ou o texto da fala. */
-const VERSAO = '202612030911', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
+const VERSAO = '202612031857', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
 function reg(msg) {
   const l = '[' + VERSAO + ' ' + SESSAO + ' +' + ((Date.now() - T0) / 1000).toFixed(1) + 's] ' + msg; console.log(l);
   try { const a = JSON.parse(localStorage.getItem('ms-video-log') || '[]'); a.push(new Date().toISOString().slice(11, 19) + ' ' + l); localStorage.setItem('ms-video-log', JSON.stringify(a.slice(-80))); } catch {}
@@ -1542,7 +1542,7 @@ async function exportarAgora() {
     if (!r) { reg('exportação: cancelada'); status('Exportação cancelada.'); return; }
     const blob = r.blob || r; progresso('Exportando', 'Conferindo o som dentro do arquivo…', 1); const conf = blob.type.includes('mp4') ? await conferirSom(blob) : null;
     info = { ...info, conf, ...(r.info || {}), caminho: cfg ? 'quadro a quadro' : 'tempo real', tamanho: blob.size, seg: (performance.now() - t0) / 1000, dur: total() };
-    reg('exportação: pronta por ' + info.caminho + ', ' + (blob.size / 1e6).toFixed(1) + ' MB em ' + info.seg.toFixed(0) + ' s · som no arquivo: ' + (conf ? (conf.ok ? 'ok pico ' + conf.pico.toFixed(3) : 'FALHOU ' + (conf.motivo || 'mudo')) : 'não conferido') + ' · mixado: ' + (info.som ? 'pico ' + info.som.pico.toFixed(3) + ', ' + info.som.pacotes + ' pacotes ' + info.som.codec : 'sem informação') + (info.quadros ? ' · ' + info.quadros + ' quadros, ' + info.buscas + ' buscas' : ''));
+    reg('exportação: pronta por ' + info.caminho + ', ' + (blob.size / 1e6).toFixed(1) + ' MB em ' + info.seg.toFixed(0) + ' s · som no arquivo: ' + (conf ? (conf.ok ? 'ok pico ' + conf.pico.toFixed(3) : 'FALHOU ' + (conf.motivo || 'mudo')) : 'não conferido') + ' · mixado: ' + (info.som ? 'pico ' + info.som.pico.toFixed(3) + ', ' + info.som.pacotes + ' pacotes ' + info.som.codec + (info.som.aac ? ' (descrição ' + info.som.aac.descricao + ', ADTS ' + (info.som.aac.adts ? 'sim' : 'não') + ', início ' + info.som.aac.inicio + ')' : '') : 'sem informação') + (info.quadros ? ' · ' + info.quadros + ' quadros, ' + info.buscas + ' buscas' : ''));
     progresso(); mostrarFim(blob, info);
   } catch (err) { console.error(err); reg('exportação FALHOU: ' + (err?.message || err)); progresso(); await aviso('A exportação falhou', String(err?.message || err)); }
   finally { progresso(); st.exportando = false; st.sel = sel; PL.telaAcesa.pedida = false; PL.telaAcesa(false); ajustarTela(1); irPara(st.t); }
@@ -1560,7 +1560,18 @@ async function exportarQuadros({ vc, ac }, e) {
   const mux = new Muxer({ target: new ArrayBufferTarget(), video: { codec: 'avc', width: e.w, height: e.h, frameRate: fps }, audio: { codec: ac.mux, numberOfChannels: 2, sampleRate: sr }, fastStart: 'in-memory', firstTimestampBehavior: 'offset' });
   let falha = null;
   const ve = new VideoEncoder({ output: (c, m) => { nVid++; mux.addVideoChunk(c, m); }, error: err => falha = err }); ve.configure(vc);
-  const ae = new AudioEncoder({ output: (c, m) => { nAud++; mux.addAudioChunk(c, m); }, error: err => falha = err }); const { mux: _m, ...acfg } = ac; ae.configure(acfg);
+  // Caio 03/12/2026 18:55: no iPhone a prévia tinha som e o arquivo baixado saía mudo, com o som misturado e codificado (1178 pacotes AAC).
+  // O Safari pode entregar o AAC com cabeçalho ADTS e sem a descrição do decodificador; no MP4 o pacote precisa ir cru e com a descrição
+  // (AudioSpecificConfig). Aqui o cabeçalho sai e a descrição é garantida (AAC-LC, 48 kHz, estéreo = 0x11 0x90).
+  const ASC = new Uint8Array([0x11, 0x90]); let audDiag = null;
+  const ae = new AudioEncoder({ output: (c, m) => { nAud++;
+    if (ac.mux !== 'aac') { mux.addAudioChunk(c, m); return; }
+    const d = new Uint8Array(c.byteLength); c.copyTo(d); const adts = d.length > 9 && d[0] === 0xFF && (d[1] & 0xF6) === 0xF0, desc = m?.decoderConfig?.description;
+    if (!audDiag) audDiag = { descricao: desc ? (desc.byteLength ?? desc.length ?? '?') + ' bytes' : 'ausente', adts, inicio: Array.from(d.slice(0, 4), x => x.toString(16).padStart(2, '0')).join(' ') };
+    const meta = desc && !adts ? m : { ...(m || {}), decoderConfig: { codec: 'mp4a.40.2', sampleRate: sr, numberOfChannels: 2, ...(m?.decoderConfig || {}), description: ASC } };
+    const pac = adts ? new EncodedAudioChunk({ type: 'key', timestamp: c.timestamp, duration: c.duration ?? Math.round(1024 * 1e6 / sr), data: d.subarray((d[1] & 1) ? 7 : 9) }) : c;
+    mux.addAudioChunk(pac, meta); }, error: err => falha = err });
+  const { mux: _m, ...acfg } = ac; if (ac.mux === 'aac') acfg.aac = { format: 'aac' }; ae.configure(acfg);
   // som: o mesmo grafo da prévia, renderizado fora do tempo real
   progresso('Exportando', 'Misturando o som…', 0);
   const oc = new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(2, Math.ceil(T * sr) + 1, sr);
@@ -1584,7 +1595,7 @@ async function exportarQuadros({ vc, ac }, e) {
   }
   progresso('Exportando', 'Fechando o arquivo…', 1);
   await ve.flush(); mux.finalize(); if (falha) throw falha;
-  return { blob: new Blob([mux.target.buffer], { type: 'video/mp4' }), info: { som: { pico, pacotes: nAud, codec: ac.mux }, quadros: nVid, buscas } };
+  return { blob: new Blob([mux.target.buffer], { type: 'video/mp4' }), info: { som: { pico, pacotes: nAud, codec: ac.mux, aac: audDiag }, quadros: nVid, buscas } };
 }
 async function conferirSom(blob) { // abre o arquivo exportado e mede o som; nunca segura a entrega mais de 8 s (WebKit pode não responder)
   return Promise.race([conferirSom0(blob), new Promise(ok => setTimeout(() => ok({ ok: null, motivo: 'conferência do som sem resposta' }), 8000))]);
