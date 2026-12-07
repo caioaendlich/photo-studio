@@ -189,3 +189,44 @@ export function cortarPausas(P, L, { min = .5, folga = .12 } = {}) {
   if (P.musica) P.musica.de = mapa(P.musica.de);
   return tiros.length;
 }
+
+// ---------- legenda presa ao vídeo de origem (Caio, 07/12/2026 19:38) ----------
+// Antes cada palavra guardava só o tempo da sequência. Ao cortar, aparar, dividir ou mover um take, as palavras ficavam
+// no tempo antigo: fora de ordem, um bloco de legenda esticava por cima dos outros e a fala de trechos cortados aparecia
+// em outro lugar. Agora a fonte da verdade é P.falaFonte: cada palavra presa ao arquivo (m = mídia) e ao instante dele
+// (s, e em segundos do arquivo). P.palavras vira derivado: só o que algum take ainda mostra, no tempo da sequência atual.
+// `ultima` é o JSON de P.palavras produzido na última chamada; se P.palavras mudou por fora (legenda nova, texto
+// corrigido, pausas cortadas), o que está na tela é reancorado antes de derivar. Devolve o novo `ultima`.
+export function sincronizarLegenda(P, L, ultima) {
+  const Lv = L.filter(l => l.c.tipo !== 'ad' && l.c.media);
+  const agora = JSON.stringify(P.palavras || []);
+  if (!Array.isArray(P.falaFonte) || agora !== ultima) {
+    const vis = [];
+    for (const w of P.palavras || []) {
+      const l = Lv.find(l => w.de >= l.ini - 1e-3 && w.de < l.ini + l.d - (l.ov || 0)) || Lv.find(l => w.de >= l.ini - 1e-3 && w.de < l.ini + l.d);
+      if (!l) continue; const c = l.c, v = c.vel || 1, { de, ate, ...resto } = w;
+      vis.push({ ...resto, m: c.media, s: c.ini + (de - l.ini) * v, e: c.ini + (ate - l.ini) * v });
+    }
+    P.falaFonte = [...(Array.isArray(P.falaFonte) ? P.falaFonte.filter(f => f.vis === false) : []), ...vis];
+  }
+  const out = [];
+  for (const f of P.falaFonte) {
+    const l = Lv.find(l => l.c.media === f.m && f.s >= l.c.ini - 1e-3 && f.s < l.c.fim);
+    f.vis = !!l; if (!l) continue;
+    const c = l.c, v = c.vel || 1, { m, s, e, vis, ...resto } = f, de = l.ini + (s - c.ini) / v;
+    out.push({ ...resto, de, ate: Math.max(de + .05, l.ini + (Math.min(e, c.fim) - c.ini) / v) });
+  }
+  out.sort((a, b) => a.de - b.de);
+  P.palavras = out;
+  // palavras-chave automáticas (kw) acompanham o take da palavra; se o trecho saiu, somem (vão para antes do zero)
+  for (const t of P.textos || []) {
+    if (!t.kw) continue; const dur = Math.max(.2, t.ate - t.de);
+    if (t.km === undefined || Math.abs(t.de - (t.kde ?? NaN)) > 1e-6) {   // nova ou movida à mão: prende ao take de agora
+      const l = Lv.find(l => t.de >= l.ini - 1e-3 && t.de < l.ini + l.d); if (!l) continue;
+      t.km = l.c.media; t.ks = l.c.ini + (t.de - l.ini) * (l.c.vel || 1); }
+    const l = Lv.find(l => l.c.media === t.km && t.ks >= l.c.ini - 1e-3 && t.ks < l.c.fim);
+    if (l) { t.de = l.ini + (t.ks - l.c.ini) / (l.c.vel || 1); t.ate = t.de + dur; } else { t.de = -10 - dur; t.ate = -10; }
+    t.kde = t.de;
+  }
+  return JSON.stringify(out);
+}

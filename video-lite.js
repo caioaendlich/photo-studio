@@ -15,7 +15,7 @@ const $ = id => document.getElementById(id);
 /* ================= registro de diagnóstico (pedido de Caio, 02/12/2026) =================
    Cada etapa vai, na hora, para um canal reservado (ntfy.sh) que o Claude lê pelo Mac, e fica também no aparelho.
    Só dado técnico: etapa, tempo, memória, tamanho e formato do vídeo, erro. Nunca o vídeo, o nome do arquivo ou o texto da fala. */
-const VERSAO = '202612031857', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
+const VERSAO = '202612071941', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
 function reg(msg) {
   const l = '[' + VERSAO + ' ' + SESSAO + ' +' + ((Date.now() - T0) / 1000).toFixed(1) + 's] ' + msg; console.log(l);
   try { const a = JSON.parse(localStorage.getItem('ms-video-log') || '[]'); a.push(new Date().toISOString().slice(11, 19) + ' ' + l); localStorage.setItem('ms-video-log', JSON.stringify(a.slice(-80))); } catch {}
@@ -1067,7 +1067,7 @@ function acao(f) {
     if (t === 'clipe') { P.clipes.splice(P.clipes.indexOf(o), 1); limparVideos(); }
     else if (t === 'texto') P.textos.splice(P.textos.indexOf(o), 1);
     else if (t === 'broll') { P.camadas.splice(P.camadas.indexOf(o), 1); limparVideos(); }
-    else if (t === 'legenda') P.palavras = [];
+    else if (t === 'legenda') { P.palavras = []; P.falaFonte = []; }
     else if (t === 'musica') P.musica = null;
     st.sel = null; fecharPainel(); commit(); atualizarTudo(); return irPara(st.t);
   }
@@ -1298,7 +1298,7 @@ async function gerarLegendas({ silencioso = false } = {}) {
     etapa = 'abrir o modelo de fala (' + modelo + ')'; reg('motor de fala ' + mi + ': ' + modelo); diarioLeg(String(mi)); progresso('Legendas', 'Abrindo o modelo de fala…', 0);
     let ws = await ouvirNoWorker(audio, cfg); diarioLeg(null);
     ws = ws.filter(w => w.de < T); ws.forEach(w => { w.ate = Math.min(T, Math.max(w.ate, w.de + .08)); w.w = w.w.replace(/\blazer\b/gi, m => m[0] === 'L' ? 'Laser' : 'laser'); });
-    P.palavras = ws; if (!silencioso) progresso(); commit(); irPara(st.t);
+    P.palavras = ws; P.falaFonte = []; if (!silencioso) progresso(); commit(); irPara(st.t);
     if (!silencioso) { selecionar({ tipo: 'legenda' }); abrirPainel('legenda'); }
     if (!ws.length) await aviso('Não encontrei fala', 'O app ouviu o vídeo, mas não reconheceu palavras. Se há fala clara, tente de novo em Legendas com a opção "Mais precisa".');
     else if (!silencioso) status(ws.length + ' palavras na legenda. Toque no texto para corrigir.', false, 5000);
@@ -1332,7 +1332,9 @@ $('arqMusica').onchange = async e => {
 
 /* ================= desfazer, refazer e guardar ================= */
 let hist = [], futuro = [], ultimo = '';
+let legUltima = null;   // última legenda derivada (PD.sincronizarLegenda)
 function commit() {
+  legUltima = PD.sincronizarLegenda(P, layout(), legUltima);
   const s = JSON.stringify(P); if (s === ultimo) return;
   if (ultimo) hist.push(ultimo); if (hist.length > 80) hist.shift(); futuro = []; ultimo = s; botoesHist(); salvarDepois();
 }
