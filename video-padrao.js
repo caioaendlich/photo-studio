@@ -205,7 +205,7 @@ export function sincronizarLegenda(P, L, ultima) {
     for (const w of P.palavras || []) {
       const l = Lv.find(l => w.de >= l.ini - 1e-3 && w.de < l.ini + l.d - (l.ov || 0)) || Lv.find(l => w.de >= l.ini - 1e-3 && w.de < l.ini + l.d);
       if (!l) continue; const c = l.c, v = c.vel || 1, { de, ate, ...resto } = w;
-      vis.push({ ...resto, m: c.media, s: c.ini + (de - l.ini) * v, e: c.ini + (ate - l.ini) * v });
+      vis.push({ ...resto, id: resto.id || 'w' + Math.random().toString(36).slice(2, 10), m: c.media, s: c.ini + (de - l.ini) * v, e: c.ini + (ate - l.ini) * v });
     }
     P.falaFonte = [...(Array.isArray(P.falaFonte) ? P.falaFonte.filter(f => f.vis === false) : []), ...vis];
   }

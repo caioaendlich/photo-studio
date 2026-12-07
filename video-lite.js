@@ -15,7 +15,7 @@ const $ = id => document.getElementById(id);
 /* ================= registro de diagnóstico (pedido de Caio, 02/12/2026) =================
    Cada etapa vai, na hora, para um canal reservado (ntfy.sh) que o Claude lê pelo Mac, e fica também no aparelho.
    Só dado técnico: etapa, tempo, memória, tamanho e formato do vídeo, erro. Nunca o vídeo, o nome do arquivo ou o texto da fala. */
-const VERSAO = '202612071941', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
+const VERSAO = '202612071946', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
 function reg(msg) {
   const l = '[' + VERSAO + ' ' + SESSAO + ' +' + ((Date.now() - T0) / 1000).toFixed(1) + 's] ' + msg; console.log(l);
   try { const a = JSON.parse(localStorage.getItem('ms-video-log') || '[]'); a.push(new Date().toISOString().slice(11, 19) + ' ' + l); localStorage.setItem('ms-video-log', JSON.stringify(a.slice(-80))); } catch {}
@@ -1107,7 +1107,7 @@ function atualizarPainel() {
       ${sl('lTam', 'Tamanho', 40, 160, 1, L.tam, v => Math.round(v))}${sl('lY', 'Altura', .1, .92, .005, L.y)}${chips('lCaixa', [[true, 'CAIXA ALTA'], [false, 'Como falado']], L.caixaAlta)}
       <p class="nota" style="margin-top:10px">Cor do texto</p>${paleta('lCor', L.cor)}<p class="nota">Cor da palavra falada</p>${paleta('lCorAtiva', L.corAtiva)}
       ${L.estilo !== 'editorial' ? `<p class="nota">Fonte</p><div class="fontes">${FONTES.map((ft, i) => `<button class="fonte${L.fonte === i ? ' on' : ''}" data-lfonte="${i}" style="font:${ft[1]} 18px '${ft[0]}'">${ft[2]}</button>`).join('')}</div>` : ''}
-      <h4 style="margin-top:14px">Corrigir o texto</h4><div class="leglist">${grupos().map((g, k) => `<div class="legit"><small>${fmt(g.de)}s</small><textarea rows="1" data-g="${k}">${esc(g.ps.map(w => w.w).join(' '))}</textarea></div>`).join('')}</div>`; }
+      <h4 style="margin-top:14px">Corrigir o texto</h4><div class="leglist">${(P.palavras.forEach(w => { if (!w.id) w.id = novoId('w'); }), grupos()).map((g, k) => `<div class="legit"><small>${fmt(g.de)}s</small><textarea rows="1" data-g="${k}" data-ids="${g.ps.map(w => w.id).join(',')}" data-a="${g.ps[0].de}" data-b="${g.ps[g.ps.length - 1].ate}">${esc(g.ps.map(w => w.w).join(' '))}</textarea></div>`).join('')}</div>`; }
   else if (f === 'musica') { const mu = P.musica;
     h = !mu ? `<h4>Música</h4><p class="nota">Escolha um arquivo de áudio (ou um vídeo, para usar só o som dele).</p><button class="exp" data-b="escolherMusica" style="width:100%;justify-content:center">${ic('musica')} Escolher música</button>`
       : `<h4>Música <button data-b="escolherMusica">Trocar</button></h4>${sl('mVol', 'Volume', 0, 1.5, .05, mu.vol, v => Math.round(v * 100) + '%')}${sl('mIn', 'Entrar suave', 0, 4, .1, mu.fIn, v => fmt(v) + 's')}${sl('mOut', 'Sair suave', 0, 6, .1, mu.fOut, v => fmt(v) + 's')}
@@ -1165,7 +1165,7 @@ function miniLooks(c) {
 $('painel').addEventListener('input', e => {
   const k = e.target.dataset.k, o = selObj();
   if (e.target.id === 'pTexto' && o) { o.texto = e.target.value; desenharTL(); pedirDesenho(); clearTimeout(st.tCommit); st.tCommit = setTimeout(commit, 600); return; }
-  if (e.target.dataset.g !== undefined) { editarGrupo(+e.target.dataset.g, e.target.value); clearTimeout(st.tCommit); st.tCommit = setTimeout(() => { commit(); desenharTL(); }, 600); return; }
+  if (e.target.dataset.g !== undefined) { editarTrecho(e.target); clearTimeout(st.tCommit); st.tCommit = setTimeout(() => { commit(); desenharTL(); }, 600); return; }
   if (!k) return;
   const v = e.target.type === 'range' ? +e.target.value : e.target.value;
   const out = e.target.parentElement.querySelector('output'); if (out) out.textContent = e.target.nextElementSibling?.textContent ?? '';
@@ -1311,6 +1311,17 @@ const normW = w => String(w.w).toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 function repetidoEm(ws, i) { for (let n = 1; n <= 5; n++) { if (i - 2 * n < 0) continue; let ig = true; for (let k = 0; k < n; k++) if (normW(ws[i - n + k]) !== normW(ws[i - 2 * n + k]) || normW(ws[i - n + k]) !== normW(ws[i - 3 * n + k] || { w: '#' })) { ig = false; break; } if (ig) return true; } return false; }
 function falaPlausivel(ws, T) { if (!ws.length) return false; if (ws.length / Math.max(1, T) > 4.5) return false; if (ws.some(w => w.de > T + .5)) return false;
   let rep = 0; for (let i = 0; i < ws.length; i++) if (repetidoEm(ws, i)) rep++; return rep < 3; }
+// Correção da legenda presa às palavras daquele campo, não à posição do bloco na lista (Caio, 07/12/2026 19:45: ao
+// digitar, o número de palavras mudava, os blocos se reorganizavam e a letra caía em outro bloco ou o bloco sumia).
+// O campo guarda os ids das palavras que ele mostra e o intervalo de tempo; apagar tudo e digitar de novo volta ao mesmo lugar.
+function editarTrecho(el) {
+  const ids = new Set((el.dataset.ids || '').split(',').filter(Boolean)), a = +el.dataset.a, b = Math.max(+el.dataset.a + .1, +el.dataset.b);
+  const velhas = P.palavras.filter(w => ids.has(w.id)), ps = el.value.trim().split(/\s+/).filter(Boolean);
+  const novas = ps.map((w, i) => ({ w, id: novoId('w'), de: a + (b - a) * i / ps.length, ate: a + (b - a) * (i + 1) / ps.length }));
+  if (ps.length === velhas.length) novas.forEach((n, i) => { n.de = velhas[i].de; n.ate = velhas[i].ate; n.id = velhas[i].id; });
+  P.palavras = P.palavras.filter(w => !ids.has(w.id)).concat(novas).sort((x, y) => x.de - y.de);
+  el.dataset.ids = novas.map(n => n.id).join(','); pedirDesenho();
+}
 function editarGrupo(k, texto) {
   const g = grupos()[k]; if (!g) return; const ps = texto.trim().split(/\s+/).filter(Boolean), a = g.ps[0].de, b = g.ps[g.ps.length - 1].ate;
   const novas = ps.map((w, i) => ({ w, de: a + (b - a) * i / ps.length, ate: a + (b - a) * (i + 1) / ps.length }));
