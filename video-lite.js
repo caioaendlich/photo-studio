@@ -15,7 +15,7 @@ const $ = id => document.getElementById(id);
 /* ================= registro de diagnóstico (pedido de Caio, 02/12/2026) =================
    Cada etapa vai, na hora, para um canal reservado (ntfy.sh) que o Claude lê pelo Mac, e fica também no aparelho.
    Só dado técnico: etapa, tempo, memória, tamanho e formato do vídeo, erro. Nunca o vídeo, o nome do arquivo ou o texto da fala. */
-const VERSAO = '202612071946', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
+const VERSAO = '202612071948', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
 function reg(msg) {
   const l = '[' + VERSAO + ' ' + SESSAO + ' +' + ((Date.now() - T0) / 1000).toFixed(1) + 's] ' + msg; console.log(l);
   try { const a = JSON.parse(localStorage.getItem('ms-video-log') || '[]'); a.push(new Date().toISOString().slice(11, 19) + ' ' + l); localStorage.setItem('ms-video-log', JSON.stringify(a.slice(-80))); } catch {}
@@ -546,12 +546,16 @@ function desenharTexto(tx, t, i) {
 
 /* ---------- legenda palavra por palavra ---------- */
 const LIGA = new Set('a o os as um uma uns umas e ou mas de do da dos das em no na nos nas num numa ao aos à às por pelo pela pelos pelas para pra pro com sem que se sob sobre entre até como'.split(' '));
+// Nomes que não se separam na legenda (Caio, 07/12/2026 19:46: "Body" numa linha e "HD" na outra).
+const JUNTOS = new Set(['body hd', 'hd plus', 'glute up', 'up plus', 'light touch', 'rennova club', 'neon light', 'dr caio', 'caio endlich', 'além da', 'da superfície', 'black friday', 'ácido hialurônico', 'toxina botulínica', 'laser de', 'de co2', 'de co₂']);
+const limP = w => String(w?.w || '').toLocaleLowerCase('pt-BR').replace(/[^\p{L}\p{N}]/gu, '');
+const colado = (ant, w) => !!ant && JUNTOS.has(limP(ant) + ' ' + limP(w));
 function gruposPadrao() { // uma linha, até 5 palavras e 26 caracteres, troca seca, sem sobreposição
   const W_ = P.palavras, G = []; let g = null;
   const lim = w => w.w.toLocaleLowerCase('pt-BR').replace(/[^\p{L}]/gu, '');
   W_.forEach((w, i) => {
     const ant = W_[i - 1], txt = g ? g.ps.map(p => p.w).join(' ') + ' ' + w.w : w.w;
-    const quebra = !g || g.ps.length >= 5 || txt.length > 26 || (ant && w.de - ant.ate >= .25) || (ant && /[.!?…,;:]$/.test(ant.w));
+    const quebra = !colado(ant, w) && (!g || g.ps.length >= 5 || txt.length > 26 || (ant && w.de - ant.ate >= .25) || (ant && /[.!?…,;:]$/.test(ant.w)));
     if (quebra && g && g.ps.length > 1 && LIGA.has(lim(g.ps[g.ps.length - 1]))) { // artigo, preposição e conjunção vão com a palavra seguinte
       const soltas = []; while (g.ps.length > 1 && LIGA.has(lim(g.ps[g.ps.length - 1]))) soltas.unshift(g.ps.pop());
       g = { ps: [...soltas, w], i0: i - soltas.length }; G.push(g); return; }
@@ -566,7 +570,7 @@ function grupos() {
   if (P.leg.estilo === 'padrao') return gruposPadrao();
   const G = [], ppl = P.leg.ppl; let g = null;
   P.palavras.forEach((w, i) => {
-    const ant = P.palavras[i - 1], quebra = !g || g.ps.length >= ppl || (ant && w.de - ant.ate > .7) || (ant && /[.!?…]$/.test(ant.w));
+    const ant = P.palavras[i - 1], quebra = !colado(ant, w) && (!g || g.ps.length >= ppl || (ant && w.de - ant.ate > .7) || (ant && /[.!?…]$/.test(ant.w)));
     if (quebra) { g = { ps: [], i0: i }; G.push(g); } g.ps.push(w);
   });
   G.forEach((g, k) => { g.de = g.ps[0].de; const prox = G[k + 1]; g.ate = Math.min(prox ? prox.ps[0].de : Infinity, g.ps[g.ps.length - 1].ate + .35); });
@@ -1297,13 +1301,40 @@ async function gerarLegendas({ silencioso = false } = {}) {
     etapa = 'liberar memória'; while (miniRodando) await new Promise(r => setTimeout(r, 150)); Object.keys(V).forEach(soltarVideo); await new Promise(r => setTimeout(r, 120));
     etapa = 'abrir o modelo de fala (' + modelo + ')'; reg('motor de fala ' + mi + ': ' + modelo); diarioLeg(String(mi)); progresso('Legendas', 'Abrindo o modelo de fala…', 0);
     let ws = await ouvirNoWorker(audio, cfg); diarioLeg(null);
-    ws = ws.filter(w => w.de < T); ws.forEach(w => { w.ate = Math.min(T, Math.max(w.ate, w.de + .08)); w.w = w.w.replace(/\blazer\b/gi, m => m[0] === 'L' ? 'Laser' : 'laser'); });
+    ws = ws.filter(w => w.de < T); ws.forEach(w => { w.ate = Math.min(T, Math.max(w.ate, w.de + .08)); w.w = w.w.replace(/\blazer\b/gi, m => m[0] === 'L' ? 'Laser' : 'laser'); }); ws = corrigirTermos(ws);
     P.palavras = ws; P.falaFonte = []; if (!silencioso) progresso(); commit(); irPara(st.t);
     if (!silencioso) { selecionar({ tipo: 'legenda' }); abrirPainel('legenda'); }
     if (!ws.length) await aviso('Não encontrei fala', 'O app ouviu o vídeo, mas não reconheceu palavras. Se há fala clara, tente de novo em Legendas com a opção "Mais precisa".');
     else if (!silencioso) status(ws.length + ' palavras na legenda. Toque no texto para corrigir.', false, 5000);
     return ws.length > 0;
   } catch (e) { diarioLeg(null); progresso(); console.error(e); reg('legenda FALHOU ao ' + etapa + ': ' + (e?.message || e)); await aviso('A legenda não saiu', 'Parou ao ' + etapa + '.\nDetalhe: ' + (e?.message || e) + (/modelo/.test(etapa) ? '\n\nNa primeira vez o app baixa o modelo de fala. Confira a internet e tente de novo.' : '')); return false; }
+}
+// Termos do consultório que o modelo de fala pequeno erra (Caio, 07/12/2026: "bar e HD" no lugar de Body HD).
+// Cada regra troca uma sequência de palavras por outra, mantendo o tempo da primeira à última palavra trocada.
+const TERMOS = [
+  [/^(bar(e|i)?|bad|bari|body|bode|bóde|bodi|bori|boi)\s+(e\s+)?(hd|agá\s*dê|aga\s*de|h\.?d\.?)$/i, 'Body HD'],
+  [/^(rennova|renova|renóva|re\s*nova)$/i, 'Rennova'],
+  [/^(neon|néon|nion|neom)$/i, 'NEON'],
+  [/^(co2|co\s*2|cê\s*ó\s*dois|co\s*dois|c\s*o\s*dois)$/i, 'CO₂'],
+  [/^(quadríceps|quadriceps|quadricéps|cuadríceps)$/i, 'quadríceps'],
+  [/^(light\s*touch|lait\s*touch|lai\s*tatch|laite\s*tach)$/i, 'Light Touch'],
+  [/^(glute\s*up|glut\s*up|glúte\s*up|glúteo\s*up)$/i, 'Glute Up'],
+  [/^(sculptra|esculptra|escultra|sculptura)$/i, 'Sculptra'],
+  [/^(profhilo|profilo|profílo|pro\s*filo)$/i, 'Profhilo'],
+  [/^(ultraformer|ultra\s*former|ultra\s*forma)$/i, 'Ultraformer']
+];
+function corrigirTermos(ws) {
+  const out = [];
+  for (let i = 0; i < ws.length; i++) {
+    let feito = false;
+    for (let n = 4; n >= 1 && !feito; n--) { if (i + n > ws.length) continue;
+      const pedaco = ws.slice(i, i + n), txt = pedaco.map(w => w.w.replace(/[.,!?;:…"]+$/u, '')).join(' '), pont = (ws[i + n - 1].w.match(/[.,!?;:…"]+$/u) || [''])[0];
+      for (const [re, novo] of TERMOS) if (re.test(txt)) { const ps = novo.split(' '), a = pedaco[0].de, b = pedaco[n - 1].ate;
+        ps.forEach((p, k) => out.push({ ...pedaco[0], w: p + (k === ps.length - 1 ? pont : ''), de: a + (b - a) * k / ps.length, ate: a + (b - a) * (k + 1) / ps.length }));
+        i += n - 1; feito = true; break; } }
+    if (!feito) out.push(ws[i]);
+  }
+  return out;
 }
 // se o Safari derrubar a página com o modelo aberto, a próxima tentativa usa o motor seguinte
 const diarioLeg = m => { try { m ? localStorage.setItem('ms-video-leg', m) : localStorage.removeItem('ms-video-leg'); } catch {} };
