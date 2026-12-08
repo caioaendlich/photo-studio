@@ -1040,7 +1040,7 @@ function painelServe(p) { const t = st.sel?.tipo; if (!t) return ['story', 'lege
 function fb(id, icone, nome, extra = '') { return `<button class="fb${st.painel === id ? ' on' : ''} ${extra}" data-f="${id}">${ic(icone)}<span>${nome}</span></button>`; }
 function desenharFerramentas() {
   const t = st.sel?.tipo; let h = '';
-  if (!t) h = fb('story', 'story', 'Story', 'story') + fb('addVideo', 'video', 'Vídeos') + fb('addTexto', 'texto', 'Texto') + fb('addBroll', 'broll', 'B-roll') + fb('addAD', 'antesdepois', 'Antes e depois') + fb('legenda', 'legenda', 'Legendas') + fb('musica', 'musica', 'Música') + fb('padrao', 'padrao', 'Padrão') + fb('formato', 'formato', 'Formato');
+  if (!t) h = fb('story', 'story', 'Story', 'story') + fb('addVideo', 'video', 'Vídeos') + fb('addTexto', 'texto', 'Texto') + fb('addBroll', 'broll', 'B-roll') + fb('addAD', 'antesdepois', 'Antes e depois') + fb('rapido', 'velocidade', 'Ritmo') + fb('legenda', 'legenda', 'Legendas') + fb('musica', 'musica', 'Música') + fb('padrao', 'padrao', 'Padrão') + fb('formato', 'formato', 'Formato');
   else { h = `<button class="fb volta" data-f="desmarcar">${ic('voltar')}</button>`;
     if (t === 'clipe' && ehAD(selObj())) h += fb('antesDepois', 'antesdepois', 'Antes e depois') + fb('cor', 'cor', 'Cor') + fb('transicao', 'transicao', 'Transição') + fb('duplicar', 'duplicar', 'Duplicar') + fb('moverE', 'esq', 'Mover') + fb('moverD', 'dir', 'Mover') + fb('apagar', 'apagar', 'Apagar', 'perigo');
     else if (t === 'broll') h += fb('brollTempo', 'broll', 'Tempo') + fb('enquadrar', 'enquadrar', 'Enquadrar') + fb('cor', 'cor', 'Cor') + fb('duplicar', 'duplicar', 'Duplicar') + fb('apagar', 'apagar', 'Apagar', 'perigo');
@@ -1059,6 +1059,7 @@ function acao(f) {
   if (f === 'addTexto') return novoTexto();
   if (f === 'addBroll') return $('arqBroll').click();
   if (f === 'addAD') return $('arqAD').click();
+  if (f === 'rapido') return escolherRitmo();
   if (f === 'story') { if (!P.clipes.length) return modoStory(); if (st.painel === 'story') return fecharPainel(); return abrirPainel('story'); }
   if (f === 'dividir') return dividir();
   if (f === 'duplicar') { if (t === 'clipe') { const c = JSON.parse(JSON.stringify(o)); c.id = novoId('c'); P.clipes.splice(P.clipes.indexOf(o) + 1, 0, c); if (ehAD(c)) { atualizarTudo(); rotulosAD(c, true); } selecionar({ tipo: 'clipe', id: c.id }); }
@@ -1456,6 +1457,60 @@ async function criarProjeto(files, story) {
   st.storyPendente = story; await adicionarArquivos(files); st.storyPendente = false; await salvarAgora();
   if (!story) avisarNaoGuardou();
 }
+/* ================= procedimento rápido (Caio, 08/12/2026) =================
+   Vários takes de procedimento sem fala viram uma sequência dinâmica: cada take é cortado em trechos de 1,5, 2 ou 3 s
+   (ou no misto 1,5 · 1,5 · 2 · 3), na ordem em que ele escolheu os takes e, dentro de cada take, na ordem do tempo.
+   Os trechos se espalham pelo take inteiro (nada de pegar só o começo) e evitam o 0,3 s da ponta, onde o celular
+   ainda está tremendo do toque de gravar. O som dos takes sai (música entra depois); dá para refazer com outro ritmo
+   pelo botão Ritmo, sem perder os takes. */
+const RITMOS = { '1.5': [1.5], '2': [2], '3': [3], misto: [1.5, 1.5, 2, 3] };
+function trechosRapidos(medias, ritmo, alvo) {
+  const seq = RITMOS[ritmo] || RITMOS.misto, media = seq.reduce((a, b) => a + b, 0) / seq.length, PONTA = .3, ok = [];
+  const uteis = medias.map(m => Math.max(0, (m.dur || 0) - 2 * PONTA));
+  // quantos trechos cabem em cada take sem repetir imagem (meio trecho de folga entre um e outro)
+  const cabem = uteis.map(u => u >= media ? Math.max(1, Math.floor((u + media * .5) / (media * 1.5))) : (u >= .8 ? 1 : 0));
+  let quer = cabem.slice();
+  if (alvo > 0) {   // duração escolhida: divide os trechos entre os takes pelo tamanho de cada um, pelo menos 1 por take
+    const N = Math.max(medias.length, Math.round(alvo / media)), soma = uteis.reduce((a, b) => a + b, 0) || 1;
+    quer = uteis.map((u, i) => cabem[i] ? Math.min(cabem[i], Math.max(1, Math.round(N * u / soma))) : 0);
+  }
+  let k = 0;
+  medias.forEach((m, i) => {
+    const n = quer[i]; if (!n) return; const u = uteis[i];
+    const durs = Array.from({ length: n }, () => Math.min(seq[k++ % seq.length], u));
+    const livre = Math.max(0, u - durs.reduce((a, b) => a + b, 0)), vao = n > 1 ? livre / (n - 1) : livre / 2;
+    let t = PONTA + (n > 1 ? 0 : vao);
+    durs.forEach(d => { ok.push({ media: m, ini: +t.toFixed(3), fim: +Math.min(m.dur - .05, t + d).toFixed(3) }); t += d + vao; });
+  });
+  return ok;
+}
+function montarRapido(ritmo, alvo) {
+  const ids = [...new Set([...(P.rapido?.medias || []), ...P.clipes.filter(c => !c.respiro && !ehAD(c)).map(c => c.media)])].filter(id => M[id]);   // takes adicionados depois entram no fim
+  if (!ids.length) return status('Adicione os takes primeiro.', true);
+  const tr = trechosRapidos(ids.map(id => M[id]), ritmo, alvo);
+  if (!tr.length) return status('Os takes são curtos demais para cortar nesse ritmo.', true);
+  P.clipes = tr.map(x => ({ id: novoId('c'), media: x.media.id, ini: x.ini, fim: x.fim, vel: 1, vol: 0, fIn: 0, fOut: 0, modo: 'preencher', fundo: 'video', zoom: 1, x: 0, y: 0, rot: 0, adj: { ...ZERO }, look: 0, tr: { tipo: 'nenhuma', d: .5 } }));
+  P.rapido = { ritmo, alvo, medias: ids };
+  commit(); atualizarTudo(); irPara(0); salvarAgora().catch(() => {});
+  status(tr.length + ' cortes de ' + ids.length + ' take(s), ' + total().toFixed(1).replace('.', ',') + ' s. Botão Ritmo refaz com outro tempo.', false, 6000);
+}
+async function escolherRitmo(novo = false) {
+  if (!P.clipes.length && !P.rapido) return status('Adicione os takes primeiro.', true);
+  if (!novo && !P.rapido && await aviso('Montar em cortes rápidos?', 'Os takes deste projeto viram uma sequência de cortes curtos, sem o som deles. A montagem atual sai (Desfazer volta como estava).', [['Cancelar', null], ['Montar', 'sim', true]]) !== 'sim') return;
+  const r = await aviso('Ritmo dos cortes', 'Cada take vira trechos desse tamanho, na ordem em que você escolheu os vídeos.', [['1,5 s', '1.5'], ['2 s', '2'], ['3 s', '3'], ['Misto 1,5 · 1,5 · 2 · 3', 'misto', true], ['Cancelar', null]]);
+  if (!r) return;
+  const d = await aviso('Duração do vídeo', 'Quanto material usar dos takes.', [['15 s', '15'], ['30 s', '30'], ['45 s', '45'], ['Tudo que couber', '0', true]]);
+  if (d == null) return;
+  montarRapido(r, +d);
+}
+async function criarProjetoRapido(files) {
+  files = [...files]; if (!files.length) return;
+  limparEditor(); projAtual = novoId('p'); P = novoProjeto(); P.nome = 'Procedimento ' + nomePadrao(false).replace(/^Projeto /, '');
+  entrarEditor(); aplicarFormato(); atualizarTudo(); await salvarAgora();
+  await adicionarArquivos(files); await salvarAgora();
+  P.rapido = null; await escolherRitmo(true);
+  avisarNaoGuardou();
+}
 let saindo = false;
 async function sairEditor() {
   if (saindo) return; saindo = true;
@@ -1525,6 +1580,7 @@ $('pjLista').addEventListener('click', async e => {
 });
 $('arqNovo').onchange = e => { const f = [...e.target.files]; e.target.value = ''; criarProjeto(f, false); };
 $('arqNovoStory').onchange = e => { const f = [...e.target.files]; e.target.value = ''; criarProjeto(f, true); };
+$('arqNovoRapido').onchange = e => { const f = [...e.target.files]; e.target.value = ''; criarProjetoRapido(f); };
 $('voltaProj').onclick = () => voltarProjetos();
 // deslizar da borda esquerda volta um nível; deslizar o painel para baixo (do topo) fecha o painel
 let gB = null, gP = null;
@@ -1722,7 +1778,7 @@ document.addEventListener('dragover', e => { e.preventDefault(); }); document.ad
 window.addEventListener('resize', () => desenharTL());
 window.__videoLite = { get P() { return P; }, set P(v) { P = v; }, gerarLegendas, reg, posicionarStory, segmentador, mascaraDe, bufDe, aacDoArquivo, criarProjeto, abrirProjeto, voltarProjetos, voltarUmNivel, mostrarProjetos, lerLista, salvarAgora, get projAtual() { return projAtual; }, get storyRodando() { return storyRodando; }, aplicarPalavrasChave, modoStory, gruposPadrao, commit, atualizarTudo, st, M, V, total, camadas, desenhar, irPara, tocar, parar, acao, selecionar, abrirPainel, dividir, novoTexto, exportarQuadros, exportarAgora, expCalc, get fimAtual() { return fimAtual; }, suportaWebCodecs, grupos, agendarAudio, layout, PD, brollsEm, quadroAD, novoAntesDepois, adicionarBrolls };
 botaoPlay(); botoesHist(); ultimo = JSON.stringify(P);
-$('icNovo').innerHTML = ic('novo'); $('icNovoStory').innerHTML = ic('story');
+$('icNovo').innerHTML = ic('novo'); $('icNovoStory').innerHTML = ic('story'); $('icNovoRapido').innerHTML = ic('velocidade');
 try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
 reg('abriu · ' + navigator.userAgent.replace(/Mozilla\/5.0 |AppleWebKit\S+ |\(KHTML, like Gecko\) /g, '') + ' · tela ' + screen.width + 'x' + screen.height + '@' + devicePixelRatio + ' · standalone ' + !!navigator.standalone + ' · audioSession ' + (navigator.audioSession ? navigator.audioSession.type : 'não tem'));
 try { navigator.storage?.estimate?.().then(e => reg('espaço: usa ' + Math.round((e.usage || 0) / 1e6) + ' MB de ' + Math.round((e.quota || 0) / 1e6) + ' MB')); } catch {}
