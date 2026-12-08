@@ -15,7 +15,7 @@ const $ = id => document.getElementById(id);
 /* ================= registro de diagnóstico (pedido de Caio, 02/12/2026) =================
    Cada etapa vai, na hora, para um canal reservado (ntfy.sh) que o Claude lê pelo Mac, e fica também no aparelho.
    Só dado técnico: etapa, tempo, memória, tamanho e formato do vídeo, erro. Nunca o vídeo, o nome do arquivo ou o texto da fala. */
-const VERSAO = '202612071948', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
+const VERSAO = '202612081515', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
 function reg(msg) {
   const l = '[' + VERSAO + ' ' + SESSAO + ' +' + ((Date.now() - T0) / 1000).toFixed(1) + 's] ' + msg; console.log(l);
   try { const a = JSON.parse(localStorage.getItem('ms-video-log') || '[]'); a.push(new Date().toISOString().slice(11, 19) + ' ' + l); localStorage.setItem('ms-video-log', JSON.stringify(a.slice(-80))); } catch {}
@@ -1543,7 +1543,7 @@ async function trechosInteligentes(medias, ritmo, alvo) {
   for (let i = 0; i < medias.length; i++) {
     const m = medias[i], meus = base.filter(x => x.media === m); if (!meus.length) continue;
     progresso('Escolhendo os melhores trechos', 'Olhando o take ' + (i + 1) + ' de ' + medias.length + '…', i / medias.length);
-    try { const an = await analisarTake(m); const j = melhoresJanelas(m, an, meus.map(x => +(x.fim - x.ini).toFixed(3)));
+    try { const ta = Date.now(), an = await analisarTake(m); reg('rápido: take ' + (i + 1) + ' analisado · ' + an.ts.length + ' quadros · ' + ((Date.now() - ta) / 1000).toFixed(1) + 's'); const j = melhoresJanelas(m, an, meus.map(x => +(x.fim - x.ini).toFixed(3)));
       out.push(...(j.length === meus.length ? j : meus)); }
     catch (e) { reg('procedimento rápido: análise falhou no take ' + (i + 1) + ': ' + (e?.message || e)); out.push(...meus); }
   }
@@ -1554,7 +1554,11 @@ const TR_RAPIDO = ['janela', 'fatias', 'abrir', 'zoom'];
 async function montarRapido(ritmo, alvo, modo = 'inteligente') {
   const ids = [...new Set([...(P.rapido?.medias || []), ...P.clipes.filter(c => !c.respiro && !ehAD(c)).map(c => c.media)])].filter(id => M[id]);   // takes adicionados depois entram no fim
   if (!ids.length) return status('Adicione os takes primeiro.', true);
-  const tr = modo === 'inteligente' ? await trechosInteligentes(ids.map(id => M[id]), ritmo, alvo) : trechosRapidos(ids.map(id => M[id]), ritmo, alvo);
+  reg('rápido: início · ritmo ' + ritmo + ' · alvo ' + alvo + ' · modo ' + modo + ' · takes ' + ids.length + ' (' + ids.map(id => (M[id].dur || 0).toFixed(1) + 's').join(', ') + ')');
+  const t0 = Date.now(); let tr;
+  try { tr = modo === 'inteligente' ? await trechosInteligentes(ids.map(id => M[id]), ritmo, alvo) : trechosRapidos(ids.map(id => M[id]), ritmo, alvo); }
+  catch (e) { progresso(); reg('rápido: ERRO na escolha · ' + (e?.message || e)); return status('Não consegui montar: ' + (e?.message || e), true); }
+  reg('rápido: ' + tr.length + ' trechos em ' + ((Date.now() - t0) / 1000).toFixed(1) + 's · ' + tr.map(x => x.ini.toFixed(1) + '-' + x.fim.toFixed(1)).join(' '));
   if (!tr.length) return status('Os takes são curtos demais para cortar nesse ritmo.', true);
   P.clipes = tr.map(x => ({ id: novoId('c'), media: x.media.id, ini: x.ini, fim: x.fim, vel: 1, vol: 0, fIn: 0, fOut: 0, modo: 'preencher', fundo: 'video', zoom: 1, x: 0, y: 0, rot: 0, adj: { ...ZERO }, look: 0, tr: { tipo: 'nenhuma', d: .5 } }));
   if (modo !== 'seco') P.clipes.forEach((c, i) => { if (i % 3 === 2 && i < P.clipes.length - 1) c.tr = { tipo: TR_RAPIDO[Math.floor(i / 3) % TR_RAPIDO.length], d: .45 }; });
@@ -1650,7 +1654,7 @@ $('pjLista').addEventListener('click', async e => {
 });
 $('arqNovo').onchange = e => { const f = [...e.target.files]; e.target.value = ''; criarProjeto(f, false); };
 $('arqNovoStory').onchange = e => { const f = [...e.target.files]; e.target.value = ''; criarProjeto(f, true); };
-$('arqNovoRapido').onchange = e => { const f = [...e.target.files]; e.target.value = ''; criarProjetoRapido(f); };
+if ($('arqNovoRapido')) $('arqNovoRapido').onchange = e => { const f = [...e.target.files]; e.target.value = ''; criarProjetoRapido(f); };
 $('voltaProj').onclick = () => voltarProjetos();
 // deslizar da borda esquerda volta um nível; deslizar o painel para baixo (do topo) fecha o painel
 let gB = null, gP = null;
@@ -1846,9 +1850,9 @@ document.addEventListener('keydown', e => {
 });
 document.addEventListener('dragover', e => { e.preventDefault(); }); document.addEventListener('drop', e => { e.preventDefault(); if (e.dataTransfer.files.length) adicionarArquivos(e.dataTransfer.files); });
 window.addEventListener('resize', () => desenharTL());
-window.__videoLite = { get P() { return P; }, set P(v) { P = v; }, gerarLegendas, reg, posicionarStory, segmentador, mascaraDe, bufDe, aacDoArquivo, criarProjeto, abrirProjeto, voltarProjetos, voltarUmNivel, mostrarProjetos, lerLista, salvarAgora, get projAtual() { return projAtual; }, get storyRodando() { return storyRodando; }, aplicarPalavrasChave, modoStory, gruposPadrao, commit, atualizarTudo, st, M, V, total, camadas, desenhar, irPara, tocar, parar, acao, selecionar, abrirPainel, dividir, novoTexto, exportarQuadros, exportarAgora, expCalc, get fimAtual() { return fimAtual; }, suportaWebCodecs, grupos, agendarAudio, layout, PD, brollsEm, quadroAD, novoAntesDepois, adicionarBrolls };
+window.__videoLite = { montarRapido, escolherRitmo, criarProjetoRapido, trechosRapidos, analisarTake, get P() { return P; }, set P(v) { P = v; }, gerarLegendas, reg, posicionarStory, segmentador, mascaraDe, bufDe, aacDoArquivo, criarProjeto, abrirProjeto, voltarProjetos, voltarUmNivel, mostrarProjetos, lerLista, salvarAgora, get projAtual() { return projAtual; }, get storyRodando() { return storyRodando; }, aplicarPalavrasChave, modoStory, gruposPadrao, commit, atualizarTudo, st, M, V, total, camadas, desenhar, irPara, tocar, parar, acao, selecionar, abrirPainel, dividir, novoTexto, exportarQuadros, exportarAgora, expCalc, get fimAtual() { return fimAtual; }, suportaWebCodecs, grupos, agendarAudio, layout, PD, brollsEm, quadroAD, novoAntesDepois, adicionarBrolls };
 botaoPlay(); botoesHist(); ultimo = JSON.stringify(P);
-$('icNovo').innerHTML = ic('novo'); $('icNovoStory').innerHTML = ic('story'); $('icNovoRapido').innerHTML = ic('velocidade');
+$('icNovo').innerHTML = ic('novo'); $('icNovoStory').innerHTML = ic('story'); if ($('icNovoRapido')) $('icNovoRapido').innerHTML = ic('velocidade');   // página antiga em cache sem o cartão não pode derrubar o app (Caio 08/12 14:52)
 try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
 reg('abriu · ' + navigator.userAgent.replace(/Mozilla\/5.0 |AppleWebKit\S+ |\(KHTML, like Gecko\) /g, '') + ' · tela ' + screen.width + 'x' + screen.height + '@' + devicePixelRatio + ' · standalone ' + !!navigator.standalone + ' · audioSession ' + (navigator.audioSession ? navigator.audioSession.type : 'não tem'));
 try { navigator.storage?.estimate?.().then(e => reg('espaço: usa ' + Math.round((e.usage || 0) / 1e6) + ' MB de ' + Math.round((e.quota || 0) / 1e6) + ' MB')); } catch {}
