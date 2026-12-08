@@ -83,7 +83,8 @@ const LOOKS = [
   ['P&B', { sa: -1, co: .22 }], ['P&B suave', { sa: -1, co: -.06, fa: .22 }]
 ];
 const TRANS = [['nenhuma', 'Corte seco'], ['dissolver', 'Dissolver'], ['preto', 'Passar pelo preto'], ['branco', 'Flash branco'],
-  ['zoom', 'Zoom'], ['deslizar', 'Deslizar'], ['subir', 'Empurrar para cima']];
+  ['zoom', 'Zoom'], ['deslizar', 'Deslizar'], ['subir', 'Empurrar para cima'],
+  ['janela', 'Um dentro do outro'], ['fatias', 'Recorte em fatias'], ['abrir', 'Abrir no meio']];   // Caio 08/12/2026: transições de recorte de tela
 const EST_TEXTO = [['suave', 'Sombra suave'], ['simples', 'Simples'], ['sombra', 'Sombra'], ['contorno', 'Contorno'], ['caixa', 'Caixa escura'], ['caixaClara', 'Caixa clara'], ['caixaCor', 'Caixa colorida'], ['oco', 'Contorno no objeto'], ['janela', 'Janela (faixa vazada)']];
 const ehAtras = tx => tx.atras || tx.estilo === 'oco';   // o contorno no objeto sempre usa o recorte da pessoa
 const ANIM_IN = [['placar', 'Placar'], ['linhaViva', 'Linha viva'], ['nenhuma', 'Nenhuma'], ['aproximar', 'Aproximar e subir'], ['surgir', 'Surgir'], ['subir', 'Subir'], ['pop', 'Pop'], ['digitar', 'Digitar'], ['palavra', 'Palavra a palavra']];
@@ -135,7 +136,7 @@ function camadas(t) { // o que aparece no tempo t: até dois clipes durante uma 
     const fimL = l.ini + l.d;
     if (t >= l.ini && (t < fimL || (l.i === L.length - 1 && t <= T + 1e-6))) out.push({ ...l, local: l.c.ini + clamp(t - l.ini, 0, l.d - 1e-3) * l.c.vel });
   }
-  if (out.length === 2) { const a = out[0], p = ease(clamp((t - out[1].ini) / Math.max(1e-3, a.ov), 0, 1)); out.trans = { tipo: a.c.tr.tipo, p }; }
+  if (out.length === 2) { const a = out[0], p = ease(clamp((t - out[1].ini) / Math.max(1e-3, a.ov), 0, 1)); out.trans = { tipo: a.c.tr.tipo, p, pr: clamp((t - out[1].ini) / Math.max(1e-3, a.ov), 0, 1) }; }
   return out;
 }
 
@@ -419,7 +420,10 @@ function pintarCamada(src, c, o) { // o: {dx, dy, esc, alfa, adj, modoForcado}
   gl.uniformMatrix3fv(uni.m, false, matriz(cx, cy, dw, dh, (o.semPos ? 0 : c.rot) * Math.PI / 180));
   gl.uniform2f(uni.px, 1 / vw, 1 / vh); gl.uniform1f(uni.al, o.alfa ?? 1);
   const a = o.adj || c.adj; for (const k in ZERO) gl.uniform1f(uni[k], a[k] || 0);
+  if (o.recorte) { const [rx, ry, rw, rh] = o.recorte; gl.enable(gl.SCISSOR_TEST);   // só desenha dentro do retângulo (coordenadas do quadro)
+    gl.scissor(Math.round(rx * ES), Math.round((H - ry - rh) * ES), Math.max(0, Math.round(rw * ES)), Math.max(0, Math.round(rh * ES))); }
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  if (o.recorte) gl.disable(gl.SCISSOR_TEST);
 }
 function pintarClipe(c, src, o = {}) {
   if (c.modo === 'ajustar' && c.fundo === 'video') pintarCamada(src, c, { ...o, modo: 'preencher', zoom: 1.08, semPos: true, adj: { ...c.adj, br: (c.adj.br || 0) - .45, so: 1, sa: (c.adj.sa || 0) - .2, vi: .6 } });
@@ -435,7 +439,7 @@ function desenhar(t = st.t, exportando = false) {
   const branco = cs.length && cs[0].c.modo === 'ajustar' && cs[0].c.fundo === 'branco';
   if (gl) {
     gl.viewport(0, 0, glc.width, glc.height); const fb = branco ? 1 : 0; gl.clearColor(fb, fb, fb, 1); gl.clear(gl.COLOR_BUFFER_BIT);
-    const tr = cs.trans; let veu = null;
+    const tr = cs.trans; let veu = null, borda = null;
     cs.forEach((l, k) => {
       let src; if (ehAD(l.c)) src = quadroAD(l.c, l.local, maxLado, k); else { const v = V[l.c.id]; if (!v || v.readyState < 2) return; src = quadroDe(v, k, maxLado); } if (!src) return;
       let o = {};
@@ -445,6 +449,16 @@ function desenhar(t = st.t, exportando = false) {
         else if (tr.tipo === 'zoom') o = ehB ? { esc: 1.25 - .25 * p, alfa: p } : { esc: 1 + .3 * p };
         else if (tr.tipo === 'deslizar') o = { dx: ehB ? (1 - p) * W : -p * W };
         else if (tr.tipo === 'subir') o = { dy: ehB ? (1 - p) * H : -p * H };
+        else if (tr.tipo === 'janela') {   // o próximo take nasce numa janela no meio do atual e cresce até a tela cheia
+          if (!ehB) o = { esc: 1 + .12 * p };
+          else { const k2 = .34 + .66 * p, bw = W * k2, bh = H * k2, bx = (W - bw) / 2, by = (H - bh) / 2; o = { esc: k2, recorte: [bx, by, bw, bh] }; borda = { r: [bx, by, bw, bh], a: 1 - p }; } }
+        else if (tr.tipo === 'fatias') {   // três faixas do próximo take entram alternando de cima e de baixo, uma depois da outra
+          if (ehB) { const n = 3, fw = W / n, pr = tr.pr ?? p;
+            for (let i = 0; i < n; i++) { const e = ease(clamp((pr - i * .14) / .72, 0, 1)), dir = i % 2 ? -1 : 1;
+              const ob = { dy: dir * (1 - e) * H, recorte: [i * fw, 0, fw + 1, H] }; const z = PD.zoomRitmo(P, l, t); if (z !== 1) ob.esc = z; pintarClipe(l.c, src, ob); }
+            return; } }
+        else if (tr.tipo === 'abrir') {   // a tela se abre do meio para cima e para baixo mostrando o próximo take
+          if (ehB) { const h2 = H * p; o = { esc: 1.1 - .1 * p, recorte: [0, (H - h2) / 2, W, h2] }; borda = { linha: [(H - h2) / 2, (H + h2) / 2], a: 1 - p }; } }
       }
       { const z = (l.i === 0 ? PD.zoomGancho(P, layout(), t) : 1) * PD.zoomRitmo(P, l, t); if (z !== 1) o = { ...o, esc: (o.esc || 1) * z, dy: (o.dy || 0) + (z - 1) * H * .18 }; }   // gancho e ritmo: aproxima mirando o terço de cima (rosto)
       pintarClipe(l.c, src, o);
@@ -453,6 +467,8 @@ function desenhar(t = st.t, exportando = false) {
     ctx.drawImage(glc, 0, 0, W, H);
     borrarOlhos(t, cs);
     if (veu) { ctx.fillStyle = `rgba(${veu.cor},${veu.a})`; ctx.fillRect(0, 0, W, H); }
+    if (borda && borda.a > .02) { ctx.save(); ctx.strokeStyle = `rgba(255,255,255,${.9 * borda.a})`; ctx.lineWidth = 6; ctx.shadowColor = 'rgba(0,0,0,.35)'; ctx.shadowBlur = 24;
+      if (borda.r) ctx.strokeRect(...borda.r); else { ctx.beginPath(); ctx.moveTo(0, borda.linha[0]); ctx.lineTo(W, borda.linha[0]); ctx.moveTo(0, borda.linha[1]); ctx.lineTo(W, borda.linha[1]); ctx.stroke(); } ctx.restore(); }
   } else { ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H); cs.forEach(l => { const v = V[l.c.id]; if (v && v.videoWidth) { const s = Math.max(W / v.videoWidth, H / v.videoHeight) * l.c.zoom; ctx.drawImage(v, W / 2 + l.c.x * W - v.videoWidth * s / 2, H / 2 + l.c.y * H - v.videoHeight * s / 2, v.videoWidth * s, v.videoHeight * s); } }); }
   if (!cs.length) { ctx.fillStyle = '#0b0c0b'; ctx.fillRect(0, 0, W, H); }
   const atras = cs.length ? P.textos.filter(tx => ehAtras(tx) && t >= tx.de && t < tx.ate) : []; let frente = null, mkAtual = null;
@@ -1484,13 +1500,65 @@ function trechosRapidos(medias, ritmo, alvo) {
   });
   return ok;
 }
-function montarRapido(ritmo, alvo) {
+/* Escolha inteligente (Caio, 08/12/2026 13:17): o aparelho olha cada take (3 quadros por segundo, em miniatura) e mede
+   nitidez e movimento. Ganha o trecho nítido em que alguma coisa acontece (mão, ponteira, seringa); perde o trecho
+   borrado, o tremido brusco e o parado demais. Se a análise falhar, cai na distribuição espalhada. */
+async function analisarTake(m) {
+  if (m.an) return m.an; const salvo = P.rapido?.an?.[m.id]; if (salvo) return (m.an = salvo);
+  const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = m.url;
+  await new Promise((ok, no) => { v.onloadeddata = ok; v.onerror = () => no(new Error('vídeo não abriu')); setTimeout(ok, 4000); });
+  const cw = 54, ch = 96, c = document.createElement('canvas'); c.width = cw; c.height = ch; const g = c.getContext('2d', { willReadFrequently: true });
+  const passo = 1 / 3, ts = [], nit = [], mov = []; let ant = null;
+  for (let t = .15; t < m.dur - .1; t += passo) {
+    v.currentTime = t; await new Promise(ok => { const f = () => { v.removeEventListener('seeked', f); ok(); }; v.addEventListener('seeked', f); setTimeout(f, 1500); });
+    g.drawImage(v, 0, 0, cw, ch); const d = g.getImageData(0, 0, cw, ch).data, y = new Float32Array(cw * ch);
+    for (let i = 0; i < cw * ch; i++) y[i] = .299 * d[i * 4] + .587 * d[i * 4 + 1] + .114 * d[i * 4 + 2];
+    let sl = 0, sl2 = 0, n = 0; for (let yy = 1; yy < ch - 1; yy++) for (let xx = 1; xx < cw - 1; xx++) { const i = yy * cw + xx, L = 4 * y[i] - y[i - 1] - y[i + 1] - y[i - cw] - y[i + cw]; sl += L; sl2 += L * L; n++; }
+    let df = 0; if (ant) { for (let i = 0; i < y.length; i++) df += Math.abs(y[i] - ant[i]); df /= y.length; }
+    ts.push(+t.toFixed(2)); nit.push(+(sl2 / n - (sl / n) ** 2).toFixed(1)); mov.push(+df.toFixed(2)); ant = y;
+  }
+  v.removeAttribute('src'); v.load();
+  if (mov.length > 1) mov[0] = mov[1];
+  m.an = { ts, nit, mov }; P.rapido = P.rapido || {}; (P.rapido.an = P.rapido.an || {})[m.id] = m.an; return m.an;
+}
+function melhoresJanelas(m, an, durs) {
+  const med = a => { const b = [...a].sort((x, y) => x - y); return b[Math.floor(b.length / 2)] || 1; };
+  const mn = med(an.nit) || 1, mm = med(an.mov) || 1;
+  const nota = an.ts.map((_, i) => { const n = an.nit[i] / mn, mv = an.mov[i] / mm;
+    return Math.min(n, 1.5) + .5 * Math.min(mv, 2) - (mv > 3.2 ? 1.5 : 0) - (n < .6 ? 1 : 0) - (mv < .25 ? .4 : 0); });
+  const media = (a, z) => { let s = 0, k = 0, pior = 9; an.ts.forEach((t, i) => { if (t >= a && t <= z) { s += nota[i]; k++; pior = Math.min(pior, nota[i]); } }); return k ? s / k + .3 * Math.min(0, pior) : -9; };
+  const ok = [];
+  for (const d of [...durs].sort((x, y) => y - x)) {   // os trechos maiores escolhem primeiro
+    let best = null;
+    for (let a = .3; a + d <= m.dur - .3 + 1e-6; a += .25) {
+      if (ok.some(o => a < o.fim + .3 && a + d > o.ini - .3)) continue;
+      const sc = media(a, a + d); if (!best || sc > best.sc) best = { ini: +a.toFixed(3), fim: +(a + d).toFixed(3), sc };
+    }
+    if (best) ok.push(best);
+  }
+  return ok.sort((x, y) => x.ini - y.ini).map(o => ({ media: m, ini: o.ini, fim: o.fim }));
+}
+async function trechosInteligentes(medias, ritmo, alvo) {
+  const base = trechosRapidos(medias, ritmo, alvo), out = [];   // quantos trechos e de que tamanho, por take, vêm da conta espalhada
+  for (let i = 0; i < medias.length; i++) {
+    const m = medias[i], meus = base.filter(x => x.media === m); if (!meus.length) continue;
+    progresso('Escolhendo os melhores trechos', 'Olhando o take ' + (i + 1) + ' de ' + medias.length + '…', i / medias.length);
+    try { const an = await analisarTake(m); const j = melhoresJanelas(m, an, meus.map(x => +(x.fim - x.ini).toFixed(3)));
+      out.push(...(j.length === meus.length ? j : meus)); }
+    catch (e) { reg('procedimento rápido: análise falhou no take ' + (i + 1) + ': ' + (e?.message || e)); out.push(...meus); }
+  }
+  progresso(); return out;
+}
+// Transições (Caio, 08/12/2026 13:17): corte seco na maior parte; a cada 3 cortes entra uma de recorte de tela, alternando.
+const TR_RAPIDO = ['janela', 'fatias', 'abrir', 'zoom'];
+async function montarRapido(ritmo, alvo, modo = 'inteligente') {
   const ids = [...new Set([...(P.rapido?.medias || []), ...P.clipes.filter(c => !c.respiro && !ehAD(c)).map(c => c.media)])].filter(id => M[id]);   // takes adicionados depois entram no fim
   if (!ids.length) return status('Adicione os takes primeiro.', true);
-  const tr = trechosRapidos(ids.map(id => M[id]), ritmo, alvo);
+  const tr = modo === 'inteligente' ? await trechosInteligentes(ids.map(id => M[id]), ritmo, alvo) : trechosRapidos(ids.map(id => M[id]), ritmo, alvo);
   if (!tr.length) return status('Os takes são curtos demais para cortar nesse ritmo.', true);
   P.clipes = tr.map(x => ({ id: novoId('c'), media: x.media.id, ini: x.ini, fim: x.fim, vel: 1, vol: 0, fIn: 0, fOut: 0, modo: 'preencher', fundo: 'video', zoom: 1, x: 0, y: 0, rot: 0, adj: { ...ZERO }, look: 0, tr: { tipo: 'nenhuma', d: .5 } }));
-  P.rapido = { ritmo, alvo, medias: ids };
+  if (modo !== 'seco') P.clipes.forEach((c, i) => { if (i % 3 === 2 && i < P.clipes.length - 1) c.tr = { tipo: TR_RAPIDO[Math.floor(i / 3) % TR_RAPIDO.length], d: .45 }; });
+  P.rapido = { ...(P.rapido || {}), ritmo, alvo, modo, medias: ids };
   commit(); atualizarTudo(); irPara(0); salvarAgora().catch(() => {});
   status(tr.length + ' cortes de ' + ids.length + ' take(s), ' + total().toFixed(1).replace('.', ',') + ' s. Botão Ritmo refaz com outro tempo.', false, 6000);
 }
@@ -1501,7 +1569,9 @@ async function escolherRitmo(novo = false) {
   if (!r) return;
   const d = await aviso('Duração do vídeo', 'Quanto material usar dos takes.', [['15 s', '15'], ['30 s', '30'], ['45 s', '45'], ['Tudo que couber', '0', true]]);
   if (d == null) return;
-  montarRapido(r, +d);
+  const md = await aviso('Como escolher os trechos', 'Inteligente: o aparelho olha cada take e pega os trechos nítidos em que algo acontece. Transições de recorte entram a cada 3 cortes.', [['Espalhado, só corte seco', 'seco'], ['Espalhado com transições', 'espalhado'], ['Inteligente com transições', 'inteligente', true]]);
+  if (!md) return;
+  await montarRapido(r, +d, md);
 }
 async function criarProjetoRapido(files) {
   files = [...files]; if (!files.length) return;
