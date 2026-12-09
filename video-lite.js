@@ -15,7 +15,7 @@ const $ = id => document.getElementById(id);
 /* ================= registro de diagnóstico (pedido de Caio, 02/12/2026) =================
    Cada etapa vai, na hora, para um canal reservado (ntfy.sh) que o Claude lê pelo Mac, e fica também no aparelho.
    Só dado técnico: etapa, tempo, memória, tamanho e formato do vídeo, erro. Nunca o vídeo, o nome do arquivo ou o texto da fala. */
-const VERSAO = '202612081515', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
+const VERSAO = '202612091930', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
 function reg(msg) {
   const l = '[' + VERSAO + ' ' + SESSAO + ' +' + ((Date.now() - T0) / 1000).toFixed(1) + 's] ' + msg; console.log(l);
   try { const a = JSON.parse(localStorage.getItem('ms-video-log') || '[]'); a.push(new Date().toISOString().slice(11, 19) + ' ' + l); localStorage.setItem('ms-video-log', JSON.stringify(a.slice(-80))); } catch {}
@@ -104,7 +104,10 @@ const V = {};                       // vídeo por clipe: clipId → <video>
 const st = { t: 0, tocando: false, sel: null, pps: 60, painel: null, exportando: false, guias: null };
 
 const caixaVideos = document.createElement('div');
-caixaVideos.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;overflow:hidden;opacity:.01;pointer-events:none;z-index:-1';
+// Caio 09/12/2026 19:14: prévia travando e exportação com imagem parada. O Safari trata vídeo de 1 px quase transparente como
+// invisível: pausa sozinho, não pinta o quadro novo depois da busca e não avisa o quadro (requestVideoFrameCallback).
+// A caixa agora tem tamanho real dentro da tela, atrás do app (z-index -1), e cada vídeo ocupa a caixa inteira.
+caixaVideos.style.cssText = 'position:fixed;left:0;bottom:0;width:180px;height:320px;overflow:hidden;opacity:.02;pointer-events:none;z-index:-1';
 document.body.appendChild(caixaVideos);
 
 const fmt = s => (Math.round(s * 10) / 10).toFixed(1).replace('.', ',');
@@ -281,7 +284,7 @@ async function rodarMiniaturas() {
 function videoDe(c) {
   let v = V[c.id];
   if (!v) { v = document.createElement('video'); v.playsInline = true; v.setAttribute('playsinline', ''); v.muted = true; v.preload = 'auto';
-    v.src = M[c.media].url; caixaVideos.appendChild(v); v.load(); v.onseeked = () => pedirDesenho();
+    v.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover'; v.src = M[c.media].url; caixaVideos.appendChild(v); v.load(); v.onseeked = () => pedirDesenho();
     v.addEventListener('loadeddata', () => { const l = [...camadas(st.t), ...brollsEm(st.t)].find(l => l.c.id === c.id); if (l && !st.tocando) v.currentTime = l.local; pedirDesenho(); }); V[c.id] = v; }
   return v;
 }
@@ -293,6 +296,9 @@ function podarVideos(t, forcar = false) { // mantém só os takes perto da agulh
   const perto = new Set([...layout().filter(l => l.ini - 4 < t && l.ini + l.d + 1.5 > t).map(l => l.c.id), ...(P.camadas || []).filter(b => b.de - 4 < t && b.ate + 1.5 > t).map(b => b.id)]);
   for (const id of ids) if (!perto.has(id)) soltarVideo(id);
 }
+async function tocavel(v, t) { // posiciona e espera o vídeo ter dados para tocar dali
+  await prontoV(v); if (Math.abs(v.currentTime - t) > 0.03) { v.currentTime = t; await esperar(v, 'seeked', 3000); }
+  if (v.readyState < 3) await esperar(v, 'canplay', 3000); }
 function prontoV(v) { return v.readyState >= 1 ? Promise.resolve() : esperar(v, 'loadedmetadata', 6000); }
 function limparVideos() { for (const id in V) if (!P.clipes.some(c => c.id === id) && !(P.camadas || []).some(b => b.id === id)) { V[id].pause(); V[id].removeAttribute('src'); V[id].remove(); delete V[id]; } }
 async function bufDe(m) { // áudio decodificado da mídia (null se não tiver som)
@@ -842,6 +848,9 @@ async function tocar() {
   try { await AC.resume(); } catch {}
   st.tocando = true; botaoPlay(); if (!st.exportando) ajustarTela(.5);
   await prepararAudio(); if (!st.tocando) return;
+  { const t0p = performance.now(), ls = [...camadas(st.t).filter(l => !ehAD(l.c)), ...brollsEm(st.t)];
+    await Promise.race([Promise.all(ls.map(l => tocavel(videoDe(l.c), l.local))), new Promise(r => setTimeout(r, 3000))]);
+    if (!st.tocando) return; sincronizarVideos.rebuscas = 0; const esp = performance.now() - t0p; if (esp > 300) reg('play: esperou ' + Math.round(esp) + ' ms o vídeo ficar pronto'); }
   reg('play · AudioContext ' + AC.state + ' · audioSession ' + (navigator.audioSession ? navigator.audioSession.type : 'não tem') + ' · som dos takes: ' + P.clipes.slice(0, 3).map(c => M[c.media]?.buf ? 'ok' : 'pelo vídeo').join(','));
   const quando = AC.currentTime + 0.08;
   fontesAtivas = agendarAudio(AC, st.t, quando, AC.destination);
@@ -862,10 +871,15 @@ function sincronizarVideos(t) {
     // sem som decodificado (alguns .mov no iPhone): o próprio vídeo toca o som
     const somDoVideo = m && m.buf === null; if (v.muted === somDoVideo) v.muted = !somDoVideo; if (somDoVideo) v.volume = clamp(l.c.vol, 0, 1);
     if (v.readyState < 1) continue;
-    if (v.paused) { if (Math.abs(v.currentTime - l.local) > 0.03) v.currentTime = l.local; v.playbackRate = l.c.vel; v.play().catch(() => {}); continue; }
+    // Antes: a cada quadro da tela, enquanto o play do vídeo ainda não tinha começado, mandava buscar de novo o tempo atual;
+    // com vídeo pesado (4K HEVC) a busca nunca terminava e o take "voltava" várias vezes sem tocar. Agora pede o play uma vez,
+    // espera começar, e só corrige atraso grande no máximo a cada 2 s, buscando um pouco à frente.
+    if (v.paused) { if (v._pedindo || v.seeking) continue;
+      if (Math.abs(v.currentTime - l.local) > 0.08) v.currentTime = l.local + (v.readyState >= 3 ? 0 : 0.2);
+      v.playbackRate = l.c.vel; v._pedindo = true; const pr = v.play(); if (pr && pr.then) pr.then(() => { v._pedindo = false; }, () => { v._pedindo = false; }); else v._pedindo = false; continue; }
     if (v.seeking) continue;
     const deriva = v.currentTime - l.local;
-    if (Math.abs(deriva) > 0.6) { v.currentTime = l.local; v.playbackRate = l.c.vel; }
+    if (Math.abs(deriva) > 0.6) { const ag = performance.now(); if (!v._ultBusca || ag - v._ultBusca > 2000) { v._ultBusca = ag; v.currentTime = l.local + 0.25; v.playbackRate = l.c.vel; sincronizarVideos.rebuscas = (sincronizarVideos.rebuscas || 0) + 1; } }
     else { const alvo = Math.abs(deriva) < 0.04 ? l.c.vel : clamp(l.c.vel * (1 - deriva * 0.8), l.c.vel * 0.8, l.c.vel * 1.2);
       if (Math.abs(v.playbackRate - alvo) > 0.01) v.playbackRate = alvo; } }
   for (const b of P.camadas || []) { if (ativos.has(b.id)) continue; if (b.de > t && b.de - t < 1.5) { const v = videoDe(b); if (!v.paused) v.pause(); if (v.readyState >= 1 && !v.seeking && Math.abs(v.currentTime - b.ini) > .05) v.currentTime = b.ini; continue; } const v = V[b.id]; if (v && !v.paused) v.pause(); }
@@ -886,6 +900,7 @@ function sessaoDeSom() {
     somMudo.play().catch(() => {}); } catch {}
 }
 function parar() {
+  if (st.tocando && sincronizarVideos.rebuscas) reg('play: ' + sincronizarVideos.rebuscas + ' correções de atraso do vídeo');
   st.tocando = false; cancelAnimationFrame(raf); try { somMudo && somMudo.pause(); } catch {}
   fontesAtivas.forEach(s => { try { s.stop(); } catch {} }); fontesAtivas = [];
   Object.values(V).forEach(v => v.pause()); botaoPlay(); if (!st.exportando && ES !== 1) { ajustarTela(1); pedirDesenho(); }
@@ -1722,10 +1737,15 @@ async function exportarAgora() {
   finally { progresso(); st.exportando = false; st.sel = sel; PL.telaAcesa.pedida = false; PL.telaAcesa(false); ajustarTela(1); irPara(st.t); }
 }
 let rvfcOk = true;
+const sigC = document.createElement('canvas'); sigC.width = 16; sigC.height = 16; const sigG = sigC.getContext('2d', { willReadFrequently: true });
+function assinatura(v) { try { sigG.drawImage(v, 0, 0, 16, 16); const d = sigG.getImageData(0, 0, 16, 16).data; let h = 0; for (let i = 0; i < d.length; i += 4) h = (h * 31 + d[i] + 3 * d[i + 1] + d[i + 2]) | 0; return h; } catch { return 0; } }
 async function seekExato(v, t) { // busca e espera o quadro novo estar de fato pintado (senão o arquivo sai com quadros repetidos)
   if (Math.abs(v.currentTime - t) < 0.002 && v.readyState >= 2) return;
   let pintou = null; if (rvfcOk && v.requestVideoFrameCallback) pintou = new Promise(r => { let ok = false; v.requestVideoFrameCallback(() => { if (!ok) { ok = true; r(true); } }); setTimeout(() => { if (!ok) { ok = true; r(false); } }, 350); });
   v.currentTime = t; await esperar(v, 'seeked', 4000);
+  if (!pintou) { // sem requestVideoFrameCallback: espera a imagem do vídeo mudar (até ~300 ms; cena parada sai assim mesmo)
+    let a = assinatura(v), n = 0; while (v._assin && a === v._assin && n < 12) { await new Promise(r => setTimeout(r, 25)); a = assinatura(v); n++; }
+    if (n) seekExato.esperas = (seekExato.esperas || 0) + 1; v._assin = a; return; }
   if (pintou) { const veio = await pintou; seekExato.n = (seekExato.n || 0) + 1; if (!veio) seekExato.f = (seekExato.f || 0) + 1; if (seekExato.n === 6 && seekExato.f >= 5) { rvfcOk = false; reg('exportação: o aparelho não avisa o quadro pintado; seguindo só pelo fim da busca'); } }
 }
 async function exportarQuadros({ vc, ac }, e) {
@@ -1755,7 +1775,7 @@ async function exportarQuadros({ vc, ac }, e) {
     const a = new AudioData({ format: 'f32-planar', sampleRate: sr, numberOfFrames: n, numberOfChannels: 2, timestamp: Math.round(i * 1e6 / sr), data: d }); ae.encode(a); a.close(); }
   await ae.flush(); if (falha) throw falha; if (!nAud) throw new Error('o aparelho não gerou a faixa de som');
   // imagem: cada quadro no tempo exato; só busca no vídeo quando o quadro da fonte muda (fonte de 30 qps em arquivo de 60)
-  const t0 = performance.now(), ult = {}; seekExato.n = seekExato.f = 0;
+  const t0 = performance.now(), ult = {}; seekExato.n = seekExato.f = seekExato.esperas = 0; Object.values(V).forEach(v => { v._assin = null; });
   for (let k = 0; k < N; k++) {
     if (cancelar) { try { ve.close(); ae.close(); } catch {} return null; } if (falha) throw falha;
     const t = Math.min(T - 1e-3, k / fps);
@@ -1769,6 +1789,7 @@ async function exportarQuadros({ vc, ac }, e) {
   }
   progresso('Exportando', 'Fechando o arquivo…', 1);
   await ve.flush(); mux.finalize(); if (falha) throw falha;
+  if (seekExato.esperas) reg('exportação: ' + seekExato.esperas + ' quadros precisaram esperar a imagem nova');
   return { blob: new Blob([mux.target.buffer], { type: 'video/mp4' }), info: { som: { pico, pacotes: nAud, codec: ac.mux, aac: audDiag }, quadros: nVid, buscas } };
 }
 async function conferirSom(blob) { // abre o arquivo exportado e mede o som; nunca segura a entrega mais de 8 s (WebKit pode não responder)
