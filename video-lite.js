@@ -15,7 +15,7 @@ const $ = id => document.getElementById(id);
 /* ================= registro de diagnóstico (pedido de Caio, 02/12/2026) =================
    Cada etapa vai, na hora, para um canal reservado (ntfy.sh) que o Claude lê pelo Mac, e fica também no aparelho.
    Só dado técnico: etapa, tempo, memória, tamanho e formato do vídeo, erro. Nunca o vídeo, o nome do arquivo ou o texto da fala. */
-const VERSAO = '202612101320', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
+const VERSAO = '202612101339', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
 function reg(msg) {
   const l = '[' + VERSAO + ' ' + SESSAO + ' +' + ((Date.now() - T0) / 1000).toFixed(1) + 's] ' + msg; console.log(l);
   try { const a = JSON.parse(localStorage.getItem('ms-video-log') || '[]'); a.push(new Date().toISOString().slice(11, 19) + ' ' + l); localStorage.setItem('ms-video-log', JSON.stringify(a.slice(-80))); } catch {}
@@ -403,8 +403,55 @@ async function criarLeve(m) {
   if (nOut < ss.length * .9 || nSai < nOut * .98) throw new Error('quadros: ' + ss.length + ' no original, ' + nOut + ' decodificados, ' + nSai + ' gravados');
   reg('cópia leve: ' + ss.length + ' quadros no original, ' + nOut + ' decodificados, ' + nSai + ' gravados');
   if (m.thumbsPelaLeve) { m.thumbs.sort((a, b) => a.t - b.t); desenharTL(); }
-  mux.finalize(); return URL.createObjectURL(new Blob([mux.target.buffer], { type: 'video/mp4' }));
+  mux.finalize(); m.proxBlob = new Blob([mux.target.buffer], { type: 'video/mp4' }); return URL.createObjectURL(m.proxBlob);
 }
+/* ---------- quadros da exportação direto do arquivo (Caio, 10/12/2026 13:36) ----------
+   O vídeo exportado "Story 10 de dez" saiu com a imagem parada de 1,3 s até o fim (só a legenda mudava): no iPhone, o
+   <video> busca o tempo pedido mas nem sempre pinta o quadro novo, e a exportação copiava o quadro velho. Agora a
+   exportação lê os quadros da cópia de trabalho com o decodificador do aparelho (WebCodecs), em ordem, sem depender de
+   busca nem de pintura do <video>. Sem cópia de trabalho, segue o caminho antigo. */
+class LeitorQuadros {
+  constructor(blob) { this.blob = blob; }
+  async abrir() {
+    const MP4Box = await carregarMp4box(), f = MP4Box.createFile(); let info = null, erro = null;
+    f.onError = e => { erro = new Error(String(e)); }; f.onReady = i => { info = i; };
+    const ab = await this.blob.arrayBuffer(); ab.fileStart = 0; f.appendBuffer(ab); f.flush(); this.dados = new Uint8Array(ab);
+    if (erro) throw erro; const vt = info?.videoTracks?.[0]; if (!vt) throw new Error('cópia sem vídeo');
+    const trak = f.getTrackById(vt.id), ent = trak.mdia.minf.stbl.stsd.entries[0], cx = ent.avcC || ent.hvcC;
+    const ds = new DataStream(undefined, 0, DataStream.BIG_ENDIAN); cx.write(ds);
+    this.ss = trak.samples; const c0 = Math.min(...this.ss.slice(0, 20).map(x => x.cts));
+    this.ts = this.ss.map(x => Math.round((x.cts - c0) * 1e6 / x.timescale));
+    this.cfg = { codec: vt.codec, codedWidth: vt.video.width, codedHeight: vt.video.height, description: new Uint8Array(ds.buffer, 8) };
+    this.cv = document.createElement('canvas'); this.cv.width = vt.video.width; this.cv.height = vt.video.height; this.g = this.cv.getContext('2d');
+    this.cv.videoWidth = vt.video.width; this.cv.videoHeight = vt.video.height; this.cv.readyState = 4;
+    this.dec = null; this.prox = 0; this.mostrado = -1; this.fila = []; this.aberto = true;
+  }
+  novo(k) { try { this.dec && this.dec.close(); } catch {} this.fila.forEach(q => q.close()); this.fila = [];
+    this.dec = new VideoDecoder({ output: q => this.fila.push(q), error: e => { this.erro = e; } }); this.dec.configure(this.cfg); this.prox = k; this.precisaChave = false; this.reinicios = (this.reinicios || 0) + 1; }
+  async quadroEm(t) {
+    if (this.erro) throw this.erro;
+    const alvo = t * 1e6 + 500, ts = this.ts; let lo = 0, hi = ts.length - 1, i = 0;
+    while (lo <= hi) { const md = (lo + hi) >> 1; if (ts[md] <= alvo) { i = md; lo = md + 1; } else hi = md - 1; }
+    if (i === this.mostrado) return this.cv;
+    if (!this.dec || i < this.prox - 1 && i <= this.mostrado || i - this.prox > 40 || (this.precisaChave && !this.ss[this.prox]?.is_sync)) { let k = i; while (k > 0 && !this.ss[k].is_sync) k--; this.novo(k); }
+    while (this.prox <= Math.min(i + 4, this.ss.length - 1)) { const s = this.ss[this.prox];   // alguns quadros à frente: o decodificador entrega sem precisar esvaziar
+      this.dec.decode(new EncodedVideoChunk({ type: s.is_sync ? 'key' : 'delta', timestamp: ts[this.prox], duration: Math.round(s.duration * 1e6 / s.timescale), data: this.dados.subarray(s.offset, s.offset + s.size) })); this.prox++; }
+    let q = null; const t0 = performance.now(); let flushou = false;
+    for (;;) {
+      while (this.fila.length && this.fila[0].timestamp <= ts[i] + 500) { const x = this.fila.shift(); if (q) q.close(); q = x; }
+      if (q && q.timestamp >= ts[i] - 500) break;
+      if (this.erro) throw this.erro;
+      if (!flushou && performance.now() - t0 > 120) { flushou = true; await this.dec.flush(); this.precisaChave = true; continue; }
+      if (flushou && !this.fila.length) break;
+      await new Promise(r => setTimeout(r, 2));
+    }
+    if (!q) throw new Error('o decodificador não devolveu o quadro de ' + t.toFixed(2) + ' s');
+    this.g.drawImage(q, 0, 0, this.cv.width, this.cv.height); q.close(); this.mostrado = i; return this.cv;
+  }
+  fechar() { try { this.dec && this.dec.close(); } catch {} this.fila.forEach(q => q.close()); this.fila = []; this.dados = null; }
+}
+const QX = {};   // na exportação: quadro já decodificado de cada clipe
+const fonteDe = id => (st.exportando && QX[id]) || V[id];
 async function aacDoArquivo(file, ret) { // tira a faixa AAC do .mov/.mp4 lendo só o índice e os trechos de som; devolve .aac (ADTS)
   const MP4Box = await carregarMp4box(), f = MP4Box.createFile(); let info = null, erro = null;
   f.onError = e => { erro = new Error(String(e)); }; f.onReady = i => { info = i; };
@@ -529,7 +576,7 @@ function desenhar(t = st.t, exportando = false) {
     gl.viewport(0, 0, glc.width, glc.height); const fb = branco ? 1 : 0; gl.clearColor(fb, fb, fb, 1); gl.clear(gl.COLOR_BUFFER_BIT);
     const tr = cs.trans; let veu = null, borda = null;
     cs.forEach((l, k) => {
-      let src; if (ehAD(l.c)) src = quadroAD(l.c, l.local, maxLado, k); else { const v = V[l.c.id]; if (!v || v.readyState < 2) return; src = quadroDe(v, k, maxLado); } if (!src) return;
+      let src; if (ehAD(l.c)) src = quadroAD(l.c, l.local, maxLado, k); else { const v = fonteDe(l.c.id); if (!v || v.readyState < 2) return; src = quadroDe(v, k, maxLado); } if (!src) return;
       let o = {};
       if (tr) { const p = tr.p, ehB = k === 1;
         if (tr.tipo === 'dissolver') o = ehB ? { alfa: p } : {};
@@ -551,13 +598,13 @@ function desenhar(t = st.t, exportando = false) {
       { const z = (l.i === 0 ? PD.zoomGancho(P, layout(), t) : 1) * PD.zoomRitmo(P, l, t); if (z !== 1) o = { ...o, esc: (o.esc || 1) * z, dy: (o.dy || 0) + (z - 1) * H * .18 }; }   // gancho e ritmo: aproxima mirando o terço de cima (rosto)
       pintarClipe(l.c, src, o);
     });
-    brollsEm(t).forEach((l, k) => { const v = V[l.c.id]; if (!v || v.readyState < 2) return; const src = quadroDe(v, 2 + (k % 2), maxLado); if (src) pintarClipe(l.c, src, { alfa: alfaBroll(l.c, t) }); });
+    brollsEm(t).forEach((l, k) => { const v = fonteDe(l.c.id); if (!v || v.readyState < 2) return; const src = quadroDe(v, 2 + (k % 2), maxLado); if (src) pintarClipe(l.c, src, { alfa: alfaBroll(l.c, t) }); });
     ctx.drawImage(glc, 0, 0, W, H);
     borrarOlhos(t, cs);
     if (veu) { ctx.fillStyle = `rgba(${veu.cor},${veu.a})`; ctx.fillRect(0, 0, W, H); }
     if (borda && borda.a > .02) { ctx.save(); ctx.strokeStyle = `rgba(255,255,255,${.9 * borda.a})`; ctx.lineWidth = 6; ctx.shadowColor = 'rgba(0,0,0,.35)'; ctx.shadowBlur = 24;
       if (borda.r) ctx.strokeRect(...borda.r); else { ctx.beginPath(); ctx.moveTo(0, borda.linha[0]); ctx.lineTo(W, borda.linha[0]); ctx.moveTo(0, borda.linha[1]); ctx.lineTo(W, borda.linha[1]); ctx.stroke(); } ctx.restore(); }
-  } else { ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H); cs.forEach(l => { const v = V[l.c.id]; if (v && v.videoWidth) { const s = Math.max(W / v.videoWidth, H / v.videoHeight) * l.c.zoom; ctx.drawImage(v, W / 2 + l.c.x * W - v.videoWidth * s / 2, H / 2 + l.c.y * H - v.videoHeight * s / 2, v.videoWidth * s, v.videoHeight * s); } }); }
+  } else { ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H); cs.forEach(l => { const v = fonteDe(l.c.id); if (v && v.videoWidth) { const s = Math.max(W / v.videoWidth, H / v.videoHeight) * l.c.zoom; ctx.drawImage(v, W / 2 + l.c.x * W - v.videoWidth * s / 2, H / 2 + l.c.y * H - v.videoHeight * s / 2, v.videoWidth * s, v.videoHeight * s); } }); }
   if (!cs.length) { ctx.fillStyle = '#0b0c0b'; ctx.fillRect(0, 0, W, H); }
   const atras = cs.length ? P.textos.filter(tx => ehAtras(tx) && t >= tx.de && t < tx.ate) : []; let frente = null, mkAtual = null;
   if (atras.length && !seg) segmentador().then(s => s && pedirDesenho());
@@ -1969,11 +2016,15 @@ async function exportarQuadros({ vc, ac }, e) {
     const a = new AudioData({ format: 'f32-planar', sampleRate: sr, numberOfFrames: n, numberOfChannels: 2, timestamp: Math.round(i * 1e6 / sr), data: d }); ae.encode(a); a.close(); }
   await ae.flush(); if (falha) throw falha; if (!nAud) throw new Error('o aparelho não gerou a faixa de som');
   // imagem: cada quadro no tempo exato; só busca no vídeo quando o quadro da fonte muda (fonte de 30 qps em arquivo de 60)
-  const t0 = performance.now(), ult = {}; seekExato.n = seekExato.f = seekExato.esperas = 0; Object.values(V).forEach(v => { v._assin = null; });
+  const t0 = performance.now(), ult = {}, LX = {}; seekExato.n = seekExato.f = seekExato.esperas = 0; Object.values(V).forEach(v => { v._assin = null; });
   for (let k = 0; k < N; k++) {
-    if (cancelar) { try { ve.close(); ae.close(); } catch {} return null; } if (falha) throw falha;
+    if (cancelar) { try { ve.close(); ae.close(); } catch {} for (const x in LX) LX[x]?.fechar?.(); for (const id in QX) delete QX[id]; return null; } if (falha) throw falha;
     const t = Math.min(T - 1e-3, k / fps);
-    for (const l of [...camadas(t).filter(l => !ehAD(l.c)), ...brollsEm(t)]) { const v = videoDe(l.c), passo = (l.c.vel || 1) / (M[l.c.media]?.fps || 30), q = Math.floor(l.local / passo + 1e-6); if (!v.paused) v.pause(); await prontoV(v);
+    for (const l of [...camadas(t).filter(l => !ehAD(l.c)), ...brollsEm(t)]) { const passo = (l.c.vel || 1) / (M[l.c.media]?.fps || 30), q = Math.floor(l.local / passo + 1e-6), mm = M[l.c.media];
+      if (mm?.proxBlob && !LX.falhou) { try { const lt = LX[l.c.id] || (LX[l.c.id] = new LeitorQuadros(mm.proxBlob)); if (!lt.aberto) await lt.abrir();
+          if (ult[l.c.id] !== q) { ult[l.c.id] = q; buscas++; QX[l.c.id] = await lt.quadroEm(l.local); } continue; }
+        catch (e) { LX.falhou = true; reg('exportação: leitura direta falhou (' + (e?.message || e) + '), voltando a buscar no vídeo'); for (const id in QX) delete QX[id]; delete ult[l.c.id]; } }
+      const v = videoDe(l.c); if (!v.paused) v.pause(); await prontoV(v);
       if (ult[l.c.id] !== q) { ult[l.c.id] = q; buscas++; await seekExato(v, l.local);
         const sg = assinatura(v); if (v._sgExp === sg) { iguais++; if (!primIgual) primIgual = l.ini + l.local; } v._sgExp = sg; } }   // diagnóstico: imagem igual à da busca anterior = quadro congelado
     desenhar(t, true);
@@ -1982,6 +2033,9 @@ async function exportarQuadros({ vc, ac }, e) {
     if (k % 3 === 0) { const gasto = (performance.now() - t0) / 1000, falta = gasto / (k + 1) * (N - k - 1);
       progresso('Exportando', `Quadro ${k + 1} de ${N} · faltam ~${Math.ceil(falta)} s`, (k + 1) / N); }
   }
+  const direto = Object.keys(LX).filter(k => k !== 'falhou').length, rein = Object.values(LX).reduce((a, x) => a + (x?.reinicios || 0), 0);
+  for (const k in LX) LX[k]?.fechar?.(); for (const id in QX) delete QX[id];
+  if (direto) reg('exportação: quadros lidos direto da cópia em ' + direto + ' clipe(s), ' + rein + ' reinício(s) do decodificador');
   progresso('Exportando', 'Fechando o arquivo…', 1);
   await ve.flush(); mux.finalize(); if (falha) throw falha;
   if (seekExato.esperas) reg('exportação: ' + seekExato.esperas + ' quadros precisaram esperar a imagem nova');

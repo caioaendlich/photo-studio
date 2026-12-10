@@ -16,14 +16,25 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const suave = p => p * p * (3 - 2 * p);
 
 // ---------- gancho ----------
-// fator de escala do take no tempo t (só o primeiro take): começa em 1 e chega a 1 + força no corte
+// Fim do gancho (Caio 10/12 13:36: "ativei e não dava zoom"). Antes o zoom se espalhava pelo primeiro take inteiro: num
+// vídeo de um take só, 16% em 46 s não se vê. Agora o gancho é a primeira frase: até o corte para o 2º take, se ele vier
+// em até 4 s; senão até a primeira pausa da fala (entre 1,5 e 4 s); sem legenda, 3 s. No fim do gancho o zoom volta a 1
+// de uma vez, que é o próprio corte (mesmo take ou take seguinte).
+export function fimGancho(P, L) {
+  if (!L.length) return 0; const a = L[0];
+  if (L.length > 1 && L[1].ini - a.ini <= 4) return L[1].ini;
+  const ws = [...(P.palavras || [])].filter(w => w.de >= a.ini).sort((x, y) => x.de - y.de);
+  for (let i = 0; i < ws.length - 1; i++) { const fim = ws[i].ate;
+    if (fim - a.ini >= 1.5 && (ws[i + 1].de - fim > .3 || /[.?!,…]["”]?$/.test(ws[i].w))) return Math.min(a.ini + a.d, Math.min(a.ini + 4, fim + .05)); }
+  return Math.min(a.ini + a.d, a.ini + 3);
+}
+// fator de escala no tempo t: começa em 1 e chega a 1 + força no fim do gancho
 export function zoomGancho(P, L, t) {
   const g = P.padrao?.gancho; if (!g?.ativo || !g.zoom || !L.length) return 1;
-  const a = L[0]; if (a.c?.tipo === 'ad' || t < a.ini || t > a.ini + a.d) return 1;   // antes e depois fica parado
-  return 1 + g.forca * suave(clamp((t - a.ini) / Math.max(.1, a.d), 0, 1));
+  const a = L[0], fim = fimGancho(P, L); if (a.c?.tipo === 'ad' || t < a.ini || t >= fim) return 1;   // antes e depois fica parado
+  return 1 + g.forca * suave(clamp((t - a.ini) / Math.max(.1, fim - a.ini), 0, 1));
 }
-// tempo do corte do gancho (fim do primeiro take, descontada a transição)
-export const corteGancho = L => L.length > 1 ? L[1].ini : L.length ? L[0].ini + L[0].d : 0;
+export const corteGancho = (L, P) => P ? fimGancho(P, L) : L.length > 1 ? L[1].ini : L.length ? L[0].ini + L[0].d : 0;
 
 
 // Sons do gancho: os mesmos arquivos que Caio escolheu na tabela de sons do Mac (padroes/som.json), guardados no aparelho.
@@ -33,7 +44,7 @@ const VOL_SOM = .55;   // som atrás da voz (tabela: volume relativo baixo, nada
 function tocarBuf(ac, buf, quando, off, saida, vol) { const s = ac.createBufferSource(); s.buffer = buf; const g = ac.createGain(); g.gain.value = vol; s.connect(g); g.connect(saida); s.start(Math.max(0, quando), Math.max(0, off)); return s; }
 export function agendarSonsGancho(ac, P, L, tIni, quando, saida, sons = {}) {
   const g = P.padrao?.gancho; if (!g?.ativo || !L.length) return [];
-  const corte = corteGancho(L), fontes = [], em = tt => quando + (tt - tIni);
+  const corte = corteGancho(L, P), fontes = [], em = tt => quando + (tt - tIni);
   const ant = sons['gancho-antecipacao'];
   if (g.antecipacao && ant && corte > tIni) { // termina exatamente no corte: começa antes, ou entra pelo meio se o take for curto
     const ini = Math.max(L[0].ini, corte - ant.duration), off = ant.duration - (corte - ini), t0 = Math.max(ini, tIni);
