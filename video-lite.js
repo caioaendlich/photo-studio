@@ -15,7 +15,7 @@ const $ = id => document.getElementById(id);
 /* ================= registro de diagnóstico (pedido de Caio, 02/12/2026) =================
    Cada etapa vai, na hora, para um canal reservado (ntfy.sh) que o Claude lê pelo Mac, e fica também no aparelho.
    Só dado técnico: etapa, tempo, memória, tamanho e formato do vídeo, erro. Nunca o vídeo, o nome do arquivo ou o texto da fala. */
-const VERSAO = '202612100236', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
+const VERSAO = '202612101320', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
 function reg(msg) {
   const l = '[' + VERSAO + ' ' + SESSAO + ' +' + ((Date.now() - T0) / 1000).toFixed(1) + 's] ' + msg; console.log(l);
   try { const a = JSON.parse(localStorage.getItem('ms-video-log') || '[]'); a.push(new Date().toISOString().slice(11, 19) + ' ' + l); localStorage.setItem('ms-video-log', JSON.stringify(a.slice(-80))); } catch {}
@@ -368,12 +368,12 @@ async function criarLeve(m) {
   if (m.vw && m.vh && ((m.vw > m.vh) !== ((deitado ? ch : cw) > (deitado ? cw : ch)))) giro = (giro + 90) % 360;   // confere com o que o Safari mostra
   const dw = giro % 180 ? ch : cw, dh = giro % 180 ? cw : ch, k = Math.min(1, 1920 / Math.max(dw, dh)), tw = Math.round(dw * k / 2) * 2, th = Math.round(dh * k / 2) * 2;
   const fps = clamp(vt.nb_samples / (vt.duration / vt.timescale), 15, 60);
-  let ecfg = null; for (const codec of ['avc1.640033', 'avc1.64002A', 'avc1.640028', 'avc1.4D0028', 'avc1.42E028']) { const c = { codec, width: tw, height: th, bitrate: Math.round(14e6 * fps / 30 * tw * th / (1080 * 1920)), framerate: fps, latencyMode: 'realtime', avc: { format: 'avc' } };   // realtime: o codificador não fica refinando quadro, grava rápido
+  let ecfg = null; for (const codec of ['avc1.640033', 'avc1.64002A', 'avc1.640028', 'avc1.4D0028', 'avc1.42E028']) { const c = { codec, width: tw, height: th, bitrate: Math.round(14e6 * fps / 30 * tw * th / (1080 * 1920)), framerate: fps, avc: { format: 'avc' } };   // sem 'realtime': nesse modo o Safari pode PULAR quadros e a cópia sairia com trechos parados
     try { if ((await VideoEncoder.isConfigSupported(c)).supported) { ecfg = c; break; } } catch {} }
   if (!ecfg) throw new Error('o aparelho não codifica H.264 ' + tw + 'x' + th);
   const mux = new Muxer({ target: new ArrayBufferTarget(), video: { codec: 'avc', width: tw, height: th, frameRate: Math.round(fps) }, fastStart: 'in-memory', firstTimestampBehavior: 'offset' });   // o muxer só aceita qps inteiro (30.002 do iPhone derrubava a cópia)
   let falha = null, nOut = 0; const tela = new OffscreenCanvas(tw, th), g = tela.getContext('2d');
-  const ve = new VideoEncoder({ output: (c, md) => mux.addVideoChunk(c, md), error: e => falha = e }); ve.configure(ecfg);
+  let nSai = 0; const ve = new VideoEncoder({ output: (c, md) => { nSai++; mux.addVideoChunk(c, md); }, error: e => falha = e }); ve.configure(ecfg);
   const chave = Math.max(1, Math.round(fps / 2));
   // miniaturas da linha do tempo e capa: tiradas dos quadros que já estão passando por aqui (antes eram 24 buscas no 4K)
   const nT = clamp(Math.ceil(m.dur / 0.6), 2, 24), tT = [...Array(nT)].map((_, k) => Math.min(m.dur - 0.05, (k + .5) * m.dur / nT)); let kT = 0;
@@ -400,7 +400,8 @@ async function criarLeve(m) {
     await new Promise(r => setTimeout(r, 0));   // deixa a tela respirar
   }
   await vd.flush(); await ve.flush(); vd.close(); ve.close(); if (falha) throw falha;
-  if (nOut < ss.length * .9) throw new Error('só ' + nOut + ' de ' + ss.length + ' quadros');
+  if (nOut < ss.length * .9 || nSai < nOut * .98) throw new Error('quadros: ' + ss.length + ' no original, ' + nOut + ' decodificados, ' + nSai + ' gravados');
+  reg('cópia leve: ' + ss.length + ' quadros no original, ' + nOut + ' decodificados, ' + nSai + ' gravados');
   if (m.thumbsPelaLeve) { m.thumbs.sort((a, b) => a.t - b.t); desenharTL(); }
   mux.finalize(); return URL.createObjectURL(new Blob([mux.target.buffer], { type: 'video/mp4' }));
 }
@@ -1924,7 +1925,7 @@ async function exportarAgora() {
     if (!r) { reg('exportação: cancelada'); status('Exportação cancelada.'); return; }
     const blob = r.blob || r; progresso('Exportando', 'Conferindo o som dentro do arquivo…', 1); const conf = blob.type.includes('mp4') ? await conferirSom(blob) : null;
     info = { ...info, conf, ...(r.info || {}), caminho: cfg ? 'quadro a quadro' : 'tempo real', tamanho: blob.size, seg: (performance.now() - t0) / 1000, dur: total() };
-    reg('exportação: pronta por ' + info.caminho + ', ' + (blob.size / 1e6).toFixed(1) + ' MB em ' + info.seg.toFixed(0) + ' s · som no arquivo: ' + (conf ? (conf.ok ? 'ok pico ' + conf.pico.toFixed(3) : 'FALHOU ' + (conf.motivo || 'mudo')) : 'não conferido') + ' · mixado: ' + (info.som ? 'pico ' + info.som.pico.toFixed(3) + ', ' + info.som.pacotes + ' pacotes ' + info.som.codec + (info.som.aac ? ' (descrição ' + info.som.aac.descricao + ', ADTS ' + (info.som.aac.adts ? 'sim' : 'não') + ', início ' + info.som.aac.inicio + ')' : '') : 'sem informação') + (info.quadros ? ' · ' + info.quadros + ' quadros, ' + info.buscas + ' buscas' : ''));
+    reg('exportação: pronta por ' + info.caminho + ', ' + (blob.size / 1e6).toFixed(1) + ' MB em ' + info.seg.toFixed(0) + ' s · som no arquivo: ' + (conf ? (conf.ok ? 'ok pico ' + conf.pico.toFixed(3) : 'FALHOU ' + (conf.motivo || 'mudo')) : 'não conferido') + ' · mixado: ' + (info.som ? 'pico ' + info.som.pico.toFixed(3) + ', ' + info.som.pacotes + ' pacotes ' + info.som.codec + (info.som.aac ? ' (descrição ' + info.som.aac.descricao + ', ADTS ' + (info.som.aac.adts ? 'sim' : 'não') + ', início ' + info.som.aac.inicio + ')' : '') : 'sem informação') + (info.quadros ? ' · ' + info.quadros + ' quadros, ' + info.buscas + ' buscas' : '')); if (info.iguais !== undefined) reg('exportação: vídeo de ' + info.fonte + ' · ' + info.iguais + ' buscas com imagem igual à anterior' + (info.iguais ? ' (primeira em ' + info.primIgual.toFixed(1) + ' s)' : ''));
     progresso(); mostrarFim(blob, info);
   } catch (err) { console.error(err); reg('exportação FALHOU: ' + (err?.message || err)); progresso(); await aviso('A exportação falhou', String(err?.message || err)); }
   finally { progresso(); st.exportando = false; Object.keys(V).forEach(soltarVideo); st.sel = sel; PL.telaAcesa.pedida = false; PL.telaAcesa(false); ajustarTela(1); irPara(st.t); }
@@ -1943,7 +1944,7 @@ async function seekExato(v, t) { // busca e espera o quadro novo estar de fato p
 }
 async function exportarQuadros({ vc, ac }, e) {
   if ([...P.clipes, ...(P.camadas || [])].some(c => c.olhos) && !(await detectorRosto())) throw new Error('Não consegui carregar o detector de rosto para borrar os olhos. Exportação cancelada para não sair rosto sem borrar.');
-  const T = Math.min(total(), e.limite || 1e9), fps = e.fps, N = Math.max(1, Math.round(T * fps)), sr = 48000; let nAud = 0, nVid = 0, buscas = 0;
+  const T = Math.min(total(), e.limite || 1e9), fps = e.fps, N = Math.max(1, Math.round(T * fps)), sr = 48000; let nAud = 0, nVid = 0, buscas = 0, iguais = 0, primIgual = 0;
   const mux = new Muxer({ target: new ArrayBufferTarget(), video: { codec: 'avc', width: e.w, height: e.h, frameRate: fps }, audio: { codec: ac.mux, numberOfChannels: 2, sampleRate: sr }, fastStart: 'in-memory', firstTimestampBehavior: 'offset' });
   let falha = null;
   const ve = new VideoEncoder({ output: (c, m) => { nVid++; mux.addVideoChunk(c, m); }, error: err => falha = err }); ve.configure(vc);
@@ -1973,7 +1974,8 @@ async function exportarQuadros({ vc, ac }, e) {
     if (cancelar) { try { ve.close(); ae.close(); } catch {} return null; } if (falha) throw falha;
     const t = Math.min(T - 1e-3, k / fps);
     for (const l of [...camadas(t).filter(l => !ehAD(l.c)), ...brollsEm(t)]) { const v = videoDe(l.c), passo = (l.c.vel || 1) / (M[l.c.media]?.fps || 30), q = Math.floor(l.local / passo + 1e-6); if (!v.paused) v.pause(); await prontoV(v);
-      if (ult[l.c.id] !== q) { ult[l.c.id] = q; buscas++; await seekExato(v, l.local); } }
+      if (ult[l.c.id] !== q) { ult[l.c.id] = q; buscas++; await seekExato(v, l.local);
+        const sg = assinatura(v); if (v._sgExp === sg) { iguais++; if (!primIgual) primIgual = l.ini + l.local; } v._sgExp = sg; } }   // diagnóstico: imagem igual à da busca anterior = quadro congelado
     desenhar(t, true);
     const fr = new VideoFrame(tela, { timestamp: Math.round(k * 1e6 / fps), duration: Math.round(1e6 / fps) }); ve.encode(fr, { keyFrame: k % (fps * 2) === 0 }); fr.close();
     while (ve.encodeQueueSize > 8) await new Promise(r => setTimeout(r, 4));
@@ -1983,7 +1985,7 @@ async function exportarQuadros({ vc, ac }, e) {
   progresso('Exportando', 'Fechando o arquivo…', 1);
   await ve.flush(); mux.finalize(); if (falha) throw falha;
   if (seekExato.esperas) reg('exportação: ' + seekExato.esperas + ' quadros precisaram esperar a imagem nova');
-  return { blob: new Blob([mux.target.buffer], { type: 'video/mp4' }), info: { som: { pico, pacotes: nAud, codec: ac.mux, aac: audDiag }, quadros: nVid, buscas } };
+  return { blob: new Blob([mux.target.buffer], { type: 'video/mp4' }), info: { som: { pico, pacotes: nAud, codec: ac.mux, aac: audDiag }, quadros: nVid, buscas, iguais, primIgual, fonte: [...new Set(P.clipes.map(c => M[c.media]?.prox ? 'cópia' : 'original'))].join('+') } };
 }
 async function conferirSom(blob) { // abre o arquivo exportado e mede o som; nunca segura a entrega mais de 8 s (WebKit pode não responder)
   return Promise.race([conferirSom0(blob), new Promise(ok => setTimeout(() => ok({ ok: null, motivo: 'conferência do som sem resposta' }), 8000))]);
