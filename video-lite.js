@@ -15,7 +15,7 @@ const $ = id => document.getElementById(id);
 /* ================= registro de diagnóstico (pedido de Caio, 02/12/2026) =================
    Cada etapa vai, na hora, para um canal reservado (ntfy.sh) que o Claude lê pelo Mac, e fica também no aparelho.
    Só dado técnico: etapa, tempo, memória, tamanho e formato do vídeo, erro. Nunca o vídeo, o nome do arquivo ou o texto da fala. */
-const VERSAO = '202612092150', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
+const VERSAO = '202612092230', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
 function reg(msg) {
   const l = '[' + VERSAO + ' ' + SESSAO + ' +' + ((Date.now() - T0) / 1000).toFixed(1) + 's] ' + msg; console.log(l);
   try { const a = JSON.parse(localStorage.getItem('ms-video-log') || '[]'); a.push(new Date().toISOString().slice(11, 19) + ' ' + l); localStorage.setItem('ms-video-log', JSON.stringify(a.slice(-80))); } catch {}
@@ -1161,7 +1161,10 @@ function atualizarPainel() {
       ${sl('lTam', 'Tamanho', 40, 160, 1, L.tam, v => Math.round(v))}${sl('lY', 'Altura', .1, .92, .005, L.y)}${chips('lCaixa', [[true, 'CAIXA ALTA'], [false, 'Como falado']], L.caixaAlta)}
       <p class="nota" style="margin-top:10px">Cor do texto</p>${paleta('lCor', L.cor)}<p class="nota">Cor da palavra falada</p>${paleta('lCorAtiva', L.corAtiva)}
       ${L.estilo !== 'editorial' ? `<p class="nota">Fonte</p><div class="fontes">${FONTES.map((ft, i) => `<button class="fonte${L.fonte === i ? ' on' : ''}" data-lfonte="${i}" style="font:${ft[1]} 18px '${ft[0]}'">${ft[2]}</button>`).join('')}</div>` : ''}
-      <h4 style="margin-top:14px">Corrigir o texto</h4><div class="leglist">${(P.palavras.forEach(w => { if (!w.id) w.id = novoId('w'); }), grupos()).map((g, k) => `<div class="legit"><small>${fmt(g.de)}s</small><textarea rows="1" data-g="${k}" data-ids="${g.ps.map(w => w.id).join(',')}" data-a="${g.ps[0].de}" data-b="${g.ps[g.ps.length - 1].ate}">${esc(g.ps.map(w => w.w).join(' '))}</textarea></div>`).join('')}</div>`; }
+      ${(() => { const su = P.palavras.filter(w => w.sug), au = P.palavras.filter(w => w.trocada); return (su.length ? '<h4 style="margin-top:14px">Sugestões de correção</h4>' + su.map(w => `<div class="row2" style="align-items:center"><span class="nota" style="flex:1">${fmt(w.de)}s · ${esc(w.w)} → <b>${esc(w.sug)}</b></span><button data-b="sugSim" data-w="${w.id}">Aceitar</button><button data-b="sugNao" data-w="${w.id}">Manter</button></div>`).join('') : '')
+  + (au.length ? `<p class="nota">${au.length} palavra(s) trocada(s) por correção aprendida. Para desfazer, corrija no texto abaixo: isso conta como recusa.</p>` : ''); })()}
+      <h4 style="margin-top:14px">Corrigir o texto</h4><div class="leglist">${(P.palavras.forEach(w => { if (!w.id) w.id = novoId('w'); }), grupos()).map((g, k) => `<div class="legit"><small>${fmt(g.de)}s</small><textarea rows="1" data-g="${k}" data-ids="${g.ps.map(w => w.id).join(',')}" data-a="${g.ps[0].de}" data-b="${g.ps[g.ps.length - 1].ate}">${esc(g.ps.map(w => w.w).join(' '))}</textarea></div>`).join('')}</div>
+      ${(() => { const a = Object.entries(aprLer()); return a.length ? '<h4 style="margin-top:14px">Correções aprendidas</h4><p class="nota">Viram troca automática depois de 3 projetos; antes disso aparecem como sugestão.</p>' + a.map(([k, p]) => `<div class="row2" style="align-items:center"><span class="nota" style="flex:1">${esc(p.de)} → <b>${esc(p.para)}</b> · ${p.projetos.length >= 3 && !p.recusas ? 'automática' : p.projetos.length + ' de 3'}${p.recusas ? ' · 1 recusa' : ''}</span><button data-b="aprApagar" data-k="${esc(k)}">Apagar</button></div>`).join('') : ''; })()}`; }
   else if (f === 'musica') { const mu = P.musica;
     h = !mu ? `<h4>Música</h4><p class="nota">Escolha um arquivo de áudio (ou um vídeo, para usar só o som dele).</p><button class="exp" data-b="escolherMusica" style="width:100%;justify-content:center">${ic('musica')} Escolher música</button>`
       : `<h4>Música <button data-b="escolherMusica">Trocar</button></h4>${sl('mVol', 'Volume', 0, 1.5, .05, mu.vol, v => Math.round(v * 100) + '%')}${sl('mIn', 'Entrar suave', 0, 4, .1, mu.fIn, v => fmt(v) + 's')}${sl('mOut', 'Sair suave', 0, 6, .1, mu.fOut, v => fmt(v) + 's')}
@@ -1216,10 +1219,12 @@ function miniLooks(c) {
   });
   c.adj = salva; desenhar();
 }
+$('painel').addEventListener('change', e => { const el = e.target; if (el.dataset.g === undefined || el.dataset.orig === undefined) return;
+  aprender(el.dataset.orig, el.value); el.dataset.orig = el.value; });
 $('painel').addEventListener('input', e => {
   const k = e.target.dataset.k, o = selObj();
   if (e.target.id === 'pTexto' && o) { o.texto = e.target.value; desenharTL(); pedirDesenho(); clearTimeout(st.tCommit); st.tCommit = setTimeout(commit, 600); return; }
-  if (e.target.dataset.g !== undefined) { editarTrecho(e.target); clearTimeout(st.tCommit); st.tCommit = setTimeout(() => { commit(); desenharTL(); }, 600); return; }
+  if (e.target.dataset.g !== undefined) { if (e.target.dataset.orig === undefined) e.target.dataset.orig = e.target.defaultValue; editarTrecho(e.target); clearTimeout(st.tCommit); st.tCommit = setTimeout(() => { commit(); desenharTL(); }, 600); return; }
   if (!k) return;
   const v = e.target.type === 'range' ? +e.target.value : e.target.value;
   const out = e.target.parentElement.querySelector('output'); if (out) out.textContent = e.target.nextElementSibling?.textContent ?? '';
@@ -1242,6 +1247,8 @@ $('painel').addEventListener('input', e => {
 });
 $('painel').addEventListener('click', e => {
   const o = selObj(), b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.b === 'sugSim' || b.dataset.b === 'sugNao') { const w = P.palavras.find(x => x.id === b.dataset.w); if (w) { if (b.dataset.b === 'sugSim') { const antes = w.w; w.w = w.sug; aprender(antes, w.w); } delete w.sug; commit(); desenharTL(); pedirDesenho(); atualizarPainel(); } return; }
+  if (b.dataset.b === 'aprApagar') { const a = aprLer(); delete a[b.dataset.k]; aprSalvar(a); atualizarPainel(); return; }
   if (b.dataset.c) { const k = b.dataset.c, raw = b.dataset.v, v = raw === 'true' ? true : raw === 'false' ? false : isNaN(+raw) ? raw : +raw;
     if (k === 'volP') o.vol = v; else if (k === 'tr') o.tr.tipo = v; else if (k === 'formato') mudarFormato(v);
     else if (k === 'expRes' || k === 'expFps' || k === 'expQ') { const o = expOp(); o[{ expRes: 'res', expFps: 'fps', expQ: 'q' }[k]] = k === 'expFps' ? +raw : raw; ls('ms-video-exp', JSON.stringify(o)); return atualizarPainel(); }
@@ -1351,7 +1358,7 @@ async function gerarLegendas({ silencioso = false } = {}) {
     etapa = 'liberar memória'; while (miniRodando) await new Promise(r => setTimeout(r, 150)); Object.keys(V).forEach(soltarVideo); await new Promise(r => setTimeout(r, 120));
     etapa = 'abrir o modelo de fala (' + modelo + ')'; reg('motor de fala ' + mi + ': ' + modelo); diarioLeg(String(mi)); progresso('Legendas', 'Abrindo o modelo de fala…', 0);
     let ws = await ouvirNoWorker(audio, cfg); diarioLeg(null);
-    ws = ws.filter(w => w.de < T); ws.forEach(w => { w.ate = Math.min(T, Math.max(w.ate, w.de + .08)); w.w = w.w.replace(/\blazer\b/gi, m => m[0] === 'L' ? 'Laser' : 'laser'); }); ws = corrigirTermos(ws);
+    ws = ws.filter(w => w.de < T); ws.forEach(w => { w.ate = Math.min(T, Math.max(w.ate, w.de + .08)); w.w = w.w.replace(/\blazer\b/gi, m => m[0] === 'L' ? 'Laser' : 'laser'); }); ws = corrigirTermos(ws); ws = corrigirVocab(ws); ws = aplicarAprendido(ws);
     P.palavras = ws; P.falaFonte = []; if (!silencioso) progresso(); commit(); irPara(st.t);
     if (!silencioso) { selecionar({ tipo: 'legenda' }); abrirPainel('legenda'); }
     if (!ws.length) await aviso('Não encontrei fala', 'O app ouviu o vídeo, mas não reconheceu palavras. Se há fala clara, tente de novo em Legendas com a opção "Mais precisa".');
@@ -1386,6 +1393,57 @@ function corrigirTermos(ws) {
   }
   return out;
 }
+/* ---------- Correção da legenda além da lista fixa (Caio, 09/12/2026 21:55) ----------
+   Camada 1, vocabulário do consultório: palavra que o modelo escreveu parecida com um termo da área (1 a 2 letras de
+   diferença, palavras de 6+ letras) vira o termo. Não troca quando a diferença é só a terminação (a/o/s), para não mexer
+   em concordância. O motor de fala do celular (transformers.js 2) não aceita a lista de vocabulário antes de ouvir,
+   por isso a correção vem logo depois.
+   Camada 3, aprender com as correções de Caio, com travas para não criar vício:
+   - um par (errado → certo) só vira troca automática depois de corrigido em 3 projetos diferentes e sem recusa;
+   - antes disso aparece como sugestão para aceitar com um toque;
+   - desfazer uma troca automática conta como recusa; com 2 recusas o par sai;
+   - palavra curta (até 4 letras) só troca se uma palavra vizinha já esteve junto nas correções;
+   - reescrita de trecho (mais de 2 palavras mudadas ou número de palavras diferente) não ensina nada;
+   - a lista de pares fica visível no painel da legenda e pode ser apagada. */
+const VOCAB = ['bioestimulador', 'bioestimuladores', 'hialurônico', 'colágeno', 'preenchimento', 'preenchedor', 'toxina', 'botulínica', 'ultrassom', 'microfocado',
+  'melasma', 'rosácea', 'flacidez', 'mandíbula', 'glabela', 'periorbital', 'perioral', 'nasolabial', 'dermatologista', 'anestésico', 'betametasona', 'skinbooster',
+  'exossomos', 'hipercromia', 'cicatriz', 'cicatrizes', 'endolaser', 'Ultraformer', 'Rennova', 'Lutronic', 'Profhilo', 'Evofill', 'Sculptra', 'Radiesse', 'Elleva',
+  'fracionado', 'ablativo', 'microagulhamento', 'harmonização', 'rinomodelação', 'olheira', 'olheiras', 'papada', 'glúteo', 'glúteos', 'quadríceps', 'panturrilha',
+  'estrias', 'lipoatrofia', 'eritema', 'descamação', 'crostinhas', 'protocolo', 'consultório'];
+const semAcento = x => x.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+function dist(a, b) { if (Math.abs(a.length - b.length) > 2) return 9; const d = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) { let p = d[0]; d[0] = i; for (let j = 1; j <= b.length; j++) { const t = d[j]; d[j] = Math.min(d[j] + 1, d[j - 1] + 1, p + (a[i - 1] === b[j - 1] ? 0 : 1)); p = t; } } return d[b.length]; }
+const soTerminacao = (a, b) => { const r = x => x.replace(/(as|os|a|o|s)$/, ''); return r(a) === r(b); };
+const VOCAB_N = VOCAB.map(v => [semAcento(v), v]);
+function corrigirVocab(ws) { let n = 0;
+  for (const w of ws) { const m = w.w.match(/^([^\p{L}]*)([\p{L}]+)([^\p{L}]*)$/u); if (!m) continue; const nu = semAcento(m[2]); if (nu.length < 6) continue;
+    if (VOCAB_N.some(([v]) => v === nu)) { const certo = VOCAB_N.find(([v]) => v === nu)[1]; if (m[2] !== certo && m[2].toLowerCase() !== certo.toLowerCase()) { w.w = m[1] + certo + m[3]; n++; } continue; }
+    let melhor = null, md = 9; for (const [v, orig] of VOCAB_N) { const d = dist(nu, v); if (d < md) { md = d; melhor = orig; } }
+    if (melhor && md <= (nu.length >= 10 ? 2 : 1) && !soTerminacao(nu, semAcento(melhor))) { const certo = /^\p{Lu}/u.test(m[2]) && melhor === melhor.toLowerCase() ? melhor[0].toUpperCase() + melhor.slice(1) : melhor; w.w = m[1] + certo + m[3]; w.vocab = m[2]; n++; } }
+  if (n) reg('legenda: ' + n + ' palavra(s) ajustada(s) pelo vocabulário do consultório'); return ws; }
+const APR = 'ms-leg-aprendido';
+const aprLer = () => { try { return JSON.parse(ls(APR) || '{}'); } catch { return {}; } };
+const aprSalvar = a => ls(APR, JSON.stringify(a));
+const chaveW = x => semAcento(String(x)).replace(/[^\p{L}\p{N}]/gu, '');
+function aprender(antes, depois) { // antes/depois: textos de um mesmo trecho
+  const A = antes.trim().split(/\s+/).filter(Boolean), D = depois.trim().split(/\s+/).filter(Boolean);
+  if (!A.length || A.length !== D.length) return; const dif = A.map((x, i) => i).filter(i => chaveW(A[i]) !== chaveW(D[i]));
+  if (!dif.length || dif.length > 2 || dif.length > A.length / 2) return;
+  const a = aprLer(), proj = projAtual || 'sem-projeto';
+  for (const i of dif) { const de = chaveW(A[i]), para = D[i].replace(/[.,!?;:…"]+$/u, ''); if (!de || !chaveW(para)) continue;
+    const inv = Object.values(a).find(p => p.de === chaveW(para) && chaveW(p.para) === de); if (inv) { inv.recusas = (inv.recusas || 0) + 1; if (inv.recusas >= 2) delete a[inv.de + '>' + chaveW(inv.para)]; reg('legenda: troca "' + inv.de + ' → ' + inv.para + '" recusada'); continue; }
+    const k = de + '>' + chaveW(para), p = a[k] || (a[k] = { de, para, projetos: [], vizinhos: [], recusas: 0 });
+    p.para = para; if (!p.projetos.includes(proj)) p.projetos.push(proj);
+    for (const j of [i - 1, i + 1]) if (D[j]) { const v = chaveW(D[j]); if (v && !p.vizinhos.includes(v)) p.vizinhos.push(v); } p.vizinhos = p.vizinhos.slice(-12);
+    reg('legenda: aprendendo "' + de + ' → ' + para + '" (' + p.projetos.length + ' de 3 projetos)'); }
+  aprSalvar(a); }
+function aplicarAprendido(ws) { const a = aprLer(), pares = Object.values(a); if (!pares.length) return ws; let auto = 0, sug = 0;
+  ws.forEach((w, i) => { const k = chaveW(w.w), p = pares.find(p => p.de === k); if (!p) return;
+    const viz = [ws[i - 1], ws[i + 1]].filter(Boolean).map(x => chaveW(x.w)), contexto = k.length > 4 || viz.some(v => p.vizinhos.includes(v));
+    const pont = (w.w.match(/[.,!?;:…"]+$/u) || [''])[0];
+    if (p.projetos.length >= 3 && !p.recusas && contexto) { w.trocada = w.w; w.w = p.para + pont; auto++; }
+    else { w.sug = p.para + pont; sug++; } });
+  if (auto || sug) reg('legenda: correções aprendidas: ' + auto + ' automáticas, ' + sug + ' sugestões'); return ws; }
 // se o Safari derrubar a página com o modelo aberto, a próxima tentativa usa o motor seguinte
 const diarioLeg = m => { try { m ? localStorage.setItem('ms-video-leg', m) : localStorage.removeItem('ms-video-leg'); } catch {} };
 const normW = w => String(w.w).toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
