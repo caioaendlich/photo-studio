@@ -161,17 +161,17 @@ export function ganhoVoz(buf) { // ganho para levar a fala do take ao alvo; mede
 
 // ---------- corte das pausas (Video Studio: corte do padrão) ----------
 // Pausas sem palavra acima de `min` segundos saem do take, com uma folga de `folga` de cada lado. Devolve quantos cortes.
-export function cortarPausas(P, L, { min = .5, folga = .12 } = {}) {
-  const ws = [...(P.palavras || [])].sort((a, b) => a.de - b.de); if (!ws.length) return 0;
-  const novos = [], tiros = [];   // tiros: intervalos da linha do tempo que saem
+// Corta trechos da linha do tempo (intervalos em segundos da sequência): cada take vira pedaços, e legenda, textos,
+// camadas, ritmo e música andam para trás junto. Palavras dentro de um trecho cortado saem da legenda.
+export function cortarIntervalos(P, L, ivs) {
+  ivs = ivs.filter(([a, b]) => b - a > .05).sort((x, y) => x[0] - y[0]);
+  const jun = []; for (const iv of ivs) { const u = jun[jun.length - 1]; if (u && iv[0] <= u[1] + .02) u[1] = Math.max(u[1], iv[1]); else jun.push([...iv]); }
+  if (!jun.length) return 0;
+  const novos = [], tiros = [];
   for (const l of L) {
     const c = l.c, v = c.vel || 1; if (c.tipo === 'ad' || c.vol <= 0) { novos.push(c); continue; }
-    const ent = l.i > 0 ? L[l.i - 1].ov : 0, sai = l.ov, a0 = l.ini + ent, a1 = l.ini + l.d - sai;
-    const pw = ws.filter(w => w.ate > l.ini && w.de < l.ini + l.d);
-    const buracos = []; let cur = a0;
-    for (const w of pw) { if (w.de - cur > min) buracos.push([cur + (cur === a0 ? 0 : folga), w.de - folga]); cur = Math.max(cur, w.ate); }
-    if (a1 - cur > min) buracos.push([cur + folga, a1]);
-    const ok = buracos.filter(([a, b]) => b - a > .08);
+    const ent = l.i > 0 ? L[l.i - 1].ov : 0, a0 = l.ini + ent, a1 = l.ini + l.d - l.ov;
+    const ok = jun.map(([a, b]) => [Math.max(a, a0), Math.min(b, a1)]).filter(([a, b]) => b - a > .05);
     if (!ok.length) { novos.push(c); continue; }
     let ini = c.ini; const pedacos = [];
     for (const [a, b] of ok) { const sa = c.ini + (a - l.ini) * v, sb = c.ini + (b - l.ini) * v; if (sa - ini > .15) pedacos.push([ini, sa]); ini = sb; tiros.push([a, b]); }
@@ -180,14 +180,74 @@ export function cortarPausas(P, L, { min = .5, folga = .12 } = {}) {
       tr: k < pedacos.length - 1 ? { tipo: 'nenhuma', d: .5 } : c.tr }));
   }
   if (!tiros.length) return 0;
+  tiros.sort((x, y) => x[0] - y[0]);
+  const dentro = t => tiros.some(([a, b]) => t > a + .01 && t < b - .01);
   const mapa = t => { let s = 0; for (const [a, b] of tiros) { if (t >= b) s += b - a; else if (t > a) return a - s; } return t - s; };
   P.clipes = novos;
+  P.palavras = (P.palavras || []).filter(w => !dentro((w.de + w.ate) / 2));
   for (const w of P.palavras) { w.de = mapa(w.de); w.ate = Math.max(w.de + .05, mapa(w.ate)); }
   for (const t of P.textos || []) { if (t.ad) continue; t.de = mapa(t.de); t.ate = Math.max(t.de + .2, mapa(t.ate)); }
   for (const b of P.camadas || []) { const d = b.ate - b.de; b.de = mapa(b.de); b.ate = b.de + d; }
   if (P.ritmo?.eventos) P.ritmo.eventos.forEach(e => e.t = mapa(e.t));
   if (P.musica) P.musica.de = mapa(P.musica.de);
   return tiros.length;
+}
+
+// Pausas de mais de `min` segundos viram corte seco, com `folga` de respiro de cada lado.
+// Regra do Video Studio (Caio 12/11 e 28/11): corte que tira menos de 0,3 s só cria pulo na imagem; fica sem corte.
+export function cortarPausas(P, L, { min = .5, folga = .12, minTirar = .3 } = {}) {
+  const ws = [...(P.palavras || [])].sort((a, b) => a.de - b.de); if (!ws.length) return 0;
+  const ivs = [];
+  for (const l of L) {
+    const c = l.c; if (c.tipo === 'ad' || c.vol <= 0) continue;
+    const ent = l.i > 0 ? L[l.i - 1].ov : 0, a0 = l.ini + ent, a1 = l.ini + l.d - l.ov;
+    const pw = ws.filter(w => w.ate > l.ini && w.de < l.ini + l.d); if (!pw.length) continue;
+    let cur = a0;
+    for (const w of pw) { if (w.de - cur > min) ivs.push([cur + (cur === a0 ? 0 : folga), w.de - folga]); cur = Math.max(cur, w.ate); }
+    if (a1 - cur > min) ivs.push([cur + folga, a1]);
+  }
+  return cortarIntervalos(P, L, ivs.filter(([a, b]) => b - a >= minTirar));
+}
+
+// ---------- erros de fala (Caio, 09/12/2026 23:40: "igual o Video Studio") ----------
+// Mesma regra do Video Studio (Caio 01/11 18:22 e 18:41): quando ele repete a frase até acertar, fica a ÚLTIMA tentativa.
+// Frase = palavras até uma pausa de 0,3 s ou ponto final. Duas frases próximas (até 6 de distância) em que 60% das
+// palavras de 3+ letras da menor aparecem na outra: a de antes sai. Também saem o começo abandonado ("hoje eu vou...
+// hoje eu vou falar") e as hesitações soltas (éé, ãã, hum).
+const normW = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]/g, '');
+const HESITA = new Set(['ee', 'eee', 'eeee', 'aa', 'aaa', 'ahn', 'han', 'hum', 'humm', 'hm', 'hmm', 'uhm', 'uh', 'um', 'umm', 'eh', 'ehh', 'aham']);
+export function frasesDaFala(ws, { pausa = .3 } = {}) {
+  const G = []; let g = null;
+  ws.forEach((w, i) => { const ant = ws[i - 1];
+    if (!g || w.de - ant.ate > pausa || /[.?!…]["”]?$/.test(ant.w)) { g = { ps: [] }; G.push(g); }
+    g.ps.push(w); });
+  for (const x of G) { x.todas = x.ps.map(w => normW(w.w)).filter(Boolean); x.fortes = x.todas.filter(w => w.length > 2); }
+  return G;
+}
+export function errosDaFala(P) {
+  const ws = [...(P.palavras || [])].sort((a, b) => a.de - b.de); if (ws.length < 3) return [];
+  const G = frasesDaFala(ws), sai = new Set(), ivs = [];
+  for (let i = 0; i < G.length; i++) for (let j = i + 1; j < Math.min(G.length, i + 7); j++) {
+    if (sai.has(i)) break; const a = G[i], b = G[j]; if (sai.has(j)) continue;
+    if (a.fortes.length >= 3 && b.fortes.length >= 3) {
+      const curta = a.fortes.length <= b.fortes.length ? a.fortes : b.fortes, outra = new Set(curta === a.fortes ? b.fortes : a.fortes);
+      if (curta.filter(w => outra.has(w)).length / curta.length >= .6) { sai.add(i); break; } }
+    // começo abandonado: a frase inteira é o início da seguinte
+    if (j === i + 1 && a.todas.length >= 2 && a.todas.length < b.todas.length && a.todas.every((w, k) => w === b.todas[k])) { sai.add(i); break; }
+  }
+  for (const i of sai) { const g = G[i], ant = G[i - 1], prox = G[i + 1];
+    const a = Math.max(g.ps[0].de - .06, ant ? ant.ps[ant.ps.length - 1].ate + .06 : -1), b = prox ? prox.ps[0].de - .08 : g.ps[g.ps.length - 1].ate + .1;
+    if (b > a) ivs.push([a, b]); }
+  ws.forEach((w, i) => { if (!HESITA.has(normW(w.w)) || G.some((g, k) => sai.has(k) && g.ps.includes(w))) return;
+    const ant = ws[i - 1], prox = ws[i + 1], a = Math.max(w.de - .04, ant ? ant.ate + .03 : -1), b = Math.min(w.ate + .04, prox ? prox.de - .03 : w.ate + .1);
+    if (b > a) ivs.push([a, b]); });
+  return ivs;
+}
+// Limpa a fala de uma vez: primeiro os erros (tentativas repetidas e hesitações), depois as pausas.
+export function limparFala(P, layoutFn) {
+  const ivsErro = errosDaFala(P), erros = ivsErro.length ? cortarIntervalos(P, layoutFn(), ivsErro) : 0;
+  const pausas = cortarPausas(P, layoutFn());
+  return { erros: erros ? ivsErro.length : 0, pausas };
 }
 
 // ---------- legenda presa ao vídeo de origem (Caio, 07/12/2026 19:38) ----------

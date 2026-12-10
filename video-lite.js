@@ -15,7 +15,7 @@ const $ = id => document.getElementById(id);
 /* ================= registro de diagnóstico (pedido de Caio, 02/12/2026) =================
    Cada etapa vai, na hora, para um canal reservado (ntfy.sh) que o Claude lê pelo Mac, e fica também no aparelho.
    Só dado técnico: etapa, tempo, memória, tamanho e formato do vídeo, erro. Nunca o vídeo, o nome do arquivo ou o texto da fala. */
-const VERSAO = '202612092230', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
+const VERSAO = '202612092344', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
 function reg(msg) {
   const l = '[' + VERSAO + ' ' + SESSAO + ' +' + ((Date.now() - T0) / 1000).toFixed(1) + 's] ' + msg; console.log(l);
   try { const a = JSON.parse(localStorage.getItem('ms-video-log') || '[]'); a.push(new Date().toISOString().slice(11, 19) + ' ' + l); localStorage.setItem('ms-video-log', JSON.stringify(a.slice(-80))); } catch {}
@@ -258,7 +258,7 @@ async function adicionarMidia(file, guardar = true, idFixo) {
   const m = { id, file, url, nome: file.name || 'vídeo', dur: isFinite(v.duration) && v.duration > 0 ? v.duration : 10, vw: v.videoWidth, vh: v.videoHeight, thumbs: [], buf: undefined };
   M[id] = m; v.remove();
   if (guardar) m.guardando = guardarArquivo('midia:' + id, { file, nome: m.nome }).then(() => true, e => { console.warn('guardar vídeo', e); m.naoGuardou = String(e?.message || e); return false; });
-  filaMiniaturas.push(m); rodarMiniaturas();
+  filaMiniaturas.push(m); rodarMiniaturas(); pedirLeve(m);
   return m;
 }
 const filaMiniaturas = []; let miniRodando = false;
@@ -284,7 +284,7 @@ async function rodarMiniaturas() {
 function videoDe(c) {
   let v = V[c.id];
   if (!v) { v = document.createElement('video'); v.playsInline = true; v.setAttribute('playsinline', ''); v.muted = true; v.preload = 'auto';
-    v.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover'; v.src = M[c.media].url; caixaVideos.appendChild(v); v.load(); v.onseeked = () => pedirDesenho();
+    v.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover'; v.src = (!st.exportando && M[c.media].prox) || M[c.media].url; caixaVideos.appendChild(v); v.load(); v.onseeked = () => pedirDesenho();
     v.addEventListener('loadeddata', () => { const l = [...camadas(st.t), ...brollsEm(st.t)].find(l => l.c.id === c.id); if (l && !st.tocando) v.currentTime = l.local; pedirDesenho(); }); V[c.id] = v; }
   return v;
 }
@@ -323,6 +323,75 @@ function picoDe(b) { let p = 0; for (let c = 0; c < b.numberOfChannels; c++) { c
 let mp4boxP = null;
 function carregarMp4box() { return mp4boxP ||= new Promise((ok, no) => { if (window.MP4Box) return ok(window.MP4Box); const s = document.createElement('script'); s.src = new URL('celular/mp4box.all.min.js', import.meta.url).href;
   s.onload = () => ok(window.MP4Box); s.onerror = () => { mp4boxP = null; no(new Error('não carreguei o leitor de .mov')); }; document.head.appendChild(s); }); }
+/* ---------- cópia leve para a prévia (Caio, 09/12/2026 23:40) ----------
+   Vídeo 4K HEVC do iPhone: depois de cortar o começo, a prévia travava, o som descolava da imagem e tudo ficava lento.
+   O aparelho não decodifica 4K no ritmo da prévia, e cada busca no meio do arquivo custa caro. Agora, ao importar, o app
+   faz uma cópia de até 1280 px em H.264 com quadro-chave a cada 0,5 s, só para a prévia e a linha do tempo. A exportação
+   continua usando o arquivo original, na qualidade cheia. Se o aparelho não tiver WebCodecs ou a cópia falhar, a prévia
+   segue com o original, como antes. */
+const filaLeve = []; let leveRodando = false;
+function pedirLeve(m) { if (!m || m.imagem || m.prox || filaLeve.includes(m)) return; filaLeve.push(m); rodarLeve(); }
+async function rodarLeve() {
+  if (leveRodando) return; leveRodando = true;
+  while (filaLeve.length) { const m = filaLeve.shift(); if (!M[m.id] || m.prox) continue;
+    while (miniRodando || storyRodando || st.exportando || legRodando) await new Promise(r => setTimeout(r, 400));   // não disputa memória com legenda, story e exportação
+    const t0 = performance.now();
+    try { const url = await criarLeve(m); if (url) { m.prox = url; reg('cópia leve pronta: ' + m.nome + ' em ' + ((performance.now() - t0) / 1000).toFixed(1) + ' s'); trocarParaLeve(m); } }
+    catch (e) { reg('cópia leve não saiu (' + m.nome + '): ' + (e?.message || e) + '. A prévia segue com o original.'); } }
+  leveRodando = false;
+}
+function trocarParaLeve(m) { // reabre os vídeos desta mídia com a cópia leve (no play, espera parar)
+  if (st.tocando || st.exportando) { m._trocar = true; return; } m._trocar = false;
+  for (const c of [...P.clipes, ...(P.camadas || [])]) if (c.media === m.id && V[c.id]) soltarVideo(c.id);
+  pedirDesenho();
+}
+async function criarLeve(m) {
+  if (typeof VideoDecoder === 'undefined' || typeof VideoEncoder === 'undefined' || typeof VideoFrame === 'undefined') return null;
+  if (Math.max(m.vw || 0, m.vh || 0) <= 1280) return null;   // já é leve
+  const MP4Box = await carregarMp4box(), f = MP4Box.createFile(), file = m.file; let info = null, erro = null;
+  f.onError = e => { erro = new Error(String(e)); }; f.onReady = i => { info = i; };
+  const PED = 1 << 20; let pos = 0, voltas = 0;
+  while (!info && !erro && pos < file.size && voltas++ < 4000) { const ab = await file.slice(pos, pos + PED).arrayBuffer(); ab.fileStart = pos; const p = f.appendBuffer(ab); pos = (typeof p === 'number' && p > pos) ? p : pos + ab.byteLength; }
+  if (erro) throw erro; const vt = info && (info.videoTracks || [])[0]; if (!vt) return null;
+  const trak = f.getTrackById(vt.id), ss = trak.samples || []; if (!ss.length) return null;
+  const ent = trak.mdia.minf.stbl.stsd.entries[0], caixa = ent.avcC || ent.hvcC; if (!caixa) throw new Error('formato de vídeo ' + vt.codec + ' sem descrição');
+  const ds = new DataStream(undefined, 0, DataStream.BIG_ENDIAN); caixa.write(ds); const descricao = new Uint8Array(ds.buffer, 8);
+  const dcfg = { codec: vt.codec, codedWidth: vt.video.width, codedHeight: vt.video.height, description: descricao, hardwareAcceleration: 'prefer-hardware' };
+  if (!(await VideoDecoder.isConfigSupported(dcfg)).supported) { delete dcfg.hardwareAcceleration; if (!(await VideoDecoder.isConfigSupported(dcfg)).supported) throw new Error('o aparelho não decodifica ' + vt.codec); }
+  // giro gravado no arquivo (iPhone em pé grava deitado e marca 90°)
+  const mt = vt.matrix || [65536, 0, 0, 0, 65536, 0, 0, 0, 1 << 30], a = mt[0] | 0, b = mt[1] | 0;
+  let giro = a === 0 && b > 0 ? 90 : a === 0 && b < 0 ? 270 : a < 0 ? 180 : 0;
+  const cw = vt.video.width, ch = vt.video.height, deitado = giro % 180 !== 0;
+  if (m.vw && m.vh && ((m.vw > m.vh) !== ((deitado ? ch : cw) > (deitado ? cw : ch)))) giro = (giro + 90) % 360;   // confere com o que o Safari mostra
+  const dw = giro % 180 ? ch : cw, dh = giro % 180 ? cw : ch, k = 1280 / Math.max(dw, dh), tw = Math.round(dw * k / 2) * 2, th = Math.round(dh * k / 2) * 2;
+  const fps = clamp(vt.nb_samples / (vt.duration / vt.timescale), 15, 60);
+  let ecfg = null; for (const codec of ['avc1.640028', 'avc1.4D0028', 'avc1.42E028', 'avc1.42E01F']) { const c = { codec, width: tw, height: th, bitrate: 4e6, framerate: fps, latencyMode: 'realtime', avc: { format: 'avc' } };
+    try { if ((await VideoEncoder.isConfigSupported(c)).supported) { ecfg = c; break; } } catch {} }
+  if (!ecfg) throw new Error('o aparelho não codifica H.264 ' + tw + 'x' + th);
+  const mux = new Muxer({ target: new ArrayBufferTarget(), video: { codec: 'avc', width: tw, height: th, frameRate: fps }, fastStart: 'in-memory', firstTimestampBehavior: 'offset' });
+  let falha = null, nOut = 0; const tela = new OffscreenCanvas(tw, th), g = tela.getContext('2d');
+  const ve = new VideoEncoder({ output: (c, md) => mux.addVideoChunk(c, md), error: e => falha = e }); ve.configure(ecfg);
+  const chave = Math.max(1, Math.round(fps / 2));   // quadro-chave a cada 0,5 s: busca rápida ao cortar
+  const vd = new VideoDecoder({ error: e => falha = e, output: fr => {
+    try { g.save(); g.translate(tw / 2, th / 2); g.rotate(giro * Math.PI / 180); const sw = giro % 180 ? th : tw, sh = giro % 180 ? tw : th; g.drawImage(fr, -sw / 2, -sh / 2, sw, sh); g.restore();
+      const nf = new VideoFrame(tela, { timestamp: fr.timestamp, duration: fr.duration || Math.round(1e6 / fps) }); ve.encode(nf, { keyFrame: nOut % chave === 0 }); nf.close(); nOut++; }
+    finally { fr.close(); } } });
+  vd.configure(dcfg);
+  const cts0 = Math.min(...ss.slice(0, 40).map(x => x.cts));
+  for (let i = 0; i < ss.length;) {
+    if (falha) throw falha; if (!M[m.id]) { try { vd.close(); ve.close(); } catch {} return null; }
+    let j = i, fim = ss[i].offset + ss[i].size; while (j + 1 < ss.length && ss[j + 1].offset === fim && fim - ss[i].offset < 8e6) { j++; fim += ss[j].size; }
+    const d = new Uint8Array(await file.slice(ss[i].offset, fim).arrayBuffer()); let q = 0;
+    for (let k2 = i; k2 <= j; k2++) { const s = ss[k2];
+      vd.decode(new EncodedVideoChunk({ type: s.is_sync ? 'key' : 'delta', timestamp: Math.round((s.cts - cts0) * 1e6 / s.timescale), duration: Math.round(s.duration * 1e6 / s.timescale), data: d.subarray(q, q + s.size) })); q += s.size;
+      while (vd.decodeQueueSize > 6 || ve.encodeQueueSize > 6) await new Promise(r => setTimeout(r, 4)); }
+    i = j + 1;
+    await new Promise(r => setTimeout(r, 0));   // deixa a tela respirar
+  }
+  await vd.flush(); await ve.flush(); vd.close(); ve.close(); if (falha) throw falha;
+  if (nOut < ss.length * .9) throw new Error('só ' + nOut + ' de ' + ss.length + ' quadros');
+  mux.finalize(); return URL.createObjectURL(new Blob([mux.target.buffer], { type: 'video/mp4' }));
+}
 async function aacDoArquivo(file, ret) { // tira a faixa AAC do .mov/.mp4 lendo só o índice e os trechos de som; devolve .aac (ADTS)
   const MP4Box = await carregarMp4box(), f = MP4Box.createFile(); let info = null, erro = null;
   f.onError = e => { erro = new Error(String(e)); }; f.onReady = i => { info = i; };
@@ -795,7 +864,7 @@ async function modoStory({ retomar = false } = {}) {
   finally { storyRodando = false; ls('ms-video-retomar', null); diario(null); progresso(); commit(); atualizarTudo(); irPara(0); salvarAgora().catch(() => {}); }
   if (ok) { selecionar(null); const c0 = P.clipes[0], m0 = c0 && M[c0.media], fora = m0 && m0.vw && Math.abs(m0.vw / m0.vh - 9 / 16) > .03 && c0.modo === 'preencher';
     avisarNaoGuardou();
-    status(P.palavras.length + ' palavras na legenda' + (n ? ' e ' + n + (n > 1 ? ' palavras-chave.' : ' palavra-chave.') : '.') + (fora ? ' O vídeo não é 9:16: preenchi a tela cortando as bordas (Enquadrar > Vídeo inteiro mostra tudo).' : ''), false, 7000); }
+    status(P.palavras.length + ' palavras na legenda' + (n ? ' e ' + n + (n > 1 ? ' palavras-chave.' : ' palavra-chave.') : '.') + txtLimpeza(ultimaLimpeza) + (fora ? ' O vídeo não é 9:16: preenchi a tela cortando as bordas (Enquadrar > Vídeo inteiro mostra tudo).' : ''), false, 7000); }
 }
 
 /* ================= áudio (o mesmo grafo toca a prévia e gera o arquivo) ================= */
@@ -903,7 +972,7 @@ function parar() {
   if (st.tocando && sincronizarVideos.rebuscas) reg('play: ' + sincronizarVideos.rebuscas + ' correções de atraso do vídeo');
   st.tocando = false; cancelAnimationFrame(raf); try { somMudo && somMudo.pause(); } catch {}
   fontesAtivas.forEach(s => { try { s.stop(); } catch {} }); fontesAtivas = [];
-  Object.values(V).forEach(v => v.pause()); botaoPlay(); if (!st.exportando && ES !== 1) { ajustarTela(1); pedirDesenho(); }
+  Object.values(V).forEach(v => v.pause()); botaoPlay(); for (const id in M) if (M[id]._trocar && !st.exportando) trocarParaLeve(M[id]); if (!st.exportando && ES !== 1) { ajustarTela(1); pedirDesenho(); }
 }
 function botaoPlay() { $('play').innerHTML = ic(st.tocando ? 'pause' : 'play'); $('play').title = st.tocando ? 'Pausar' : 'Tocar'; }
 function irPara(t, rolar = true) {
@@ -1193,7 +1262,7 @@ function atualizarPainel() {
       <p class="nota" style="margin-top:10px">Sons do padrão (os que você escolheu no Mac, ficam guardados neste aparelho)</p>${PD.SONS.map(([id, nome, arq]) => `<label class="chip${SB[id] ? ' on' : ''}" style="display:flex;justify-content:space-between;margin:4px 0"><span>${nome}: ${SB[id] ? 'pronto' : 'escolher ' + arq}</span><input type="file" accept="audio/*" data-som="${id}" hidden></label>`).join('')}<p class="nota">Os arquivos estão no iCloud Drive, pasta Media Studio sons. Sem eles, o gancho fica só com o zoom: o programa não inventa som.</p>
       <p class="nota" style="margin-top:10px">Respiro depois do gancho (padrão Black Friday 4)</p><button data-b="respiro" style="width:100%">${P.clipes.some(c => c.respiro) ? 'Trocar o B-roll do respiro' : 'Pôr respiro: 1,2 s de B-roll com título'}</button>
       <p class="nota" style="margin-top:10px">Voz</p>${chips('vAuto', [[true, 'Volume da fala automático'], [false, 'Como gravado']], P.padrao?.voz?.auto !== false)}
-      ${P.palavras.length ? `<div class="row2"><button data-b="cortarPausas">Cortar pausas da fala (mais de 0,5 s)</button></div>` : ''}
+      <div class="row2"><button data-b="limparFala">Limpar a fala: cortar pausas e erros</button></div>
       <p class="nota" style="margin-top:10px">Música quando há fala</p>${chips('dAtivo', [[true, 'Abaixa na fala'], [false, 'Volume fixo']], D.duck.ativo)}${D.duck.ativo ? sl('dNivel', 'Volume da música na fala', .1, .8, .01, D.duck.nivel, v => Math.round(v * 100) + '%') : ''}
       <p class="nota" style="margin-top:10px">Prévia</p>${chips('zonas', [[true, 'Mostrar zonas do Instagram'], [false, 'Esconder']], D.zonas)}
       <h4 style="margin-top:14px">Conferência das regras <small style="opacity:.6;font-weight:400">${PD.resumo(it)}</small></h4>${conferenciaHtml(it)}`; }
@@ -1293,6 +1362,7 @@ $('painel').addEventListener('click', e => {
     else if (q === 'padrao') { return abrirPainel('padrao'); }
     else if (q === 'ritmo') { PD.gerarRitmo(P, layout(), total(), pesoKW); } }
   else if (a === 'respiro') { return $('arqRespiro').click(); }
+  else if (a === 'limparFala') { if (!P.palavras.length) { P.falaLimpa = false; return gerarLegendas(); } return status(txtLimpeza(limparFalaAgora()).trim(), false, 7000); }
   else if (a === 'cortarPausas') { const n = PD.cortarPausas(P, layout()); limparVideos(); status(n ? n + ' pausa(s) cortada(s). Desfazer volta como estava.' : 'Nenhuma pausa acima de 0,5 s.'); if (P.ritmo?.ativo) PD.gerarRitmo(P, layout(), total(), pesoKW); }
   else if (a === 'rGerar') { PD.gerarRitmo(P, layout(), total(), pesoKW); status(P.ritmo.eventos.length + ' zooms no ritmo.'); }
   else if (a === 'rAqui') { P.ritmo.eventos = P.ritmo.eventos.filter(e => Math.abs(e.t - st.t) >= .3); P.ritmo.eventos.push({ t: st.t, w: '', manual: true }); P.ritmo.eventos.sort((x, y) => x.t - y.t); }
@@ -1338,7 +1408,15 @@ function ouvirNoWorker(audio, cfg) { // Whisper num worker: a memória do modelo
     w.postMessage({ audio, modelo: cfg.modelo, base: new URL('celular/tf/', import.meta.url).href, motor: cfg.motor, semPalavra: !cfg.palavra }, [audio.buffer]);
   });
 }
-async function gerarLegendas({ silencioso = false } = {}) {
+function limparFalaAgora() { // pausas de mais de 0,5 s e erros de fala (tentativa repetida, começo abandonado, éé/hum)
+  const r = PD.limparFala(P, layout); P.falaLimpa = true; limparVideos();
+  if (P.ritmo?.ativo) PD.gerarRitmo(P, layout(), total(), pesoKW);
+  reg('fala limpa: ' + r.erros + ' erro(s), ' + r.pausas + ' pausa(s)'); commit(); atualizarTudo(); return r;
+}
+const txtLimpeza = r => !r ? '' : (r.erros || r.pausas) ? ' Cortei ' + [r.erros ? r.erros + (r.erros > 1 ? ' erros de fala' : ' erro de fala') : '', r.pausas ? r.pausas + (r.pausas > 1 ? ' pausas' : ' pausa') : ''].filter(Boolean).join(' e ') + ' (Desfazer volta como estava).' : ' Nenhuma pausa longa nem erro de fala para cortar.';
+let legRodando = false, ultimaLimpeza = null;
+async function gerarLegendas(o = {}) { legRodando = true; try { return await gerarLegendas0(o); } finally { legRodando = false; } }
+async function gerarLegendas0({ silencioso = false } = {}) {
   if (!P.clipes.length) { status('Adicione os takes primeiro.', true); return false; }
   const mi = motorAtual();
   if (mi >= MOTORES.length) { await aviso('Legenda indisponível neste aparelho', 'O Safari deste iPhone fechou a página com os três motores de fala. O registro já foi enviado ao Claude. O restante do app funciona normalmente.'); return false; }
@@ -1360,9 +1438,10 @@ async function gerarLegendas({ silencioso = false } = {}) {
     let ws = await ouvirNoWorker(audio, cfg); diarioLeg(null);
     ws = ws.filter(w => w.de < T); ws.forEach(w => { w.ate = Math.min(T, Math.max(w.ate, w.de + .08)); w.w = w.w.replace(/\blazer\b/gi, m => m[0] === 'L' ? 'Laser' : 'laser'); }); ws = corrigirTermos(ws); ws = corrigirVocab(ws); ws = aplicarAprendido(ws);
     P.palavras = ws; P.falaFonte = []; if (!silencioso) progresso(); commit(); irPara(st.t);
+    let limpo = null; if (ws.length && !P.falaLimpa) { limpo = limparFalaAgora(); ws = P.palavras; } ultimaLimpeza = limpo;   // Caio 09/12 23:40: corta pausas e erros sozinho, como o Video Studio
     if (!silencioso) { selecionar({ tipo: 'legenda' }); abrirPainel('legenda'); }
     if (!ws.length) await aviso('Não encontrei fala', 'O app ouviu o vídeo, mas não reconheceu palavras. Se há fala clara, tente de novo em Legendas com a opção "Mais precisa".');
-    else if (!silencioso) status(ws.length + ' palavras na legenda. Toque no texto para corrigir.', false, 5000);
+    else if (!silencioso) status(ws.length + ' palavras na legenda.' + txtLimpeza(limpo) + ' Toque no texto para corrigir.', false, 8000);
     return ws.length > 0;
   } catch (e) { diarioLeg(null); progresso(); console.error(e); reg('legenda FALHOU ao ' + etapa + ': ' + (e?.message || e)); await aviso('A legenda não saiu', 'Parou ao ' + etapa + '.\nDetalhe: ' + (e?.message || e) + (/modelo/.test(etapa) ? '\n\nNa primeira vez o app baixa o modelo de fala. Confira a internet e tente de novo.' : '')); return false; }
 }
@@ -1792,7 +1871,7 @@ async function suportaWebCodecs(e = expCalc()) {
 }
 $('exportar').onclick = () => { if (!P.clipes.length) return status('Adicione os takes primeiro.', true); if (st.exportando) return; parar(); selecionar(null); st.painel === 'exportar' ? fecharPainel() : abrirPainel('exportar'); };
 async function exportarAgora() {
-  if (!P.clipes.length || st.exportando) return; parar(); fecharPainelJa(); st.exportando = true; cancelar = false; const sel = st.sel; st.sel = null;
+  if (!P.clipes.length || st.exportando) return; parar(); fecharPainelJa(); st.exportando = true; cancelar = false; const sel = st.sel; st.sel = null; Object.keys(V).forEach(soltarVideo);   // exporta do original, não da cópia leve
   PL.telaAcesa.pedida = true; PL.telaAcesa(true);   // tela apagada para a exportação no iPhone
   const e = expCalc(), t0 = performance.now(); let info = { ...e, caminho: '', som: null };
   reg('exportação: pedida ' + e.w + 'x' + e.h + ' ' + e.fps + ' qps ' + (e.bps / 1e6).toFixed(1) + ' Mbps, ' + total().toFixed(1) + ' s');
@@ -1810,7 +1889,7 @@ async function exportarAgora() {
     reg('exportação: pronta por ' + info.caminho + ', ' + (blob.size / 1e6).toFixed(1) + ' MB em ' + info.seg.toFixed(0) + ' s · som no arquivo: ' + (conf ? (conf.ok ? 'ok pico ' + conf.pico.toFixed(3) : 'FALHOU ' + (conf.motivo || 'mudo')) : 'não conferido') + ' · mixado: ' + (info.som ? 'pico ' + info.som.pico.toFixed(3) + ', ' + info.som.pacotes + ' pacotes ' + info.som.codec + (info.som.aac ? ' (descrição ' + info.som.aac.descricao + ', ADTS ' + (info.som.aac.adts ? 'sim' : 'não') + ', início ' + info.som.aac.inicio + ')' : '') : 'sem informação') + (info.quadros ? ' · ' + info.quadros + ' quadros, ' + info.buscas + ' buscas' : ''));
     progresso(); mostrarFim(blob, info);
   } catch (err) { console.error(err); reg('exportação FALHOU: ' + (err?.message || err)); progresso(); await aviso('A exportação falhou', String(err?.message || err)); }
-  finally { progresso(); st.exportando = false; st.sel = sel; PL.telaAcesa.pedida = false; PL.telaAcesa(false); ajustarTela(1); irPara(st.t); }
+  finally { progresso(); st.exportando = false; Object.keys(V).forEach(soltarVideo); st.sel = sel; PL.telaAcesa.pedida = false; PL.telaAcesa(false); ajustarTela(1); irPara(st.t); }
 }
 let rvfcOk = true;
 const sigC = document.createElement('canvas'); sigC.width = 16; sigC.height = 16; const sigG = sigC.getContext('2d', { willReadFrequently: true });
