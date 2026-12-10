@@ -15,7 +15,7 @@ const $ = id => document.getElementById(id);
 /* ================= registro de diagnóstico (pedido de Caio, 02/12/2026) =================
    Cada etapa vai, na hora, para um canal reservado (ntfy.sh) que o Claude lê pelo Mac, e fica também no aparelho.
    Só dado técnico: etapa, tempo, memória, tamanho e formato do vídeo, erro. Nunca o vídeo, o nome do arquivo ou o texto da fala. */
-const VERSAO = '202612091930', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
+const VERSAO = '202612092150', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
 function reg(msg) {
   const l = '[' + VERSAO + ' ' + SESSAO + ' +' + ((Date.now() - T0) / 1000).toFixed(1) + 's] ' + msg; console.log(l);
   try { const a = JSON.parse(localStorage.getItem('ms-video-log') || '[]'); a.push(new Date().toISOString().slice(11, 19) + ' ' + l); localStorage.setItem('ms-video-log', JSON.stringify(a.slice(-80))); } catch {}
@@ -949,15 +949,21 @@ function desenharTL() {
   }
   if (P.ritmo?.ativo) for (const e of P.ritmo.eventos) h += `<i class="rt" style="left:${pad + e.t * pps}px" title="Zoom ${esc(e.w || '')}"></i>`;
   h += `<button class="addcl" id="addFim" style="left:${pad + T * pps + 12}px" title="Adicionar vídeos">${ic('mais')}</button>`;
+  // Caio 09/12/2026 21:30: textos sobrepostos no tempo ficavam um em cima do outro na mesma faixa. Cada texto vai para a
+  // primeira faixa livre; legenda, música e B-roll descem conforme o número de faixas de texto.
+  const FX = 32, faixaFim = [], faixaDe = {};
+  for (const tx of [...P.textos].sort((a, b) => a.de - b.de)) { let k = faixaFim.findIndex(f => f <= tx.de + 1e-3); if (k < 0) { k = faixaFim.length; faixaFim.push(0); } faixaFim[k] = tx.ate; faixaDe[tx.id] = k; }
+  const nTx = Math.max(1, faixaFim.length), yLeg = 84 + nTx * FX, yMus = yLeg + (P.palavras.length ? FX : 0), yBr = yMus + (P.musica ? FX : 0);
+  tli.style.height = (yBr + ((P.camadas || []).length ? FX : 0) + 10) + 'px';
   for (const tx of P.textos) { const sel = st.sel?.tipo === 'texto' && st.sel.id === tx.id;
-    h += `<div class="bloco t${sel ? ' sel' : ''}" data-tipo="texto" data-id="${tx.id}" style="left:${pad + tx.de * pps}px;width:${Math.max(16, (tx.ate - tx.de) * pps)}px">${esc(tx.texto.split('\n')[0]) || 'Texto'}<div class="alca e" data-alca="e"></div><div class="alca d" data-alca="d"></div></div>`; }
+    h += `<div class="bloco t${sel ? ' sel' : ''}" data-tipo="texto" data-id="${tx.id}" style="top:${84 + faixaDe[tx.id] * FX}px;left:${pad + tx.de * pps}px;width:${Math.max(16, (tx.ate - tx.de) * pps)}px">${esc(tx.texto.split('\n')[0]) || 'Texto'}<div class="alca e" data-alca="e"></div><div class="alca d" data-alca="d"></div></div>`; }
   if (P.palavras.length) { const G = grupos(), sel = st.sel?.tipo === 'legenda';
-    for (const g of G) h += `<div class="bloco t leg${sel ? ' sel' : ''}" data-tipo="legenda" style="top:112px;height:18px;padding:2px 6px;font-size:10px;left:${pad + g.de * pps}px;width:${Math.max(6, (g.ate - g.de) * pps - 2)}px">${esc(g.ps.map(w => w.w).join(' '))}</div>`; }
+    for (const g of G) h += `<div class="bloco t leg${sel ? ' sel' : ''}" data-tipo="legenda" style="top:${yLeg}px;height:26px;padding:2px 6px;font-size:10px;left:${pad + g.de * pps}px;width:${Math.max(6, (g.ate - g.de) * pps - 2)}px">${esc(g.ps.map(w => w.w).join(' '))}</div>`; }
   for (const b of P.camadas || []) { const m = M[b.media], sel = st.sel?.tipo === 'broll' && st.sel.id === b.id, w = Math.max(16, (b.ate - b.de) * pps);
     const th = m?.thumbs?.length ? m.thumbs[Math.min(m.thumbs.length - 1, Math.floor(m.thumbs.length * b.ini / Math.max(.1, m.dur)))].src : '';
-    h += `<div class="bloco b${sel ? ' sel' : ''}" data-tipo="broll" data-id="${b.id}" style="left:${pad + b.de * pps}px;width:${w}px">${th ? `<img src="${th}" alt="">` : ''}<span>B-roll · ${fmt(b.ate - b.de)}s</span><div class="alca e" data-alca="e"></div><div class="alca d" data-alca="d"></div></div>`; }
+    h += `<div class="bloco b${sel ? ' sel' : ''}" data-tipo="broll" data-id="${b.id}" style="top:${yBr}px;left:${pad + b.de * pps}px;width:${w}px">${th ? `<img src="${th}" alt="">` : ''}<span>B-roll · ${fmt(b.ate - b.de)}s</span><div class="alca e" data-alca="e"></div><div class="alca d" data-alca="d"></div></div>`; }
   if (P.musica) { const mu = P.musica, sel = st.sel?.tipo === 'musica';
-    h += `<div class="bloco m${sel ? ' sel' : ''}" data-tipo="musica" style="top:132px;height:18px;padding:2px 18px;font-size:10px;left:${pad + mu.de * pps}px;width:${Math.max(16, mu.dur * pps)}px">♪ ${esc(M[mu.media]?.nome || 'música')}<div class="alca e" data-alca="e"></div><div class="alca d" data-alca="d"></div></div>`; }
+    h += `<div class="bloco m${sel ? ' sel' : ''}" data-tipo="musica" style="top:${yMus}px;height:26px;padding:4px 26px;font-size:11px;left:${pad + mu.de * pps}px;width:${Math.max(16, mu.dur * pps)}px">♪ ${esc(M[mu.media]?.nome || 'música')}<div class="alca e" data-alca="e"></div><div class="alca d" data-alca="d"></div></div>`; }
   tli.innerHTML = h;
   $('addFim').onclick = () => { inserirEm = null; $('arqMais').click(); };
   rolarTL(st.t);
@@ -967,13 +973,17 @@ let arrasteTL = null;
 tli.addEventListener('pointerdown', e => {
   const tr = e.target.closest('[data-tr]'); if (tr) { selecionar({ tipo: 'clipe', id: tr.dataset.tr }); abrirPainel('transicao'); return; }
   const b = e.target.closest('.bloco'); if (!b) return;
-  const tipo = b.dataset.tipo, alca = e.target.dataset.alca, id = b.dataset.id;
+  const tipo = b.dataset.tipo, id = b.dataset.id; let alca = e.target.dataset.alca;
+  // Caio 09/12/2026 21:30: difícil de pegar a barrinha. Borda vale em 24 px para dentro (bloco curto: um terço de cada lado).
+  if (!alca && tipo !== 'legenda') { const r = b.getBoundingClientRect(), zona = Math.min(24, r.width / 3), x = e.clientX - r.left;
+    if (x <= zona) alca = 'e'; else if (x >= r.width - zona) alca = 'd'; }
   const obj = tipo === 'clipe' ? P.clipes.find(c => c.id === id) : tipo === 'texto' ? P.textos.find(t => t.id === id) : tipo === 'broll' ? (P.camadas || []).find(b => b.id === id) : tipo === 'musica' ? P.musica : null;
   const jaSel = st.sel && st.sel.tipo === tipo && (tipo === 'legenda' || tipo === 'musica' || st.sel.id === id);
   if (!jaSel) { selecionar(tipo === 'legenda' ? { tipo } : tipo === 'musica' ? { tipo } : { tipo, id }); if (tipo === 'legenda') abrirPainel('legenda'); }
-  if (!obj || (!alca && tipo === 'clipe') || (!jaSel && !alca)) return;
+  const livre = tipo === 'texto' || tipo === 'broll' || tipo === 'musica';   // essas faixas não rolam a linha do tempo: arrastam direto
+  if (!obj || (!alca && tipo === 'clipe') || (tipo === 'clipe' && !jaSel) || (!livre && !jaSel && !alca)) return;
   e.preventDefault(); tl.style.touchAction = 'none';
-  arrasteTL = { x0: e.clientX, obj, tipo, alca, orig: JSON.parse(JSON.stringify(obj)), id: e.pointerId, mexeu: false };
+  arrasteTL = { x0: e.clientX, obj, tipo, alca, orig: JSON.parse(JSON.stringify(obj)), id: e.pointerId, mexeu: false, el: b, l0: parseFloat(b.style.left), w0: b.offsetWidth, ult: 0 };
   b.setPointerCapture && b.setPointerCapture(e.pointerId);
 });
 window.addEventListener('pointermove', e => {
@@ -995,10 +1005,18 @@ window.addEventListener('pointermove', e => {
     if (a.alca === 'e') { const d = clamp(dt, -g.ini, g.dur - .5); o.ini = g.ini + d; o.de = Math.max(0, g.de + d); o.dur = g.dur - d; }
     else if (a.alca === 'd') o.dur = clamp(g.dur + dt, .5, md - o.ini);
     else o.de = Math.max(0, g.de + dt); }
-  desenharTLDepois();
+  if (!a.raf) a.raf = requestAnimationFrame(() => { a.raf = 0; posicionarArrasto(a); });
 });
-function prevAlca(c, ts, broll) { if (ehAD(c)) return; const v = videoDe(c); if (v.seeking || v.readyState < 1) { c._alca = ts; return; } v.currentTime = ts; v.onseeked = () => { v.onseeked = () => pedirDesenho(); const L = broll ? { ini: c.de } : layout().find(l => l.c.id === c.id); if (L) { st.t = L.ini + (ts - c.ini) / (c.vel || 1); desenhar(); } }; }
-window.addEventListener('pointerup', e => { const a = arrasteTL; if (!a || e.pointerId !== a.id) return; arrasteTL = null; tl.style.touchAction = '';
+function posicionarArrasto(a) { const o = a.obj, g = a.orig, pps = st.pps, el = a.el; if (!el || !el.isConnected) return desenharTLDepois();
+  let de, dur;
+  if (a.tipo === 'texto' || a.tipo === 'broll') { de = o.de; dur = o.ate - o.de; }
+  else if (a.tipo === 'musica') { de = o.de; dur = o.dur; }
+  else { const d0 = (g.fim - g.ini) / (g.vel || 1), d1 = (o.fim - o.ini) / (o.vel || 1); el.style.width = Math.max(8, a.w0 + (d1 - d0) * pps) + 'px';
+    if (a.alca === 'e' && !ehAD(o)) el.style.transform = ''; pedirDesenho(); return; }
+  el.style.left = (pad + de * pps) + 'px'; el.style.width = Math.max(16, dur * pps) + 'px'; pedirDesenho(); }
+function prevAlca(c, ts, broll) { const ag = performance.now(); if (prevAlca.ult && ag - prevAlca.ult < 90) { clearTimeout(prevAlca.t); prevAlca.t = setTimeout(() => prevAlca(c, ts, broll), 95); return; } prevAlca.ult = ag; prevAlca0(c, ts, broll); }
+function prevAlca0(c, ts, broll) { if (ehAD(c)) return; const v = videoDe(c); if (v.seeking || v.readyState < 1) { c._alca = ts; return; } v.currentTime = ts; v.onseeked = () => { v.onseeked = () => pedirDesenho(); const L = broll ? { ini: c.de } : layout().find(l => l.c.id === c.id); if (L) { st.t = L.ini + (ts - c.ini) / (c.vel || 1); desenhar(); } }; }
+window.addEventListener('pointerup', e => { const a = arrasteTL; if (!a || e.pointerId !== a.id) return; arrasteTL = null; tl.style.touchAction = ''; if (a.raf) cancelAnimationFrame(a.raf);
   if (a.mexeu) { commit(); desenharTL(); irPara(st.t); atualizarPainel(); } });
 window.addEventListener('pointercancel', () => { arrasteTL = null; tl.style.touchAction = ''; });
 tl.addEventListener('click', e => { if (!e.target.closest('.bloco,.trans,.addcl') && st.sel) selecionar(null); });
