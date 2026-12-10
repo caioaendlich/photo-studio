@@ -15,7 +15,7 @@ const $ = id => document.getElementById(id);
 /* ================= registro de diagnóstico (pedido de Caio, 02/12/2026) =================
    Cada etapa vai, na hora, para um canal reservado (ntfy.sh) que o Claude lê pelo Mac, e fica também no aparelho.
    Só dado técnico: etapa, tempo, memória, tamanho e formato do vídeo, erro. Nunca o vídeo, o nome do arquivo ou o texto da fala. */
-const VERSAO = '202612100023', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
+const VERSAO = '202612100202', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
 function reg(msg) {
   const l = '[' + VERSAO + ' ' + SESSAO + ' +' + ((Date.now() - T0) / 1000).toFixed(1) + 's] ' + msg; console.log(l);
   try { const a = JSON.parse(localStorage.getItem('ms-video-log') || '[]'); a.push(new Date().toISOString().slice(11, 19) + ' ' + l); localStorage.setItem('ms-video-log', JSON.stringify(a.slice(-80))); } catch {}
@@ -1374,7 +1374,7 @@ $('painel').addEventListener('click', e => {
     else if (q === 'padrao') { return abrirPainel('padrao'); }
     else if (q === 'ritmo') { PD.gerarRitmo(P, layout(), total(), pesoKW); } }
   else if (a === 'respiro') { return $('arqRespiro').click(); }
-  else if (a === 'limparFala') { if (!P.palavras.length) { P.falaLimpa = false; return gerarLegendas(); } return status(txtLimpeza(limparFalaAgora()).trim(), false, 7000); }
+  else if (a === 'limparFala') { if (!P.palavras.length) { P.falaLimpa = false; return gerarLegendas(); } progresso('Legendas', 'Ouvindo onde a fala para…', 0); return envelopeDaLinha().then(env => { progresso(); status(txtLimpeza(limparFalaAgora(env)).trim(), false, 7000); }); }
   else if (a === 'cortarPausas') { const n = PD.cortarPausas(P, layout()); limparVideos(); status(n ? n + ' pausa(s) cortada(s). Desfazer volta como estava.' : 'Nenhuma pausa acima de 0,5 s.'); if (P.ritmo?.ativo) PD.gerarRitmo(P, layout(), total(), pesoKW); }
   else if (a === 'rGerar') { PD.gerarRitmo(P, layout(), total(), pesoKW); status(P.ritmo.eventos.length + ' zooms no ritmo.'); }
   else if (a === 'rAqui') { P.ritmo.eventos = P.ritmo.eventos.filter(e => Math.abs(e.t - st.t) >= .3); P.ritmo.eventos.push({ t: st.t, w: '', manual: true }); P.ritmo.eventos.sort((x, y) => x.t - y.t); }
@@ -1420,8 +1420,15 @@ function ouvirNoWorker(audio, cfg) { // Whisper num worker: a memória do modelo
     w.postMessage({ audio, modelo: cfg.modelo, base: new URL('celular/tf/', import.meta.url).href, motor: cfg.motor, semPalavra: !cfg.palavra }, [audio.buffer]);
   });
 }
-function limparFalaAgora() { // pausas de mais de 0,5 s e erros de fala (tentativa repetida, começo abandonado, éé/hum)
-  const r = PD.limparFala(P, layout); P.falaLimpa = true; limparVideos();
+async function envelopeDaLinha() { // som da linha do tempo a 16 kHz, só para achar onde está quieto
+  try { const T = total(), OC = window.OfflineAudioContext || window.webkitOfflineAudioContext; await prepararAudio();
+    const oc = new OC(1, Math.ceil(T * 16000) + 1, 16000); agendarAudio(oc, 0, 0, oc.destination, { semMusica: true }); const sb = await oc.startRendering(); return PD.envelopeDe(sb.getChannelData(0)); }
+  catch (e) { reg('envelope do som falhou: ' + (e?.message || e)); return null; }
+}
+function limparFalaAgora(env) { // pausas de mais de 0,6 s e erros de fala (tentativa repetida, começo abandonado, éé/hum), sempre onde o som está quieto
+  const r = PD.limparFala(P, layout, env); P.falaLimpa = true; limparVideos();
+  for (const x of r.lista || []) reg('corte de erro (' + x.motivo + ') ' + x.iv[0].toFixed(2) + '–' + x.iv[1].toFixed(2) + ' s: "' + x.txt.slice(0, 80) + '"');
+  if (!env) reg('fala limpa sem o envelope do som (cortes só pelas palavras)');
   if (P.ritmo?.ativo) PD.gerarRitmo(P, layout(), total(), pesoKW);
   reg('fala limpa: ' + r.erros + ' erro(s), ' + r.pausas + ' pausa(s)'); commit(); atualizarTudo(); return r;
 }
@@ -1450,7 +1457,7 @@ async function gerarLegendas0({ silencioso = false } = {}) {
     let ws = await ouvirNoWorker(audio, cfg); diarioLeg(null);
     ws = ws.filter(w => w.de < T); ws.forEach(w => { w.ate = Math.min(T, Math.max(w.ate, w.de + .08)); w.w = w.w.replace(/\blazer\b/gi, m => m[0] === 'L' ? 'Laser' : 'laser'); }); ws = corrigirTermos(ws); ws = corrigirVocab(ws); ws = aplicarAprendido(ws);
     P.palavras = ws; P.falaFonte = []; if (!silencioso) progresso(); commit(); irPara(st.t);
-    let limpo = null; if (ws.length && !P.falaLimpa) { limpo = limparFalaAgora(); ws = P.palavras; } ultimaLimpeza = limpo;   // Caio 09/12 23:40: corta pausas e erros sozinho, como o Video Studio
+    let limpo = null; if (ws.length && !P.falaLimpa) { limpo = limparFalaAgora(PD.envelopeDe(audio)); ws = P.palavras; } ultimaLimpeza = limpo;   // Caio 09/12 23:40: corta pausas e erros sozinho, como o Video Studio
     if (!silencioso) { selecionar({ tipo: 'legenda' }); abrirPainel('legenda'); }
     if (!ws.length) await aviso('Não encontrei fala', 'O app ouviu o vídeo, mas não reconheceu palavras. Se há fala clara, tente de novo em Legendas com a opção "Mais precisa".');
     else if (!silencioso) status(ws.length + ' palavras na legenda.' + txtLimpeza(limpo) + ' Toque no texto para corrigir.', false, 8000);

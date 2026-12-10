@@ -193,61 +193,91 @@ export function cortarIntervalos(P, L, ivs) {
   return tiros.length;
 }
 
-// Pausas de mais de `min` segundos viram corte seco, com `folga` de respiro de cada lado.
-// Regra do Video Studio (Caio 12/11 e 28/11): corte que tira menos de 0,3 s só cria pulo na imagem; fica sem corte.
-export function cortarPausas(P, L, { min = .5, folga = .12, minTirar = .3 } = {}) {
-  const ws = [...(P.palavras || [])].sort((a, b) => a.de - b.de); if (!ws.length) return 0;
+// ---------- envelope de som (Caio 10/12 02:00: cortava antes da hora, tempo demais e onde não devia) ----------
+// A hora das palavras que o modelo de fala devolve erra por até meio segundo; cortar por ela come o fim e o começo das
+// palavras. Agora todo corte de pausa e de erro só acontece onde o SOM está quieto de verdade (envelope a cada 10 ms).
+export function envelopeDe(audio, sr = 16000) {
+  const passo = Math.round(sr / 100), n = Math.floor(audio.length / passo), r = new Float32Array(n);
+  for (let k = 0; k < n; k++) { let q = 0; for (let i = k * passo, f = i + passo; i < f; i++) q += audio[i] * audio[i]; r[k] = Math.sqrt(q / passo); }
+  const ord = Float32Array.from(r).sort(), ruido = ord[Math.floor(n * .1)] || 0, fala = ord[Math.floor(n * .9)] || 0;
+  return { r, dt: .01, lim: ruido + .12 * (fala - ruido) };
+}
+// trechos quietos (segundos) com pelo menos `min` de duração; ignora estalos de até 40 ms no meio do silêncio
+export function quietos(env, min = .3) {
+  const out = [], { r, dt, lim } = env; let ini = -1, alto = 0;
+  for (let k = 0; k <= r.length; k++) {
+    const q = k < r.length && r[k] < lim;
+    if (q) { if (ini < 0) ini = k; alto = 0; }
+    else if (ini >= 0) { if (k < r.length && ++alto <= 4) continue; const fim = k - alto; if ((fim - ini) * dt >= min) out.push([ini * dt, fim * dt]); ini = -1; alto = 0; }
+  }
+  return out;
+}
+
+// Pausas: todo silêncio de mais de `min` segundos vira corte seco, deixando `antes` de respiro depois da fala e
+// `depois` antes da próxima palavra. Corte que tira menos de 0,3 s fica sem corte (só cria pulo, regra do Video Studio).
+export function cortarPausas(P, L, { min = .6, antes = .18, depois = .14, minTirar = .3, env = null } = {}) {
   const ivs = [];
-  for (const l of L) {
-    const c = l.c; if (c.tipo === 'ad' || c.vol <= 0) continue;
-    const ent = l.i > 0 ? L[l.i - 1].ov : 0, a0 = l.ini + ent, a1 = l.ini + l.d - l.ov;
-    const pw = ws.filter(w => w.ate > l.ini && w.de < l.ini + l.d); if (!pw.length) continue;
-    let cur = a0;
-    for (const w of pw) { if (w.de - cur > min) ivs.push([cur + (cur === a0 ? 0 : folga), w.de - folga]); cur = Math.max(cur, w.ate); }
-    if (a1 - cur > min) ivs.push([cur + folga, a1]);
+  if (env) {
+    for (const [a, b] of quietos(env, min)) { const ia = a < .05 ? 0 : a + antes, ib = b - depois; if (ib - ia >= minTirar) ivs.push([ia, ib]); }
+  } else {   // sem o som (não deveria acontecer): só pelas palavras, com folga maior
+    const ws = [...(P.palavras || [])].sort((x, y) => x.de - y.de); let cur = 0;
+    for (const w of ws) { if (w.de - cur > min + .3) ivs.push([cur + .3, w.de - .3]); cur = Math.max(cur, w.ate); }
   }
   return cortarIntervalos(P, L, ivs.filter(([a, b]) => b - a >= minTirar));
 }
 
-// ---------- erros de fala (Caio, 09/12/2026 23:40: "igual o Video Studio") ----------
-// Mesma regra do Video Studio (Caio 01/11 18:22 e 18:41): quando ele repete a frase até acertar, fica a ÚLTIMA tentativa.
-// Frase = palavras até uma pausa de 0,3 s ou ponto final. Duas frases próximas (até 6 de distância) em que 60% das
-// palavras de 3+ letras da menor aparecem na outra: a de antes sai. Também saem o começo abandonado ("hoje eu vou...
-// hoje eu vou falar") e as hesitações soltas (éé, ãã, hum).
+// ---------- erros de fala ----------
+// Regra do Video Studio (Caio 01/11): quando ele repete a frase até acertar, fica a ÚLTIMA tentativa. Agora mais estrito:
+// só a frase vizinha (ou a seguinte a ela), até 6 s de distância, com 70% das palavras de 3+ letras da menor na outra E
+// na mesma ordem. Assunto repetido no vídeo (laser, pele, tratamento) não basta mais. Começo abandonado ("hoje eu vou...
+// hoje eu vou falar") e éé/hum soltos também saem. O corte cai no meio do silêncio antes e depois; sem silêncio, não corta.
 const normW = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]/g, '');
-const HESITA = new Set(['ee', 'eee', 'eeee', 'aa', 'aaa', 'ahn', 'han', 'hum', 'humm', 'hm', 'hmm', 'uhm', 'uh', 'um', 'umm', 'eh', 'ehh', 'aham']);
-export function frasesDaFala(ws, { pausa = .3 } = {}) {
+const HESITA = new Set(['ee', 'eee', 'eeee', 'aa', 'aaa', 'ahn', 'han', 'hum', 'humm', 'hm', 'hmm', 'uhm', 'uh', 'umm', 'ehh']);
+export function frasesDaFala(ws, { pausa = .35 } = {}) {
   const G = []; let g = null;
   ws.forEach((w, i) => { const ant = ws[i - 1];
     if (!g || w.de - ant.ate > pausa || /[.?!…]["”]?$/.test(ant.w)) { g = { ps: [] }; G.push(g); }
     g.ps.push(w); });
-  for (const x of G) { x.todas = x.ps.map(w => normW(w.w)).filter(Boolean); x.fortes = x.todas.filter(w => w.length > 2); }
+  for (const x of G) { x.todas = x.ps.map(w => normW(w.w)).filter(Boolean); x.fortes = x.todas.filter(w => w.length > 2); x.de = x.ps[0].de; x.ate = x.ps[x.ps.length - 1].ate; }
   return G;
 }
-export function errosDaFala(P) {
+const lcs = (a, b) => { const d = Array(b.length + 1).fill(0); for (const x of a) { let p = 0; for (let j = 1; j <= b.length; j++) { const t = d[j]; d[j] = x === b[j - 1] ? p + 1 : Math.max(d[j], d[j - 1]); p = t; } } return d[b.length]; };
+// meio do maior silêncio entre t0 e t1 (ou null se não houver silêncio de 120 ms)
+function meioQuieto(env, t0, t1, qs) {
+  if (!env) return (t0 + t1) / 2;
+  let best = null; for (const [a, b] of qs) { const x = Math.max(a, t0 - .15), y = Math.min(b, t1 + .15); if (y - x >= .12 && (!best || y - x > best[1] - best[0])) best = [x, y]; }
+  return best ? (best[0] + best[1]) / 2 : null;
+}
+export function errosDaFala(P, env = null) {
   const ws = [...(P.palavras || [])].sort((a, b) => a.de - b.de); if (ws.length < 3) return [];
-  const G = frasesDaFala(ws), sai = new Set(), ivs = [];
-  for (let i = 0; i < G.length; i++) for (let j = i + 1; j < Math.min(G.length, i + 7); j++) {
-    if (sai.has(i)) break; const a = G[i], b = G[j]; if (sai.has(j)) continue;
+  const G = frasesDaFala(ws), sai = new Map(), qs = env ? quietos(env, .12) : [];
+  for (let i = 0; i < G.length - 1; i++) for (let j = i + 1; j <= Math.min(G.length - 1, i + 2); j++) {
+    const a = G[i], b = G[j]; if (b.de - a.ate > 6) break;
     if (a.fortes.length >= 3 && b.fortes.length >= 3) {
-      const curta = a.fortes.length <= b.fortes.length ? a.fortes : b.fortes, outra = new Set(curta === a.fortes ? b.fortes : a.fortes);
-      if (curta.filter(w => outra.has(w)).length / curta.length >= .6) { sai.add(i); break; } }
-    // começo abandonado: a frase inteira é o início da seguinte
-    if (j === i + 1 && a.todas.length >= 2 && a.todas.length < b.todas.length && a.todas.every((w, k) => w === b.todas[k])) { sai.add(i); break; }
+      const [cu, ou] = a.fortes.length <= b.fortes.length ? [a.fortes, b.fortes] : [b.fortes, a.fortes], set = new Set(ou);
+      if (cu.filter(w => set.has(w)).length / cu.length >= .7 && lcs(a.fortes, b.fortes) / cu.length >= .7) { sai.set(i, 'repetida'); break; } }
+    if (j === i + 1 && a.todas.length >= 2 && a.todas.length < b.todas.length && a.todas.every((w, k) => w === b.todas[k])) { sai.set(i, 'começo abandonado'); break; }
   }
-  for (const i of sai) { const g = G[i], ant = G[i - 1], prox = G[i + 1];
-    const a = Math.max(g.ps[0].de - .06, ant ? ant.ps[ant.ps.length - 1].ate + .06 : -1), b = prox ? prox.ps[0].de - .08 : g.ps[g.ps.length - 1].ate + .1;
-    if (b > a) ivs.push([a, b]); }
-  ws.forEach((w, i) => { if (!HESITA.has(normW(w.w)) || G.some((g, k) => sai.has(k) && g.ps.includes(w))) return;
-    const ant = ws[i - 1], prox = ws[i + 1], a = Math.max(w.de - .04, ant ? ant.ate + .03 : -1), b = Math.min(w.ate + .04, prox ? prox.de - .03 : w.ate + .1);
-    if (b > a) ivs.push([a, b]); });
+  const ivs = [];
+  for (const [i, motivo] of sai) { const g = G[i], ant = G[i - 1], prox = G[i + 1];
+    const a = ant ? meioQuieto(env, ant.ate, g.de, qs) : Math.max(0, g.de - .1), b = prox ? meioQuieto(env, g.ate, prox.de, qs) : g.ate + .15;
+    if (a == null || b == null || b - a < .3) continue;
+    ivs.push({ iv: [a, b], motivo, txt: g.ps.map(w => w.w).join(' ') }); }
+  ws.forEach((w, i) => { if (!HESITA.has(normW(w.w)) || [...sai.keys()].some(k => G[k].ps.includes(w))) return;
+    const ant = ws[i - 1], prox = ws[i + 1], a = ant ? meioQuieto(env, ant.ate, w.de, qs) : w.de - .05, b = prox ? meioQuieto(env, w.ate, prox.de, qs) : w.ate + .1;
+    if (a != null && b != null && b - a >= .2) ivs.push({ iv: [a, b], motivo: 'hesitação', txt: w.w }); });
   return ivs;
 }
-// Limpa a fala de uma vez: primeiro os erros (tentativas repetidas e hesitações), depois as pausas.
-export function limparFala(P, layoutFn) {
-  const ivsErro = errosDaFala(P), erros = ivsErro.length ? cortarIntervalos(P, layoutFn(), ivsErro) : 0;
-  const pausas = cortarPausas(P, layoutFn());
-  return { erros: erros ? ivsErro.length : 0, pausas };
+// Limpa a fala: primeiro os erros, depois as pausas. Devolve a lista do que cortou, para o registro.
+export function limparFala(P, layoutFn, env = null) {
+  const er = errosDaFala(P, env), erros = er.length ? cortarIntervalos(P, layoutFn(), er.map(x => x.iv)) : 0;
+  // o envelope é da linha do tempo antiga: refaz o envelope cortando os mesmos trechos
+  let env2 = env; if (env && erros) { const tir = er.map(x => x.iv).sort((x, y) => x[0] - y[0]), keep = []; let k0 = 0;
+    for (const [a, b] of tir) { const ka = Math.round(a / env.dt), kb = Math.round(b / env.dt); if (ka > k0) keep.push(env.r.subarray(k0, ka)); k0 = Math.max(k0, kb); }
+    keep.push(env.r.subarray(k0)); const r = new Float32Array(keep.reduce((s, x) => s + x.length, 0)); let o = 0; for (const x of keep) { r.set(x, o); o += x.length; }
+    env2 = { ...env, r }; }
+  const antes = (P.palavras || []).length, pausas = cortarPausas(P, layoutFn(), { env: env2 });
+  return { erros: erros ? er.length : 0, pausas, lista: erros ? er : [] };
 }
 
 // ---------- legenda presa ao vídeo de origem (Caio, 07/12/2026 19:38) ----------
