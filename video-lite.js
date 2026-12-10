@@ -15,7 +15,7 @@ const $ = id => document.getElementById(id);
 /* ================= registro de diagnóstico (pedido de Caio, 02/12/2026) =================
    Cada etapa vai, na hora, para um canal reservado (ntfy.sh) que o Claude lê pelo Mac, e fica também no aparelho.
    Só dado técnico: etapa, tempo, memória, tamanho e formato do vídeo, erro. Nunca o vídeo, o nome do arquivo ou o texto da fala. */
-const VERSAO = '202612100235', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
+const VERSAO = '202612100236', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
 function reg(msg) {
   const l = '[' + VERSAO + ' ' + SESSAO + ' +' + ((Date.now() - T0) / 1000).toFixed(1) + 's] ' + msg; console.log(l);
   try { const a = JSON.parse(localStorage.getItem('ms-video-log') || '[]'); a.push(new Date().toISOString().slice(11, 19) + ' ' + l); localStorage.setItem('ms-video-log', JSON.stringify(a.slice(-80))); } catch {}
@@ -1411,7 +1411,8 @@ const motorAtual = () => { const f = (location.search.match(/[?&]motor=(\d)/) ||
 function ouvirNoWorker(audio, cfg) { // Whisper num worker: a memória do modelo volta inteira ao terminar
   return new Promise((ok, falha) => {
     let w; try { w = new Worker(new URL('celular/legenda-worker.js', import.meta.url), { type: 'module' }); } catch (e) { return falha(e); }
-    const fim = (f, v) => { try { w.terminate(); } catch {} f(v); };
+    const fim = (f, v) => { aoCancelar = null; try { w.terminate(); } catch {} f(v); };
+    aoCancelar = () => fim(falha, new Error('cancelado'));
     w.onerror = e => fim(falha, new Error('worker: ' + (e.message || 'não abriu')));
     w.onmessage = ev => { const d = ev.data;
       if (d.baixando !== undefined) return progresso('Legendas', 'Baixando o modelo de fala (só na primeira vez)…', d.baixando);
@@ -1473,7 +1474,7 @@ async function gerarLegendas0({ silencioso = false } = {}) {
     if (!ws.length) await aviso('Não encontrei fala', 'O app ouviu o vídeo, mas não reconheceu palavras. Se há fala clara, tente de novo em Legendas com a opção "Mais precisa".');
     else if (!silencioso) status(ws.length + ' palavras na legenda.' + txtLimpeza(limpo) + ' Toque no texto para corrigir.', false, 8000);
     return ws.length > 0;
-  } catch (e) { diarioLeg(null); progresso(); console.error(e); reg('legenda FALHOU ao ' + etapa + ': ' + (e?.message || e)); await aviso('A legenda não saiu', 'Parou ao ' + etapa + '.\nDetalhe: ' + (e?.message || e) + (/modelo/.test(etapa) ? '\n\nNa primeira vez o app baixa o modelo de fala. Confira a internet e tente de novo.' : '')); return false; }
+  } catch (e) { diarioLeg(null); progresso(); if (e?.message === 'cancelado') { reg('legenda cancelada'); status('Legenda cancelada.'); return false; } console.error(e); reg('legenda FALHOU ao ' + etapa + ': ' + (e?.message || e)); await aviso('A legenda não saiu', 'Parou ao ' + etapa + '.\nDetalhe: ' + (e?.message || e) + (/modelo/.test(etapa) ? '\n\nNa primeira vez o app baixa o modelo de fala. Confira a internet e tente de novo.' : '')); return false; }
 }
 // Termos do consultório que o modelo de fala pequeno erra (Caio, 07/12/2026: "bar e HD" no lugar de Body HD).
 // Cada regra troca uma sequência de palavras por outra, mantendo o tempo da primeira à última palavra trocada.
@@ -1705,11 +1706,12 @@ function trechosRapidos(medias, ritmo, alvo) {
    borrado, o tremido brusco e o parado demais. Se a análise falhar, cai na distribuição espalhada. */
 async function analisarTake(m) {
   if (m.an) return m.an; const salvo = P.rapido?.an?.[m.id]; if (salvo) return (m.an = salvo);
-  const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = m.url;
+  const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = m.prox || m.url;   // a cópia de trabalho busca rápido; o 4K levava até 1,5 s por quadro
   await new Promise((ok, no) => { v.onloadeddata = ok; v.onerror = () => no(new Error('vídeo não abriu')); setTimeout(ok, 4000); });
   const cw = 54, ch = 96, c = document.createElement('canvas'); c.width = cw; c.height = ch; const g = c.getContext('2d', { willReadFrequently: true });
   const passo = 1 / 3, ts = [], nit = [], mov = []; let ant = null;
   for (let t = .15; t < m.dur - .1; t += passo) {
+    if (cancelar) { v.removeAttribute('src'); v.load(); throw new Error('cancelado'); }
     v.currentTime = t; await new Promise(ok => { const f = () => { v.removeEventListener('seeked', f); ok(); }; v.addEventListener('seeked', f); setTimeout(f, 1500); });
     g.drawImage(v, 0, 0, cw, ch); const d = g.getImageData(0, 0, cw, ch).data, y = new Float32Array(cw * ch);
     for (let i = 0; i < cw * ch; i++) y[i] = .299 * d[i * 4] + .587 * d[i * 4 + 1] + .114 * d[i * 4 + 2];
@@ -1739,13 +1741,14 @@ function melhoresJanelas(m, an, durs) {
   return ok.sort((x, y) => x.ini - y.ini).map(o => ({ media: m, ini: o.ini, fim: o.fim }));
 }
 async function trechosInteligentes(medias, ritmo, alvo) {
+  cancelar = false;
   const base = trechosRapidos(medias, ritmo, alvo), out = [];   // quantos trechos e de que tamanho, por take, vêm da conta espalhada
   for (let i = 0; i < medias.length; i++) {
     const m = medias[i], meus = base.filter(x => x.media === m); if (!meus.length) continue;
     progresso('Escolhendo os melhores trechos', 'Olhando o take ' + (i + 1) + ' de ' + medias.length + '…', i / medias.length);
     try { const ta = Date.now(), an = await analisarTake(m); reg('rápido: take ' + (i + 1) + ' analisado · ' + an.ts.length + ' quadros · ' + ((Date.now() - ta) / 1000).toFixed(1) + 's'); const j = melhoresJanelas(m, an, meus.map(x => +(x.fim - x.ini).toFixed(3)));
       out.push(...(j.length === meus.length ? j : meus)); }
-    catch (e) { reg('procedimento rápido: análise falhou no take ' + (i + 1) + ': ' + (e?.message || e)); out.push(...meus); }
+    catch (e) { if (e?.message === 'cancelado') { progresso(); throw e; } reg('procedimento rápido: análise falhou no take ' + (i + 1) + ': ' + (e?.message || e)); out.push(...meus); }
   }
   progresso(); return out;
 }
@@ -1757,7 +1760,7 @@ async function montarRapido(ritmo, alvo, modo = 'inteligente') {
   reg('rápido: início · ritmo ' + ritmo + ' · alvo ' + alvo + ' · modo ' + modo + ' · takes ' + ids.length + ' (' + ids.map(id => (M[id].dur || 0).toFixed(1) + 's').join(', ') + ')');
   const t0 = Date.now(); let tr;
   try { tr = modo === 'inteligente' ? await trechosInteligentes(ids.map(id => M[id]), ritmo, alvo) : trechosRapidos(ids.map(id => M[id]), ritmo, alvo); }
-  catch (e) { progresso(); reg('rápido: ERRO na escolha · ' + (e?.message || e)); return status('Não consegui montar: ' + (e?.message || e), true); }
+  catch (e) { progresso(); if (e?.message === 'cancelado') { reg('rápido: cancelado'); return status('Montagem cancelada. Nada mudou.'); } reg('rápido: ERRO na escolha · ' + (e?.message || e)); return status('Não consegui montar: ' + (e?.message || e), true); }
   reg('rápido: ' + tr.length + ' trechos em ' + ((Date.now() - t0) / 1000).toFixed(1) + 's · ' + tr.map(x => x.ini.toFixed(1) + '-' + x.fim.toFixed(1)).join(' '));
   if (!tr.length) return status('Os takes são curtos demais para cortar nesse ritmo.', true);
   P.clipes = tr.map(x => ({ id: novoId('c'), media: x.media.id, ini: x.ini, fim: x.fim, vel: 1, vol: 0, fIn: 0, fOut: 0, modo: 'preencher', fundo: 'video', zoom: 1, x: 0, y: 0, rot: 0, adj: { ...ZERO }, look: 0, tr: { tipo: 'nenhuma', d: .5 } }));
@@ -1880,7 +1883,9 @@ function aviso(tit, txt, botoes = [['OK', null, true]]) {
 /* ================= exportar ================= */
 let cancelar = false;
 function progresso(tit, txt, p) { const el = $('prog'); if (tit === undefined) { el.hidden = true; return; } el.hidden = false; $('progTit').textContent = tit; $('progTxt').textContent = txt || ''; $('progBar').style.width = Math.round((p || 0) * 100) + '%'; }
-$('progCancel').onclick = () => { cancelar = true; };
+// Cancelar vale para tudo que mostra a barra (Caio 10/12 02:35: só a exportação obedecia): legenda, montagem rápida, espera da cópia.
+let aoCancelar = null;
+$('progCancel').onclick = () => { cancelar = true; reg('cancelar tocado'); const f = aoCancelar; aoCancelar = null; if (f) f(); };
 async function carregarFontes() { const usadas = new Set([...P.textos.map(t => t.fonte), P.palavras.length ? (P.leg.estilo === 'editorial' ? 8 : P.leg.fonte) : null].filter(v => v !== null));
   await Promise.all([...usadas].map(i => document.fonts.load(fonteCss(i, 60)).catch(() => {}))); }
 /* Opções de exportação (pedido de Caio, 02/12/2026). Padrão: Full HD, 60 quadros por segundo, bitrate alto. */
@@ -1903,7 +1908,7 @@ $('exportar').onclick = () => { if (!P.clipes.length) return status('Adicione os
 async function exportarAgora() {
   if (!P.clipes.length || st.exportando) return; parar(); fecharPainelJa(); st.exportando = true; cancelar = false; const sel = st.sel; st.sel = null; Object.keys(V).forEach(soltarVideo);
   { const precisa = () => [...P.clipes, ...(P.camadas || [])].map(c => M[c.media]).filter(m => m && !m.imagem && !m.prox && (filaLeve.includes(m) || m._fazendoLeve));
-    const t0l = performance.now(); while (precisa().length && performance.now() - t0l < 180000) { progresso('Exportando', 'Preparando a cópia de trabalho do vídeo…', 0); await new Promise(r => setTimeout(r, 500)); }
+    const t0l = performance.now(); while (precisa().length && !cancelar && performance.now() - t0l < 180000) { progresso('Exportando', 'Preparando a cópia de trabalho do vídeo…', 0); await new Promise(r => setTimeout(r, 500)); }
     if (precisa().length) reg('exportação: cópia de trabalho não ficou pronta, exportando do original'); }
   PL.telaAcesa.pedida = true; PL.telaAcesa(true);   // tela apagada para a exportação no iPhone
   const e = expCalc(), t0 = performance.now(); let info = { ...e, caminho: '', som: null };
