@@ -15,7 +15,7 @@ const $ = id => document.getElementById(id);
 /* ================= registro de diagnóstico (pedido de Caio, 02/12/2026) =================
    Cada etapa vai, na hora, para um canal reservado (ntfy.sh) que o Claude lê pelo Mac, e fica também no aparelho.
    Só dado técnico: etapa, tempo, memória, tamanho e formato do vídeo, erro. Nunca o vídeo, o nome do arquivo ou o texto da fala. */
-const VERSAO = '202612100202', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
+const VERSAO = '202612100235', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
 function reg(msg) {
   const l = '[' + VERSAO + ' ' + SESSAO + ' +' + ((Date.now() - T0) / 1000).toFixed(1) + 's] ' + msg; console.log(l);
   try { const a = JSON.parse(localStorage.getItem('ms-video-log') || '[]'); a.push(new Date().toISOString().slice(11, 19) + ' ' + l); localStorage.setItem('ms-video-log', JSON.stringify(a.slice(-80))); } catch {}
@@ -1065,7 +1065,7 @@ tli.addEventListener('pointerdown', e => {
   if (!obj || (!alca && tipo === 'clipe') || (tipo === 'clipe' && !jaSel) || (!livre && !jaSel && !alca)) return;
   e.preventDefault(); tl.style.touchAction = 'none';
   arrasteTL = { x0: e.clientX, obj, tipo, alca, orig: JSON.parse(JSON.stringify(obj)), id: e.pointerId, mexeu: false, el: b, l0: parseFloat(b.style.left), w0: b.offsetWidth, ult: 0 };
-  b.setPointerCapture && b.setPointerCapture(e.pointerId);
+  try { b.setPointerCapture && b.setPointerCapture(e.pointerId); } catch {}   // Safari às vezes já soltou o dedo (InvalidStateError)
 });
 window.addEventListener('pointermove', e => {
   const a = arrasteTL; if (!a || e.pointerId !== a.id) return;
@@ -1374,7 +1374,9 @@ $('painel').addEventListener('click', e => {
     else if (q === 'padrao') { return abrirPainel('padrao'); }
     else if (q === 'ritmo') { PD.gerarRitmo(P, layout(), total(), pesoKW); } }
   else if (a === 'respiro') { return $('arqRespiro').click(); }
-  else if (a === 'limparFala') { if (!P.palavras.length) { P.falaLimpa = false; return gerarLegendas(); } progresso('Legendas', 'Ouvindo onde a fala para…', 0); return envelopeDaLinha().then(env => { progresso(); status(txtLimpeza(limparFalaAgora(env)).trim(), false, 7000); }); }
+  else if (a === 'limparFala') { const junt = juntarPedacos(); if (junt) reg('limpar a fala: ' + junt + ' corte(s) antigos desfeitos antes de limpar de novo');
+    if (junt || !P.palavras.length) { commit(); limparVideos(); P.falaLimpa = false; return gerarLegendas(); }
+    progresso('Legendas', 'Ouvindo onde a fala para…', 0); return envelopeDaLinha().then(env => { progresso(); status(txtLimpeza(limparFalaAgora(env)).trim(), false, 7000); }); }
   else if (a === 'cortarPausas') { const n = PD.cortarPausas(P, layout()); limparVideos(); status(n ? n + ' pausa(s) cortada(s). Desfazer volta como estava.' : 'Nenhuma pausa acima de 0,5 s.'); if (P.ritmo?.ativo) PD.gerarRitmo(P, layout(), total(), pesoKW); }
   else if (a === 'rGerar') { PD.gerarRitmo(P, layout(), total(), pesoKW); status(P.ritmo.eventos.length + ' zooms no ritmo.'); }
   else if (a === 'rAqui') { P.ritmo.eventos = P.ritmo.eventos.filter(e => Math.abs(e.t - st.t) >= .3); P.ritmo.eventos.push({ t: st.t, w: '', manual: true }); P.ritmo.eventos.sort((x, y) => x.t - y.t); }
@@ -1419,6 +1421,15 @@ function ouvirNoWorker(audio, cfg) { // Whisper num worker: a memória do modelo
       if (d.erro) fim(falha, new Error(d.erro)); };
     w.postMessage({ audio, modelo: cfg.modelo, base: new URL('celular/tf/', import.meta.url).href, motor: cfg.motor, semPalavra: !cfg.palavra }, [audio.buffer]);
   });
+}
+// Caio 10/12 02:35: o Desfazer não volta cortes feitos antes de fechar o app. "Limpar a fala" agora junta de novo os pedaços
+// que a limpeza criou (mesmo take, id com sufixo 'p'), refaz a legenda e limpa outra vez com a regra nova.
+function juntarPedacos() {
+  const out = []; let n = 0;
+  for (const c of P.clipes) { const u = out[out.length - 1];
+    if (u && c.media === u.media && String(c.id).startsWith(String(u.id) + 'p') && c.ini >= u.fim - .01 && (c.vel || 1) === (u.vel || 1)) { u.fim = c.fim; u.fOut = c.fOut; u.tr = c.tr; n++; }
+    else out.push(c); }
+  if (n) P.clipes = out; return n;
 }
 async function envelopeDaLinha() { // som da linha do tempo a 16 kHz, só para achar onde está quieto
   try { const T = total(), OC = window.OfflineAudioContext || window.webkitOfflineAudioContext; await prepararAudio();
