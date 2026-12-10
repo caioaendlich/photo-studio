@@ -15,7 +15,7 @@ const $ = id => document.getElementById(id);
 /* ================= registro de diagnóstico (pedido de Caio, 02/12/2026) =================
    Cada etapa vai, na hora, para um canal reservado (ntfy.sh) que o Claude lê pelo Mac, e fica também no aparelho.
    Só dado técnico: etapa, tempo, memória, tamanho e formato do vídeo, erro. Nunca o vídeo, o nome do arquivo ou o texto da fala. */
-const VERSAO = '202612092344', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
+const VERSAO = '202612092355', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
 function reg(msg) {
   const l = '[' + VERSAO + ' ' + SESSAO + ' +' + ((Date.now() - T0) / 1000).toFixed(1) + 's] ' + msg; console.log(l);
   try { const a = JSON.parse(localStorage.getItem('ms-video-log') || '[]'); a.push(new Date().toISOString().slice(11, 19) + ' ' + l); localStorage.setItem('ms-video-log', JSON.stringify(a.slice(-80))); } catch {}
@@ -284,7 +284,7 @@ async function rodarMiniaturas() {
 function videoDe(c) {
   let v = V[c.id];
   if (!v) { v = document.createElement('video'); v.playsInline = true; v.setAttribute('playsinline', ''); v.muted = true; v.preload = 'auto';
-    v.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover'; v.src = (!st.exportando && M[c.media].prox) || M[c.media].url; caixaVideos.appendChild(v); v.load(); v.onseeked = () => pedirDesenho();
+    v.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover'; v.src = M[c.media].prox || M[c.media].url; caixaVideos.appendChild(v); v.load(); v.onseeked = () => pedirDesenho();
     v.addEventListener('loadeddata', () => { const l = [...camadas(st.t), ...brollsEm(st.t)].find(l => l.c.id === c.id); if (l && !st.tocando) v.currentTime = l.local; pedirDesenho(); }); V[c.id] = v; }
   return v;
 }
@@ -326,18 +326,19 @@ function carregarMp4box() { return mp4boxP ||= new Promise((ok, no) => { if (win
 /* ---------- cópia leve para a prévia (Caio, 09/12/2026 23:40) ----------
    Vídeo 4K HEVC do iPhone: depois de cortar o começo, a prévia travava, o som descolava da imagem e tudo ficava lento.
    O aparelho não decodifica 4K no ritmo da prévia, e cada busca no meio do arquivo custa caro. Agora, ao importar, o app
-   faz uma cópia de até 1280 px em H.264 com quadro-chave a cada 0,5 s, só para a prévia e a linha do tempo. A exportação
-   continua usando o arquivo original, na qualidade cheia. Se o aparelho não tiver WebCodecs ou a cópia falhar, a prévia
+   faz uma cópia de trabalho em H.264 (até 1920 px, o tamanho da exportação, ~14 Mbps) com quadro-chave a cada 0,5 s.
+   Prévia e exportação usam essa cópia: a exportação busca quadro a quadro, e no 4K HEVC original a busca não terminava
+   a tempo e o arquivo saía com quadros repetidos (fps baixíssimo, Caio 09/12 23:53). Se o aparelho não tiver WebCodecs ou a cópia falhar, a prévia
    segue com o original, como antes. */
 const filaLeve = []; let leveRodando = false;
 function pedirLeve(m) { if (!m || m.imagem || m.prox || filaLeve.includes(m)) return; filaLeve.push(m); rodarLeve(); }
 async function rodarLeve() {
   if (leveRodando) return; leveRodando = true;
   while (filaLeve.length) { const m = filaLeve.shift(); if (!M[m.id] || m.prox) continue;
-    while (miniRodando || storyRodando || st.exportando || legRodando) await new Promise(r => setTimeout(r, 400));   // não disputa memória com legenda, story e exportação
+    while (miniRodando || storyRodando || legRodando) await new Promise(r => setTimeout(r, 400));   // não disputa memória com legenda, story e exportação
     const t0 = performance.now();
-    try { const url = await criarLeve(m); if (url) { m.prox = url; reg('cópia leve pronta: ' + m.nome + ' em ' + ((performance.now() - t0) / 1000).toFixed(1) + ' s'); trocarParaLeve(m); } }
-    catch (e) { reg('cópia leve não saiu (' + m.nome + '): ' + (e?.message || e) + '. A prévia segue com o original.'); } }
+    m._fazendoLeve = true; try { const url = await criarLeve(m); if (url) { m.prox = url; reg('cópia leve pronta: ' + m.nome + ' em ' + ((performance.now() - t0) / 1000).toFixed(1) + ' s'); trocarParaLeve(m); } }
+    catch (e) { reg('cópia leve não saiu (' + m.nome + '): ' + (e?.message || e) + '. A prévia segue com o original.'); } finally { m._fazendoLeve = false; } }
   leveRodando = false;
 }
 function trocarParaLeve(m) { // reabre os vídeos desta mídia com a cópia leve (no play, espera parar)
@@ -347,7 +348,7 @@ function trocarParaLeve(m) { // reabre os vídeos desta mídia com a cópia leve
 }
 async function criarLeve(m) {
   if (typeof VideoDecoder === 'undefined' || typeof VideoEncoder === 'undefined' || typeof VideoFrame === 'undefined') return null;
-  if (Math.max(m.vw || 0, m.vh || 0) <= 1280) return null;   // já é leve
+  if (Math.max(m.vw || 0, m.vh || 0) <= 1920 && !/hevc|hvc1|hev1/i.test(m.file?.type || '') && (m.file?.size || 0) / Math.max(1, m.dur) < 2.5e6) return null;   // já é leve
   const MP4Box = await carregarMp4box(), f = MP4Box.createFile(), file = m.file; let info = null, erro = null;
   f.onError = e => { erro = new Error(String(e)); }; f.onReady = i => { info = i; };
   const PED = 1 << 20; let pos = 0, voltas = 0;
@@ -363,12 +364,12 @@ async function criarLeve(m) {
   let giro = a === 0 && b > 0 ? 90 : a === 0 && b < 0 ? 270 : a < 0 ? 180 : 0;
   const cw = vt.video.width, ch = vt.video.height, deitado = giro % 180 !== 0;
   if (m.vw && m.vh && ((m.vw > m.vh) !== ((deitado ? ch : cw) > (deitado ? cw : ch)))) giro = (giro + 90) % 360;   // confere com o que o Safari mostra
-  const dw = giro % 180 ? ch : cw, dh = giro % 180 ? cw : ch, k = 1280 / Math.max(dw, dh), tw = Math.round(dw * k / 2) * 2, th = Math.round(dh * k / 2) * 2;
+  const dw = giro % 180 ? ch : cw, dh = giro % 180 ? cw : ch, k = Math.min(1, 1920 / Math.max(dw, dh)), tw = Math.round(dw * k / 2) * 2, th = Math.round(dh * k / 2) * 2;
   const fps = clamp(vt.nb_samples / (vt.duration / vt.timescale), 15, 60);
-  let ecfg = null; for (const codec of ['avc1.640028', 'avc1.4D0028', 'avc1.42E028', 'avc1.42E01F']) { const c = { codec, width: tw, height: th, bitrate: 4e6, framerate: fps, latencyMode: 'realtime', avc: { format: 'avc' } };
+  let ecfg = null; for (const codec of ['avc1.640033', 'avc1.64002A', 'avc1.640028', 'avc1.4D0028', 'avc1.42E028']) { const c = { codec, width: tw, height: th, bitrate: Math.round(14e6 * fps / 30 * tw * th / (1080 * 1920)), framerate: fps, avc: { format: 'avc' } };
     try { if ((await VideoEncoder.isConfigSupported(c)).supported) { ecfg = c; break; } } catch {} }
   if (!ecfg) throw new Error('o aparelho não codifica H.264 ' + tw + 'x' + th);
-  const mux = new Muxer({ target: new ArrayBufferTarget(), video: { codec: 'avc', width: tw, height: th, frameRate: fps }, fastStart: 'in-memory', firstTimestampBehavior: 'offset' });
+  const mux = new Muxer({ target: new ArrayBufferTarget(), video: { codec: 'avc', width: tw, height: th, frameRate: Math.round(fps) }, fastStart: 'in-memory', firstTimestampBehavior: 'offset' });   // o muxer só aceita qps inteiro (30.002 do iPhone derrubava a cópia)
   let falha = null, nOut = 0; const tela = new OffscreenCanvas(tw, th), g = tela.getContext('2d');
   const ve = new VideoEncoder({ output: (c, md) => mux.addVideoChunk(c, md), error: e => falha = e }); ve.configure(ecfg);
   const chave = Math.max(1, Math.round(fps / 2));   // quadro-chave a cada 0,5 s: busca rápida ao cortar
@@ -1871,7 +1872,10 @@ async function suportaWebCodecs(e = expCalc()) {
 }
 $('exportar').onclick = () => { if (!P.clipes.length) return status('Adicione os takes primeiro.', true); if (st.exportando) return; parar(); selecionar(null); st.painel === 'exportar' ? fecharPainel() : abrirPainel('exportar'); };
 async function exportarAgora() {
-  if (!P.clipes.length || st.exportando) return; parar(); fecharPainelJa(); st.exportando = true; cancelar = false; const sel = st.sel; st.sel = null; Object.keys(V).forEach(soltarVideo);   // exporta do original, não da cópia leve
+  if (!P.clipes.length || st.exportando) return; parar(); fecharPainelJa(); st.exportando = true; cancelar = false; const sel = st.sel; st.sel = null; Object.keys(V).forEach(soltarVideo);
+  { const precisa = () => [...P.clipes, ...(P.camadas || [])].map(c => M[c.media]).filter(m => m && !m.imagem && !m.prox && (filaLeve.includes(m) || m._fazendoLeve));
+    const t0l = performance.now(); while (precisa().length && performance.now() - t0l < 180000) { progresso('Exportando', 'Preparando a cópia de trabalho do vídeo…', 0); await new Promise(r => setTimeout(r, 500)); }
+    if (precisa().length) reg('exportação: cópia de trabalho não ficou pronta, exportando do original'); }
   PL.telaAcesa.pedida = true; PL.telaAcesa(true);   // tela apagada para a exportação no iPhone
   const e = expCalc(), t0 = performance.now(); let info = { ...e, caminho: '', som: null };
   reg('exportação: pedida ' + e.w + 'x' + e.h + ' ' + e.fps + ' qps ' + (e.bps / 1e6).toFixed(1) + ' Mbps, ' + total().toFixed(1) + ' s');
