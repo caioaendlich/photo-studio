@@ -15,7 +15,7 @@ const $ = id => document.getElementById(id);
 /* ================= registro de diagnóstico (pedido de Caio, 02/12/2026) =================
    Cada etapa vai, na hora, para um canal reservado (ntfy.sh) que o Claude lê pelo Mac, e fica também no aparelho.
    Só dado técnico: etapa, tempo, memória, tamanho e formato do vídeo, erro. Nunca o vídeo, o nome do arquivo ou o texto da fala. */
-const VERSAO = '202612092355', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
+const VERSAO = '202612100023', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
 function reg(msg) {
   const l = '[' + VERSAO + ' ' + SESSAO + ' +' + ((Date.now() - T0) / 1000).toFixed(1) + 's] ' + msg; console.log(l);
   try { const a = JSON.parse(localStorage.getItem('ms-video-log') || '[]'); a.push(new Date().toISOString().slice(11, 19) + ' ' + l); localStorage.setItem('ms-video-log', JSON.stringify(a.slice(-80))); } catch {}
@@ -258,7 +258,8 @@ async function adicionarMidia(file, guardar = true, idFixo) {
   const m = { id, file, url, nome: file.name || 'vídeo', dur: isFinite(v.duration) && v.duration > 0 ? v.duration : 10, vw: v.videoWidth, vh: v.videoHeight, thumbs: [], buf: undefined };
   M[id] = m; v.remove();
   if (guardar) m.guardando = guardarArquivo('midia:' + id, { file, nome: m.nome }).then(() => true, e => { console.warn('guardar vídeo', e); m.naoGuardou = String(e?.message || e); return false; });
-  filaMiniaturas.push(m); rodarMiniaturas(); pedirLeve(m);
+  if (precisaLeve(m)) { m.thumbsPelaLeve = true; pedirLeve(m); }   // miniaturas saem da mesma leitura da cópia: o 4K é lido uma vez só
+  else { filaMiniaturas.push(m); rodarMiniaturas(); }
   return m;
 }
 const filaMiniaturas = []; let miniRodando = false;
@@ -335,10 +336,10 @@ function pedirLeve(m) { if (!m || m.imagem || m.prox || filaLeve.includes(m)) re
 async function rodarLeve() {
   if (leveRodando) return; leveRodando = true;
   while (filaLeve.length) { const m = filaLeve.shift(); if (!M[m.id] || m.prox) continue;
-    while (miniRodando || storyRodando || legRodando) await new Promise(r => setTimeout(r, 400));   // não disputa memória com legenda, story e exportação
+    while (storyRodando || legRodando) await new Promise(r => setTimeout(r, 400));   // não disputa memória com legenda, story e exportação
     const t0 = performance.now();
-    m._fazendoLeve = true; try { const url = await criarLeve(m); if (url) { m.prox = url; reg('cópia leve pronta: ' + m.nome + ' em ' + ((performance.now() - t0) / 1000).toFixed(1) + ' s'); trocarParaLeve(m); } }
-    catch (e) { reg('cópia leve não saiu (' + m.nome + '): ' + (e?.message || e) + '. A prévia segue com o original.'); } finally { m._fazendoLeve = false; } }
+    m._fazendoLeve = true; let url = null; try { url = await criarLeve(m); if (url) { m.prox = url; reg('cópia leve pronta: ' + m.nome + ' em ' + ((performance.now() - t0) / 1000).toFixed(1) + ' s'); trocarParaLeve(m); } }
+    catch (e) { reg('cópia leve não saiu (' + m.nome + '): ' + (e?.message || e) + '. A prévia segue com o original.'); } finally { m._fazendoLeve = false; if (!url && m.thumbsPelaLeve && M[m.id]) { m.thumbs = []; filaMiniaturas.push(m); rodarMiniaturas(); } } }
   leveRodando = false;
 }
 function trocarParaLeve(m) { // reabre os vídeos desta mídia com a cópia leve (no play, espera parar)
@@ -346,9 +347,10 @@ function trocarParaLeve(m) { // reabre os vídeos desta mídia com a cópia leve
   for (const c of [...P.clipes, ...(P.camadas || [])]) if (c.media === m.id && V[c.id]) soltarVideo(c.id);
   pedirDesenho();
 }
+function precisaLeve(m) { return typeof VideoDecoder !== 'undefined' && typeof VideoEncoder !== 'undefined' && typeof VideoFrame !== 'undefined' && typeof OffscreenCanvas !== 'undefined' && !m.imagem
+  && !(Math.max(m.vw || 0, m.vh || 0) <= 1920 && (m.file?.size || 0) / Math.max(1, m.dur) < 2.5e6); }   // vídeo já leve não precisa de cópia
 async function criarLeve(m) {
-  if (typeof VideoDecoder === 'undefined' || typeof VideoEncoder === 'undefined' || typeof VideoFrame === 'undefined') return null;
-  if (Math.max(m.vw || 0, m.vh || 0) <= 1920 && !/hevc|hvc1|hev1/i.test(m.file?.type || '') && (m.file?.size || 0) / Math.max(1, m.dur) < 2.5e6) return null;   // já é leve
+  if (!precisaLeve(m)) return null;
   const MP4Box = await carregarMp4box(), f = MP4Box.createFile(), file = m.file; let info = null, erro = null;
   f.onError = e => { erro = new Error(String(e)); }; f.onReady = i => { info = i; };
   const PED = 1 << 20; let pos = 0, voltas = 0;
@@ -366,15 +368,23 @@ async function criarLeve(m) {
   if (m.vw && m.vh && ((m.vw > m.vh) !== ((deitado ? ch : cw) > (deitado ? cw : ch)))) giro = (giro + 90) % 360;   // confere com o que o Safari mostra
   const dw = giro % 180 ? ch : cw, dh = giro % 180 ? cw : ch, k = Math.min(1, 1920 / Math.max(dw, dh)), tw = Math.round(dw * k / 2) * 2, th = Math.round(dh * k / 2) * 2;
   const fps = clamp(vt.nb_samples / (vt.duration / vt.timescale), 15, 60);
-  let ecfg = null; for (const codec of ['avc1.640033', 'avc1.64002A', 'avc1.640028', 'avc1.4D0028', 'avc1.42E028']) { const c = { codec, width: tw, height: th, bitrate: Math.round(14e6 * fps / 30 * tw * th / (1080 * 1920)), framerate: fps, avc: { format: 'avc' } };
+  let ecfg = null; for (const codec of ['avc1.640033', 'avc1.64002A', 'avc1.640028', 'avc1.4D0028', 'avc1.42E028']) { const c = { codec, width: tw, height: th, bitrate: Math.round(14e6 * fps / 30 * tw * th / (1080 * 1920)), framerate: fps, latencyMode: 'realtime', avc: { format: 'avc' } };   // realtime: o codificador não fica refinando quadro, grava rápido
     try { if ((await VideoEncoder.isConfigSupported(c)).supported) { ecfg = c; break; } } catch {} }
   if (!ecfg) throw new Error('o aparelho não codifica H.264 ' + tw + 'x' + th);
   const mux = new Muxer({ target: new ArrayBufferTarget(), video: { codec: 'avc', width: tw, height: th, frameRate: Math.round(fps) }, fastStart: 'in-memory', firstTimestampBehavior: 'offset' });   // o muxer só aceita qps inteiro (30.002 do iPhone derrubava a cópia)
   let falha = null, nOut = 0; const tela = new OffscreenCanvas(tw, th), g = tela.getContext('2d');
   const ve = new VideoEncoder({ output: (c, md) => mux.addVideoChunk(c, md), error: e => falha = e }); ve.configure(ecfg);
-  const chave = Math.max(1, Math.round(fps / 2));   // quadro-chave a cada 0,5 s: busca rápida ao cortar
+  const chave = Math.max(1, Math.round(fps / 2));
+  // miniaturas da linha do tempo e capa: tiradas dos quadros que já estão passando por aqui (antes eram 24 buscas no 4K)
+  const nT = clamp(Math.ceil(m.dur / 0.6), 2, 24), tT = [...Array(nT)].map((_, k) => Math.min(m.dur - 0.05, (k + .5) * m.dur / nT)); let kT = 0;
+  const mini = document.createElement('canvas'); mini.width = 72; mini.height = 128; const gm = mini.getContext('2d'); m.thumbs = [];
+  const tirarMini = t => { const s2 = Math.max(72 / tw, 128 / th); gm.drawImage(tela, (72 - tw * s2) / 2, (128 - th * s2) / 2, tw * s2, th * s2); m.thumbs.push({ t, src: mini.toDataURL('image/jpeg', .6) });
+    if (m.thumbs.length === Math.min(2, nT)) { const cc = document.createElement('canvas'); cc.width = 360; cc.height = 480; const s3 = Math.max(360 / tw, 480 / th);
+      cc.getContext('2d').drawImage(tela, (360 - tw * s3) / 2, (480 - th * s3) / 2, tw * s3, th * s3); m.capa = cc.toDataURL('image/jpeg', .8); if (projAtual) salvarDepois(); }
+    if (m.thumbs.length === 1 || m.thumbs.length % 4 === 0) desenharTL(); };   // quadro-chave a cada 0,5 s: busca rápida ao cortar
   const vd = new VideoDecoder({ error: e => falha = e, output: fr => {
     try { g.save(); g.translate(tw / 2, th / 2); g.rotate(giro * Math.PI / 180); const sw = giro % 180 ? th : tw, sh = giro % 180 ? tw : th; g.drawImage(fr, -sw / 2, -sh / 2, sw, sh); g.restore();
+      while (kT < nT && fr.timestamp / 1e6 >= tT[kT] - .02) tirarMini(tT[kT++]);
       const nf = new VideoFrame(tela, { timestamp: fr.timestamp, duration: fr.duration || Math.round(1e6 / fps) }); ve.encode(nf, { keyFrame: nOut % chave === 0 }); nf.close(); nOut++; }
     finally { fr.close(); } } });
   vd.configure(dcfg);
@@ -391,6 +401,7 @@ async function criarLeve(m) {
   }
   await vd.flush(); await ve.flush(); vd.close(); ve.close(); if (falha) throw falha;
   if (nOut < ss.length * .9) throw new Error('só ' + nOut + ' de ' + ss.length + ' quadros');
+  if (m.thumbsPelaLeve) { m.thumbs.sort((a, b) => a.t - b.t); desenharTL(); }
   mux.finalize(); return URL.createObjectURL(new Blob([mux.target.buffer], { type: 'video/mp4' }));
 }
 async function aacDoArquivo(file, ret) { // tira a faixa AAC do .mov/.mp4 lendo só o índice e os trechos de som; devolve .aac (ADTS)
