@@ -15,7 +15,7 @@ const $ = id => document.getElementById(id);
 /* ================= registro de diagnóstico (pedido de Caio, 02/12/2026) =================
    Cada etapa vai, na hora, para um canal reservado (ntfy.sh) que o Claude lê pelo Mac, e fica também no aparelho.
    Só dado técnico: etapa, tempo, memória, tamanho e formato do vídeo, erro. Nunca o vídeo, o nome do arquivo ou o texto da fala. */
-const VERSAO = '202612110130', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
+const VERSAO = '202612110140', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
 function reg(msg) {
   const l = '[' + VERSAO + ' ' + SESSAO + ' +' + ((Date.now() - T0) / 1000).toFixed(1) + 's] ' + msg; console.log(l);
   try { const a = JSON.parse(localStorage.getItem('ms-video-log') || '[]'); a.push(new Date().toISOString().slice(11, 19) + ' ' + l); localStorage.setItem('ms-video-log', JSON.stringify(a.slice(-80))); } catch {}
@@ -1581,7 +1581,10 @@ const TERMOS = [
   [/^(glute\s*up|glut\s*up|glúte\s*up|glúteo\s*up)$/i, 'Glute Up'],
   [/^(sculptra|esculptra|escultra|sculptura)$/i, 'Sculptra'],
   [/^(profhilo|profilo|profílo|pro\s*filo)$/i, 'Profhilo'],
-  [/^(ultraformer|ultra\s*former|ultra\s*forma)$/i, 'Ultraformer']
+  [/^(ultraformer|ultra\s*former|ultra\s*forma)$/i, 'Ultraformer'],
+  [/^(gal[eé]sia|gal[eé]s|glas+|gl[eé]s+|glass|glaz|gl[áa]s)\s+(skin|esquin|squin|isquin|isquim|esquim|skim)$/i, 'glass skin'],   // Caio 11/12: "galésia skin"
+  [/^(glou|gl[ôo]u|gl[ôo]w|glô)$/i, 'GLOW'],
+  [/^(in[xc]had[oa]|enxad[oa]|inxad[oa])(,?)$/i, 'inchado']
 ];
 function corrigirTermos(ws) {
   const out = [];
