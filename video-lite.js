@@ -15,7 +15,7 @@ const $ = id => document.getElementById(id);
 /* ================= registro de diagnóstico (pedido de Caio, 02/12/2026) =================
    Cada etapa vai, na hora, para um canal reservado (ntfy.sh) que o Claude lê pelo Mac, e fica também no aparelho.
    Só dado técnico: etapa, tempo, memória, tamanho e formato do vídeo, erro. Nunca o vídeo, o nome do arquivo ou o texto da fala. */
-const VERSAO = '202612101339', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
+const VERSAO = '202612110100', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
 function reg(msg) {
   const l = '[' + VERSAO + ' ' + SESSAO + ' +' + ((Date.now() - T0) / 1000).toFixed(1) + 's] ' + msg; console.log(l);
   try { const a = JSON.parse(localStorage.getItem('ms-video-log') || '[]'); a.push(new Date().toISOString().slice(11, 19) + ' ' + l); localStorage.setItem('ms-video-log', JSON.stringify(a.slice(-80))); } catch {}
@@ -28,7 +28,7 @@ function enviarReg(final) { FILA_T = 0; if (!FILA_REG.length) return; const corp
 window.addEventListener('error', e => reg('ERRO ' + (e?.message || e.error) + ' @' + String(e.filename || '').split('/').pop() + ':' + e.lineno));
 window.addEventListener('unhandledrejection', e => reg('PROMESSA ' + (e.reason?.message || e.reason)));
 window.addEventListener('pagehide', () => { reg('página saiu (pagehide)'); enviarReg(true); });
-document.addEventListener('visibilitychange', () => reg('visível: ' + document.visibilityState));
+document.addEventListener('visibilitychange', () => { reg('visível: ' + document.visibilityState); if (document.visibilityState === 'hidden' && st.tocando) parar(); });
 const tela = $('tela'), ctx = tela.getContext('2d');
 let W = 1080, H = 1920;
 
@@ -969,12 +969,22 @@ async function prepararAudio() {
 
 /* ================= reprodução ================= */
 let AC = null, fontesAtivas = [], relogio = null, raf = 0;
+// Caio 11/12 00:42: play e pause travava ou tocava sem som. No iPhone o AudioContext pode ficar "interrupted" depois de pausar,
+// de sair do app ou de um vídeo tocar som; o resume() então não volta e o relógio da prévia (que é o do som) para.
+// Agora: resume com prazo, recria o contexto se não voltar e, se mesmo assim não rodar, toca com o relógio da tela e o som do vídeo.
+async function garantirAC() {
+  const novo = () => new (window.AudioContext || window.webkitAudioContext)();
+  const pronto = async () => { try { await Promise.race([AC.resume(), new Promise(r => setTimeout(r, 800))]); } catch {} return AC.state === 'running'; };
+  if (!AC || AC.state === 'closed') AC = novo();
+  if (await pronto()) return true;
+  reg('AudioContext ' + AC.state + ' depois do resume: recriando'); try { AC.close(); } catch {} AC = novo();
+  return await pronto();
+}
 async function tocar() {
   if (!P.clipes.length || st.tocando) return;
   if (st.t >= total() - 0.04) st.t = 0;
   sessaoDeSom();
-  if (!AC) AC = new (window.AudioContext || window.webkitAudioContext)();
-  try { await AC.resume(); } catch {}
+  const acOk = await garantirAC(); st.somPeloVideo = !acOk; if (!acOk) reg('play: AudioContext não voltou (' + (AC && AC.state) + '), som pelo próprio vídeo');
   st.tocando = true; botaoPlay(); if (!st.exportando) ajustarTela(.5);
   await prepararAudio(); if (!st.tocando) return;
   { const t0p = performance.now(), ls = [...camadas(st.t).filter(l => !ehAD(l.c)), ...brollsEm(st.t)];
@@ -982,11 +992,19 @@ async function tocar() {
     if (!st.tocando) return; sincronizarVideos.rebuscas = 0; const esp = performance.now() - t0p; if (esp > 300) reg('play: esperou ' + Math.round(esp) + ' ms o vídeo ficar pronto'); }
   reg('play · AudioContext ' + AC.state + ' · audioSession ' + (navigator.audioSession ? navigator.audioSession.type : 'não tem') + ' · som dos takes: ' + P.clipes.slice(0, 3).map(c => M[c.media]?.buf ? 'ok' : 'pelo vídeo').join(','));
   const quando = AC.currentTime + 0.08;
-  fontesAtivas = agendarAudio(AC, st.t, quando, AC.destination);
-  relogio = { ac: quando, t: st.t };
+  fontesAtivas = st.somPeloVideo ? [] : agendarAudio(AC, st.t, quando, AC.destination);
+  relogio = st.somPeloVideo ? { perf: performance.now(), t: st.t } : { ac: quando, t: st.t, ultAc: AC.currentTime, ultPerf: performance.now() };
   const passo = () => {
     if (!st.tocando) return;
-    const t = relogio.t + Math.max(0, AC.currentTime - relogio.ac), T = total();
+    let t;
+    if (relogio.perf !== undefined) t = relogio.t + (performance.now() - relogio.perf) / 1000;
+    else { const agora = performance.now(), acT = AC.currentTime;
+      if (acT !== relogio.ultAc) { relogio.ultAc = acT; relogio.ultPerf = agora; }
+      else if (agora - relogio.ultPerf > 300 && agora - relogio.ultPerf < 5000) {   // o relógio do som parou: segue pelo relógio da tela, com o som do vídeo
+        const tAgora = relogio.t + Math.max(0, acT - relogio.ac); reg('play: relógio do som parou (' + AC.state + '), seguindo pelo relógio da tela');
+        fontesAtivas.forEach(s => { try { s.stop(); } catch {} }); fontesAtivas = []; st.somPeloVideo = true; relogio = { perf: agora, t: tAgora }; }
+      t = relogio.perf !== undefined ? relogio.t : relogio.t + Math.max(0, acT - relogio.ac); }
+    const T = total();
     if (t >= T) { st.t = T; parar(); irPara(T); return; }
     st.t = t; sincronizarVideos(t); desenhar(t); rolarTL(t);
     raf = requestAnimationFrame(passo);
@@ -998,12 +1016,13 @@ function sincronizarVideos(t) {
   const bs = brollsEm(t); bs.forEach(l => ativos.add(l.c.id));
   for (const l of [...cs.filter(l => !ehAD(l.c)), ...bs]) { const v = videoDe(l.c), m = M[l.c.media]; if (bs.includes(l)) { if (!v.muted) v.muted = true; }
     // sem som decodificado (alguns .mov no iPhone): o próprio vídeo toca o som
-    const somDoVideo = m && m.buf === null; if (v.muted === somDoVideo) v.muted = !somDoVideo; if (somDoVideo) v.volume = clamp(l.c.vol, 0, 1);
+    const somDoVideo = !bs.includes(l) && ((m && m.buf === null) || !!st.somPeloVideo); if (v.muted === somDoVideo) v.muted = !somDoVideo; if (somDoVideo) v.volume = clamp(l.c.vol, 0, 1);
     if (v.readyState < 1) continue;
     // Antes: a cada quadro da tela, enquanto o play do vídeo ainda não tinha começado, mandava buscar de novo o tempo atual;
     // com vídeo pesado (4K HEVC) a busca nunca terminava e o take "voltava" várias vezes sem tocar. Agora pede o play uma vez,
     // espera começar, e só corrige atraso grande no máximo a cada 2 s, buscando um pouco à frente.
-    if (v.paused) { if (v._pedindo || v.seeking) continue;
+    if (v.paused) { if (v._pedindo && performance.now() - (v._pedidoEm || 0) > 1500) { v._pedindo = false; reg('play: o vídeo não respondeu ao play, pedindo de novo'); }
+      if (v._pedindo || v.seeking) continue; v._pedidoEm = performance.now();
       if (Math.abs(v.currentTime - l.local) > 0.08) v.currentTime = l.local + (v.readyState >= 3 ? 0 : 0.2);
       v.playbackRate = l.c.vel; v._pedindo = true; const pr = v.play(); if (pr && pr.then) pr.then(() => { v._pedindo = false; }, () => { v._pedindo = false; }); else v._pedindo = false; continue; }
     if (v.seeking) continue;
@@ -1032,7 +1051,7 @@ function parar() {
   if (st.tocando && sincronizarVideos.rebuscas) reg('play: ' + sincronizarVideos.rebuscas + ' correções de atraso do vídeo');
   st.tocando = false; cancelAnimationFrame(raf); try { somMudo && somMudo.pause(); } catch {}
   fontesAtivas.forEach(s => { try { s.stop(); } catch {} }); fontesAtivas = [];
-  Object.values(V).forEach(v => v.pause()); botaoPlay(); for (const id in M) if (M[id]._trocar && !st.exportando) trocarParaLeve(M[id]); if (!st.exportando && ES !== 1) { ajustarTela(1); pedirDesenho(); }
+  Object.values(V).forEach(v => { v.pause(); v._pedindo = false; }); botaoPlay(); for (const id in M) if (M[id]._trocar && !st.exportando) trocarParaLeve(M[id]); if (!st.exportando && ES !== 1) { ajustarTela(1); pedirDesenho(); }
 }
 function botaoPlay() { $('play').innerHTML = ic(st.tocando ? 'pause' : 'play'); $('play').title = st.tocando ? 'Pausar' : 'Tocar'; }
 function irPara(t, rolar = true) {
@@ -1285,7 +1304,7 @@ function atualizarPainel() {
   else if (f === 'corTexto' && o) h = `<h4>Cor do texto</h4>${paleta('cor', o.cor)}<p class="nota" style="margin-top:10px">Cor do contorno ou da caixa</p>${paleta('cor2', o.cor2)}`;
   else if (f === 'animacao' && o) h = `<h4>Entrada</h4>${chips('anim', ANIM_IN, o.anim)}<h4 style="margin-top:12px">Saída</h4>${chips('saida', [['nenhuma', 'Corte'], ['sumir', 'Sumir']], o.saida)}`;
   else if (f === 'legenda') { const L = P.leg;
-    if (!P.palavras.length) h = `<h4>Legendas automáticas</h4><p class="nota">O app ouve os takes no próprio aparelho e escreve palavra por palavra, já no tempo da fala. Na primeira vez baixa o modelo de fala.</p>${chips('modelo', [['base', 'Rápida (~80 MB)'], ['small', 'Mais precisa (~250 MB)']], st.modelo || 'base')}<button class="exp" data-b="gerarLeg" style="width:100%;justify-content:center;margin-top:10px">${ic('legenda')} Gerar legendas</button>`;
+    if (!P.palavras.length) h = `<h4>Legendas automáticas</h4><p class="nota">O app ouve os takes no próprio aparelho e escreve palavra por palavra, já no tempo da fala. Na primeira vez baixa o modelo de fala.</p>${chips('modelo', [['base', 'Rápida (~80 MB)'], ['small', 'Mais precisa (~250 MB)']], st.modelo || 'small')}<button class="exp" data-b="gerarLeg" style="width:100%;justify-content:center;margin-top:10px">${ic('legenda')} Gerar legendas</button>`;
     else h = `<h4>Legendas <span><button data-b="gerarLeg">Gerar de novo</button></span></h4>${chips('lEstilo', EST_LEG, L.estilo)}${chips('lppl', [[1, '1 palavra'], [2, '2'], [3, '3'], [4, '4'], [6, '6']], L.ppl)}
       ${sl('lTam', 'Tamanho', 40, 160, 1, L.tam, v => Math.round(v))}${sl('lY', 'Altura', .1, .92, .005, L.y)}${chips('lCaixa', [[true, 'CAIXA ALTA'], [false, 'Como falado']], L.caixaAlta)}
       <p class="nota" style="margin-top:10px">Cor do texto</p>${paleta('lCor', L.cor)}<p class="nota">Cor da palavra falada</p>${paleta('lCorAtiva', L.corAtiva)}
@@ -1453,7 +1472,7 @@ function mudarFormato(f) { P.formato = f; [W, H] = FORMATOS[f]; ajustarTela(); }
 /* ---------- legenda automática ---------- */
 // Motores de fala, do melhor para o mais leve. Se o Safari derrubar a página com um deles aberto, o app passa sozinho
 // para o seguinte e guarda a escolha no aparelho (o iPhone de Caio, Safari 26.6, cai com o onnxruntime novo).
-const MOTORES = [{ motor: 'v2', modelo: 'base', palavra: true }, { motor: 'v2', modelo: 'tiny', palavra: true }, { motor: 'v3', modelo: 'tiny', palavra: false }];
+const MOTORES = [{ motor: 'v2', modelo: 'small', palavra: true }, { motor: 'v2', modelo: 'base', palavra: true }, { motor: 'v2', modelo: 'tiny', palavra: true }, { motor: 'v3', modelo: 'tiny', palavra: false }];
 const ls = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} return null; };
 const motorAtual = () => { const f = (location.search.match(/[?&]motor=(\d)/) || [])[1]; return clamp(+(f ?? ls('ms-video-motor-i') ?? 0) || 0, 0, MOTORES.length); };
 function ouvirNoWorker(audio, cfg) { // Whisper num worker: a memória do modelo volta inteira ao terminar
@@ -1499,7 +1518,7 @@ async function gerarLegendas0({ silencioso = false } = {}) {
   if (!P.clipes.length) { status('Adicione os takes primeiro.', true); return false; }
   const mi = motorAtual();
   if (mi >= MOTORES.length) { await aviso('Legenda indisponível neste aparelho', 'O Safari deste iPhone fechou a página com os três motores de fala. O registro já foi enviado ao Claude. O restante do app funciona normalmente.'); return false; }
-  const cfg = { ...MOTORES[mi] }; if (mi === 0 && st.modelo === 'small') cfg.modelo = 'small'; const modelo = cfg.motor + ' ' + cfg.modelo + (cfg.palavra ? ' palavra' : ' frase'); let etapa = 'ler o som do vídeo';
+  const cfg = { ...MOTORES[mi] }; if (mi === 0 && st.modelo === 'base') cfg.modelo = 'base'; const modelo = cfg.motor + ' ' + cfg.modelo + (cfg.palavra ? ' palavra' : ' frase'); let etapa = 'ler o som do vídeo';
   try {
     progresso('Legendas', 'Lendo o som do vídeo…', 0);
     await prepararAudio();
