@@ -15,7 +15,7 @@ const $ = id => document.getElementById(id);
 /* ================= registro de diagnóstico (pedido de Caio, 02/12/2026) =================
    Cada etapa vai, na hora, para um canal reservado (ntfy.sh) que o Claude lê pelo Mac, e fica também no aparelho.
    Só dado técnico: etapa, tempo, memória, tamanho e formato do vídeo, erro. Nunca o vídeo, o nome do arquivo ou o texto da fala. */
-const VERSAO = '202612110120', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
+const VERSAO = '202612110105', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
 function reg(msg) {
   const l = '[' + VERSAO + ' ' + SESSAO + ' +' + ((Date.now() - T0) / 1000).toFixed(1) + 's] ' + msg; console.log(l);
   try { const a = JSON.parse(localStorage.getItem('ms-video-log') || '[]'); a.push(new Date().toISOString().slice(11, 19) + ' ' + l); localStorage.setItem('ms-video-log', JSON.stringify(a.slice(-80))); } catch {}
@@ -358,7 +358,8 @@ async function rodarLeve() {
     while (storyRodando || legRodando) await new Promise(r => setTimeout(r, 400));   // não disputa memória com legenda, story e exportação
     const t0 = performance.now();
     m._fazendoLeve = true; let url = null; try { url = await criarLeve(m); if (url) { m.prox = url; reg('cópia leve pronta: ' + m.nome + ' em ' + ((performance.now() - t0) / 1000).toFixed(1) + ' s'); trocarParaLeve(m); } }
-    catch (e) { reg('cópia leve não saiu (' + m.nome + '): ' + (e?.message || e) + '. A prévia segue com o original.'); } finally { m._fazendoLeve = false; m._leveProg = 1; avisoPreparo(); if (!url && m.thumbsPelaLeve && M[m.id]) { m.thumbs = []; filaMiniaturas.push(m); rodarMiniaturas(); } } }
+    catch (e) { const msg = String(e?.message || e); if (!m._tentouDeNovo && /configur|closed|reclaim|abort/i.test(msg)) { m._tentouDeNovo = true; reg('cópia leve caiu (' + msg + '), tentando de novo'); setTimeout(() => { if (M[m.id] && !m.prox) pedirLeve(m); }, 3000); }
+      else reg('cópia leve não saiu (' + m.nome + '): ' + msg + '. A prévia segue com o original.'); } finally { m._fazendoLeve = false; m._leveProg = 1; avisoPreparo(); if (!url && m.thumbsPelaLeve && M[m.id]) { m.thumbs = []; filaMiniaturas.push(m); rodarMiniaturas(); } } }
   leveRodando = false;
 }
 function trocarParaLeve(m) { // reabre os vídeos desta mídia com a cópia leve (no play, espera parar)
@@ -591,7 +592,12 @@ function desenhar(t = st.t, exportando = false) {
   const cs = camadas(t), maxLado = exportando ? Math.max(tela.width, tela.height) : st.tocando ? 720 : 1280;
   ctx.setTransform(ES, 0, 0, ES, 0, 0); ctx.globalAlpha = 1;
   const branco = cs.length && cs[0].c.modo === 'ajustar' && cs[0].c.fundo === 'branco';
-  if (gl) {
+  // Caio 11/12 00:51: prévia preta com legendas e títulos sobrepostos. Com pouca memória (modelo de fala + vídeo 4K) o iPhone
+  // derruba o WebGL; a tela de cima deixava de ser limpa e cada quadro desenhava o texto por cima do anterior. Sem WebGL, a
+  // prévia segue pelo desenho comum (sem os ajustes de cor), sempre limpando o quadro.
+  const glVivo = gl && !gl.isContextLost(); if (gl && !glVivo && !desenhar.avisouGL) { desenhar.avisouGL = true; reg('WebGL perdido (memória): prévia pelo desenho comum'); }
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+  if (glVivo) {
     gl.viewport(0, 0, glc.width, glc.height); const fb = branco ? 1 : 0; gl.clearColor(fb, fb, fb, 1); gl.clear(gl.COLOR_BUFFER_BIT);
     const tr = cs.trans; let veu = null, borda = null;
     cs.forEach((l, k) => {
@@ -1323,7 +1329,7 @@ function atualizarPainel() {
   else if (f === 'corTexto' && o) h = `<h4>Cor do texto</h4>${paleta('cor', o.cor)}<p class="nota" style="margin-top:10px">Cor do contorno ou da caixa</p>${paleta('cor2', o.cor2)}`;
   else if (f === 'animacao' && o) h = `<h4>Entrada</h4>${chips('anim', ANIM_IN, o.anim)}<h4 style="margin-top:12px">Saída</h4>${chips('saida', [['nenhuma', 'Corte'], ['sumir', 'Sumir']], o.saida)}`;
   else if (f === 'legenda') { const L = P.leg;
-    if (!P.palavras.length) h = `<h4>Legendas automáticas</h4><p class="nota">O app ouve os takes no próprio aparelho e escreve palavra por palavra, já no tempo da fala. Na primeira vez baixa o modelo de fala.</p>${chips('modelo', [['base', 'Rápida (~80 MB)'], ['small', 'Mais precisa (~250 MB)']], st.modelo || 'small')}<button class="exp" data-b="gerarLeg" style="width:100%;justify-content:center;margin-top:10px">${ic('legenda')} Gerar legendas</button>`;
+    if (!P.palavras.length) h = `<h4>Legendas automáticas</h4><p class="nota">O app ouve os takes no próprio aparelho e escreve palavra por palavra, já no tempo da fala. Na primeira vez baixa o modelo de fala.</p>${chips('modelo', [['base', 'Rápida (~80 MB)'], ['small', 'Mais precisa (~250 MB)']], st.modelo || 'base')}<button class="exp" data-b="gerarLeg" style="width:100%;justify-content:center;margin-top:10px">${ic('legenda')} Gerar legendas</button>`;
     else h = `<h4>Legendas <span><button data-b="gerarLeg">Gerar de novo</button></span></h4>${chips('lEstilo', EST_LEG, L.estilo)}${chips('lppl', [[1, '1 palavra'], [2, '2'], [3, '3'], [4, '4'], [6, '6']], L.ppl)}
       ${sl('lTam', 'Tamanho', 40, 160, 1, L.tam, v => Math.round(v))}${sl('lY', 'Altura', .1, .92, .005, L.y)}${chips('lCaixa', [[true, 'CAIXA ALTA'], [false, 'Como falado']], L.caixaAlta)}
       <p class="nota" style="margin-top:10px">Cor do texto</p>${paleta('lCor', L.cor)}<p class="nota">Cor da palavra falada</p>${paleta('lCorAtiva', L.corAtiva)}
@@ -1491,8 +1497,9 @@ function mudarFormato(f) { P.formato = f; [W, H] = FORMATOS[f]; ajustarTela(); }
 /* ---------- legenda automática ---------- */
 // Motores de fala, do melhor para o mais leve. Se o Safari derrubar a página com um deles aberto, o app passa sozinho
 // para o seguinte e guarda a escolha no aparelho (o iPhone de Caio, Safari 26.6, cai com o onnxruntime novo).
-const MOTORES = [{ motor: 'v2', modelo: 'small', palavra: true }, { motor: 'v2', modelo: 'base', palavra: true }, { motor: 'v2', modelo: 'tiny', palavra: true }, { motor: 'v3', modelo: 'tiny', palavra: false }];
+const MOTORES = [{ motor: 'v2', modelo: 'base', palavra: true }, { motor: 'v2', modelo: 'tiny', palavra: true }, { motor: 'v3', modelo: 'tiny', palavra: false }];
 const ls = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} return null; };
+try { if (localStorage.getItem('ms-video-motor-v') !== '2') { localStorage.setItem('ms-video-motor-i', '0'); localStorage.setItem('ms-video-motor-v', '2'); } } catch {}   // a lista de motores mudou em 11/12: volta ao primeiro (base)
 const motorAtual = () => { const f = (location.search.match(/[?&]motor=(\d)/) || [])[1]; return clamp(+(f ?? ls('ms-video-motor-i') ?? 0) || 0, 0, MOTORES.length); };
 function ouvirNoWorker(audio, cfg) { // Whisper num worker: a memória do modelo volta inteira ao terminar
   return new Promise((ok, falha) => {
@@ -1537,7 +1544,7 @@ async function gerarLegendas0({ silencioso = false } = {}) {
   if (!P.clipes.length) { status('Adicione os takes primeiro.', true); return false; }
   const mi = motorAtual();
   if (mi >= MOTORES.length) { await aviso('Legenda indisponível neste aparelho', 'O Safari deste iPhone fechou a página com os três motores de fala. O registro já foi enviado ao Claude. O restante do app funciona normalmente.'); return false; }
-  const cfg = { ...MOTORES[mi] }; if (mi === 0 && st.modelo === 'base') cfg.modelo = 'base'; const modelo = cfg.motor + ' ' + cfg.modelo + (cfg.palavra ? ' palavra' : ' frase'); let etapa = 'ler o som do vídeo';
+  const cfg = { ...MOTORES[mi] }; if (mi === 0 && st.modelo === 'small') cfg.modelo = 'small'; const modelo = cfg.motor + ' ' + cfg.modelo + (cfg.palavra ? ' palavra' : ' frase'); let etapa = 'ler o som do vídeo';
   try {
     progresso('Legendas', 'Lendo o som do vídeo…', 0);
     await prepararAudio();
