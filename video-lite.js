@@ -659,7 +659,7 @@ function desenhar(t = st.t, exportando = false) {
   if (!cs.length) { ctx.fillStyle = '#0b0c0b'; ctx.fillRect(0, 0, W, H); }
   const atras = cs.length ? P.textos.filter(tx => ehAtras(tx) && t >= tx.de && t < tx.ate) : []; let frente = null, mkAtual = null;
   if (atras.length && !seg && !segP) segmentador().then(s => s ? pedirDesenho() : status('Recorte indisponível. A prévia mostra o texto na frente.',true));
-  if (atras.length && seg) { const mk = mascaraDe(tela, 192, Math.round(192 * H / W)); mkAtual = mk;
+  if (atras.length && seg) { const mk = mascaraDe(tela, 192, Math.round(192 * H / W), exportando); mkAtual = mk;
     if (mk) { if (fgC.width !== tela.width || fgC.height !== tela.height) { fgC.width = tela.width; fgC.height = tela.height; }
       fgG.globalCompositeOperation = 'copy'; fgG.drawImage(tela, 0, 0); fgG.globalCompositeOperation = 'destination-in'; fgG.drawImage(mk, 0, 0, fgC.width, fgC.height); fgG.globalCompositeOperation = 'source-over'; frente = fgC; } }
   hits = [];
@@ -909,14 +909,29 @@ function borrarOlhos(t, cs) {
 const segIn = document.createElement('canvas'), segG = segIn.getContext('2d', { willReadFrequently: true });
 const mascC = document.createElement('canvas'), mascG = mascC.getContext('2d');
 const fgC = document.createElement('canvas'), fgG = fgC.getContext('2d');
-function mascaraDe(fonte, sw, sh) { // máscara da pessoa (alfa) a partir de um quadro
+let quadroRecortado = null;
+function mascaraDe(fonte, sw, sh, exportando) { // máscara da pessoa (alfa) a partir de um quadro
   if (!seg) return null; if (segIn.width !== sw || segIn.height !== sh) { segIn.width = sw; segIn.height = sh; }
-  segG.drawImage(fonte, 0, 0, sw, sh); let ok = false;
+  segG.drawImage(fonte, 0, 0, sw, sh);
+  // Antes dos textos. Compara a entrada real, inclusive após zoom, troca de mídia ou seek.
+  let atual = null, ok = false;
+  if (!exportando) {
+    const pixels = segG.getImageData(0, 0, sw, sh).data;
+    atual = { sw, sh, rgba: new Uint32Array(pixels.buffer, pixels.byteOffset, sw * sh) };
+    if (quadroRecortado?.sw === sw && quadroRecortado.sh === sh) {
+      const anterior = quadroRecortado.rgba;
+      let i = 0;
+      while (i < anterior.length && anterior[i] === atual.rgba[i]) i++;
+      if (i === anterior.length) return mascC;
+    }
+  }
+  quadroRecortado = null;
   try { seg.segment(segIn, r => { const m = r.confidenceMasks?.[0]; if (!m) return; const f = m.getAsFloat32Array(), w = m.width, h = m.height;
       if (mascC.width !== w || mascC.height !== h) { mascC.width = w; mascC.height = h; }
       const id = mascG.createImageData(w, h), d = id.data; for (let i = 0; i < f.length; i++) d[i * 4 + 3] = clamp((f[i] - .3) / .4, 0, 1) * 255;
       mascG.putImageData(id, 0, 0); ok = true; }); }
   catch (e) { console.warn('recorte', e); }
+  if (ok) quadroRecortado = atual;
   return ok ? mascC : null;
 }
 function corDePele(r, g, b) { return r > 95 && g > 40 && b > 20 && r > g && r > b && r - Math.min(g, b) > 15 && Math.abs(r - g) > 15; }
