@@ -15,7 +15,7 @@ const $ = id => document.getElementById(id);
 /* ================= registro de diagnóstico (pedido de Caio, 02/12/2026) =================
    Cada etapa vai, na hora, para um canal reservado (ntfy.sh) que o Claude lê pelo Mac, e fica também no aparelho.
    Só dado técnico: etapa, tempo, memória, tamanho e formato do vídeo, erro. Nunca o vídeo, o nome do arquivo ou o texto da fala. */
-const VERSAO = '202612110140', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
+const VERSAO = '202612121135', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
 function reg(msg) {
   const l = '[' + VERSAO + ' ' + SESSAO + ' +' + ((Date.now() - T0) / 1000).toFixed(1) + 's] ' + msg; console.log(l);
   try { const a = JSON.parse(localStorage.getItem('ms-video-log') || '[]'); a.push(new Date().toISOString().slice(11, 19) + ' ' + l); localStorage.setItem('ms-video-log', JSON.stringify(a.slice(-80))); } catch {}
@@ -513,7 +513,7 @@ async function adicionarArquivos(fs, onde) {
   }
   commit(); status(erros ? erros + ' vídeo(s) não abriram. Os outros estão prontos.' : (fs.length - erros) + ' vídeo(s) prontos.', !!erros);
   irPara(st.t);
-  if (st.storyPendente && P.clipes.length) modoStory();
+  if (st.storyPendente && P.clipes.length) await modoStory();
 }
 $('arquivos').onchange = e => { const f = e.target.files; adicionarArquivos(f); e.target.value = ''; };
 $('arqMais').onchange = e => { const f = e.target.files; if (!f.length) st.storyPendente = false; adicionarArquivos(f, inserirEm); e.target.value = ''; };
@@ -929,7 +929,7 @@ const diario = e => { reg(e ? 'etapa: ' + e : 'story terminou'); try { e ? local
 let storyRodando = false;
 async function modoStory({ retomar = false } = {}) {
   if (!P.clipes.length) { st.storyPendente = true; inserirEm = null; return $('arqMais').click(); }
-  if (storyRodando) return; storyRodando = true; st.storyPendente = false; parar();
+  if (storyRodando || legRodando) return; cancelar = false; storyRodando = true; st.storyPendente = false; parar();
   let etapa = 'preparar', ok = false, n = 0;
   const passo = (e, txt, p) => { etapa = e; diario(e); progresso('Modo story', txt, p); };
   try {
@@ -937,6 +937,7 @@ async function modoStory({ retomar = false } = {}) {
     if (P.formato !== '9:16') mudarFormato('9:16');
     P.leg = { ...P.leg, estilo: 'padrao', fonte: F_LEG, tam: 68, y: .70, caixaAlta: false, yManual: false };
     passo('ler o som do vídeo', 'Lendo o som do vídeo…', .03); await prepararAudio();
+    if (cancelar) return;
     ls('ms-video-retomar', projAtual);
     if (retomar && P.palavras.length) ok = true; // a legenda já estava guardada: segue do recorte
     else { passo('ouvir a fala e escrever a legenda', 'Escrevendo a legenda…', .1); ok = await gerarLegendas({ silencioso: true }); }
@@ -947,7 +948,7 @@ async function modoStory({ retomar = false } = {}) {
       etapa = 'escolher as palavras-chave'; n = aplicarPalavrasChave(); reg('story: ' + P.palavras.length + ' palavras, ' + n + ' palavras-chave, recorte ' + (seg ? 'ok' : 'não carregou') + ', pessoa ' + P.clipes.map(c => c.temPessoa ? 'sim' : 'não').join(',')); }
   } catch (e) { console.error(e); reg('story FALHOU ao ' + etapa + ': ' + (e?.message || e)); progresso(); await aviso('O story parou', 'Parou ao ' + etapa + '.\nDetalhe: ' + (e?.message || e)); }
   finally { storyRodando = false; ls('ms-video-retomar', null); diario(null); progresso(); commit(); atualizarTudo(); irPara(0); salvarAgora().catch(() => {}); }
-  if (ok) { selecionar(null); const c0 = P.clipes[0], m0 = c0 && M[c0.media], fora = m0 && m0.vw && Math.abs(m0.vw / m0.vh - 9 / 16) > .03 && c0.modo === 'preencher';
+  if (ok) { revisar(); const c0 = P.clipes[0], m0 = c0 && M[c0.media], fora = m0 && m0.vw && Math.abs(m0.vw / m0.vh - 9 / 16) > .03 && c0.modo === 'preencher';
     avisarNaoGuardou();
     status(P.palavras.length + ' palavras na legenda' + (n ? ' e ' + n + (n > 1 ? ' palavras-chave.' : ' palavra-chave.') : '.') + txtLimpeza(ultimaLimpeza) + (fora ? ' O vídeo não é 9:16: preenchi a tela cortando as bordas (Enquadrar > Vídeo inteiro mostra tudo).' : ''), false, 7000); }
 }
@@ -987,7 +988,7 @@ function agendarAudio(ac, tIni, quando, saida, { semMusica = false } = {}) {
   return fontes;
 }
 async function prepararAudio() {
-  const faltam = [...new Set([...P.clipes.map(c => c.media), P.musica?.media].filter(Boolean))].filter(id => M[id] && M[id].buf === undefined);
+  const faltam = [...new Set([...P.clipes.filter(c => c.vol > 0).map(c => c.media), P.musica?.media].filter(Boolean))].filter(id => M[id] && M[id].buf === undefined);
   if (!faltam.length) return; status('Preparando o som…', false, 0);
   for (const id of faltam) await bufDe(M[id]); status('');
 }
@@ -1350,7 +1351,7 @@ function atualizarPainel() {
       ${tem ? '<div class="row2"><button data-b="soPalavras">Só trocar as palavras-chave</button></div>' : ''}`; }
   else if (f === 'exportar') { const e = expCalc();
     h = `<h4>Exportar</h4><p class="nota">Resolução</p>${chips('expRes', EXP_RES, e.res)}<p class="nota">Quadros por segundo</p>${chips('expFps', EXP_FPS, e.fps)}<p class="nota">Qualidade (bitrate)</p>${chips('expQ', EXP_Q, e.q)}
-      <p class="nota" style="margin-top:10px">Sai em <b>${e.w} × ${e.h}</b>, ${e.fps} quadros por segundo, ${(e.bps / 1e6).toFixed(0)} Mbps, MP4 (H.264 + AAC). Arquivo de cerca de <b>${e.mb < 10 ? e.mb.toFixed(1) : Math.round(e.mb)} MB</b> para ${Math.round(total())} s de vídeo.</p>
+      <p class="nota" style="margin-top:10px">Sai em <b>${e.w} × ${e.h}</b>, ${e.fps} quadros por segundo, ${(e.bps / 1e6).toFixed(0)} Mbps, MP4 (H.264, áudio conforme o aparelho). Arquivo de cerca de <b>${e.mb < 10 ? e.mb.toFixed(1) : Math.round(e.mb)} MB</b> para ${Math.round(total())} s de vídeo.</p>
       <button class="exp" data-b="exportarAgora" style="width:100%;justify-content:center;margin-top:6px;padding:14px">${ic('exportar')} Exportar vídeo</button>
       ${(() => { const it = PD.conferir(P, layout(), total()).filter(i => i.estado === 'aviso'); return it.length ? '<h4 style="margin-top:14px">Antes de exportar</h4>' + conferenciaHtml(it) : ''; })()}`; }
   else if (f === 'antesDepois' && o && ehAD(o)) h = `<h4>Antes e depois</h4>${chips('adEstilo', AD_ESTILOS, o.ad.estilo)}${sl('adDur', 'Duração', 1.5, 10, .1, o.fim - o.ini, v => fmt(v) + 's')}
@@ -1538,12 +1539,70 @@ function limparFalaAgora(env) { // pausas de mais de 0,6 s e erros de fala (tent
   reg('fala limpa: ' + r.erros + ' erro(s), ' + r.pausas + ' pausa(s)'); commit(); atualizarTudo(); return r;
 }
 const txtLimpeza = r => !r ? '' : (r.erros || r.pausas) ? ' Cortei ' + [r.erros ? r.erros + (r.erros > 1 ? ' erros de fala' : ' erro de fala') : '', r.pausas ? r.pausas + (r.pausas > 1 ? ' pausas' : ' pausa') : ''].filter(Boolean).join(' e ') + ' (Desfazer volta como estava).' : ' Nenhuma pausa longa nem erro de fala para cortar.';
+// A chave não entra no projeto, nos logs ou no armazenamento do navegador.
+let chaveSessao = '';
+$('motorLegenda').onclick = () => $('nuvem').showModal();
+$('nuvem').onclose = () => { $('chaveLegenda').value = ''; };
+$('nuvem').querySelector('form').onsubmit = e => {
+  const acao = e.submitter?.value;
+  if (acao === 'api') {
+    const valor = $('chaveLegenda').value.trim();
+    if (!valor) { e.preventDefault(); $('chaveLegenda').focus(); return; }
+    chaveSessao = valor;
+  } else if (acao === 'local') chaveSessao = '';
+  $('motorLegenda').textContent = chaveSessao ? 'Legenda · OpenAI nesta sessão' : 'Legenda · no aparelho';
+};
+
+function wav16(audio) {
+  const buf = new ArrayBuffer(44 + audio.length * 2), v = new DataView(buf);
+  function texto(i,s) { for (const c of s) v.setUint8(i++,c.charCodeAt(0)); }
+  texto(0,'RIFF'); v.setUint32(4,buf.byteLength-8,true); texto(8,'WAVEfmt ');
+  v.setUint32(16,16,true); v.setUint16(20,1,true); v.setUint16(22,1,true);
+  v.setUint32(24,16000,true); v.setUint32(28,32000,true);
+  v.setUint16(32,2,true); v.setUint16(34,16,true);
+  texto(36,'data'); v.setUint32(40,buf.byteLength-44,true);
+  for (let i=0;i<audio.length;i++) v.setInt16(44+2*i,Math.max(-1,Math.min(1,audio[i]))*32767,true);
+  return new Blob([buf],{type:'audio/wav'});
+}
+async function ouvirNuvem(audio) {
+  if (!chaveSessao) return null;
+  if (audio.length*2+44 > 24000000) {
+    status('Áudio longo. Transcrevendo no aparelho.');
+    return null;
+  }
+  progresso('Legendas','Transcrevendo com a OpenAI…',.25);
+  const ctrl = new AbortController();
+  aoCancelar = () => ctrl.abort();
+  const timer = setTimeout(() => ctrl.abort(),60000);
+  try {
+    const body = new FormData();
+    body.append('file',wav16(audio),'fala.wav');
+    body.append('model','whisper-1');
+    body.append('language','pt');
+    body.append('response_format','verbose_json');
+    body.append('timestamp_granularities[]','word');
+    const res = await fetch('https://api.openai.com/v1/audio/transcriptions',{
+      method:'POST', body, signal:ctrl.signal, redirect:'error',
+      headers:{Authorization:'Bearer '+chaveSessao}
+    });
+    if (!res.ok) throw new Error();
+    const {words} = await res.json();
+    if (!words?.length || !words.every(x => typeof x.word === 'string' && x.word.trim() &&
+      Number.isFinite(x.start) && Number.isFinite(x.end) && x.start>=0 && x.end>=x.start)) throw new Error();
+    return words.map(x => ({w:x.word.trim(),de:x.start,ate:x.end}));
+  } catch {
+    if (cancelar) throw new Error('cancelado');
+    status('Transcrição online indisponível. Tentando no aparelho.',true);
+    return null;
+  } finally { clearTimeout(timer); aoCancelar = null; }
+}
+
 let legRodando = false, ultimaLimpeza = null;
-async function gerarLegendas(o = {}) { legRodando = true; try { return await gerarLegendas0(o); } finally { legRodando = false; } }
+async function gerarLegendas(o = {}) { if (legRodando) return false; cancelar = false; legRodando = true; try { return await gerarLegendas0(o); } finally { legRodando = false; } }
 async function gerarLegendas0({ silencioso = false } = {}) {
   if (!P.clipes.length) { status('Adicione os takes primeiro.', true); return false; }
   const mi = motorAtual();
-  if (mi >= MOTORES.length) { await aviso('Legenda indisponível neste aparelho', 'O Safari deste iPhone fechou a página com os três motores de fala. O registro já foi enviado ao Claude. O restante do app funciona normalmente.'); return false; }
+  if (!chaveSessao && mi >= MOTORES.length) { await aviso('Legenda indisponível neste aparelho', 'O Safari deste iPhone fechou a página com os três motores de fala. O registro já foi enviado ao Claude. O restante do app funciona normalmente.'); return false; }
   const cfg = { ...MOTORES[mi] }; if (mi === 0 && st.modelo === 'small') cfg.modelo = 'small'; const modelo = cfg.motor + ' ' + cfg.modelo + (cfg.palavra ? ' palavra' : ' frase'); let etapa = 'ler o som do vídeo';
   try {
     progresso('Legendas', 'Lendo o som do vídeo…', 0);
@@ -1558,11 +1617,21 @@ async function gerarLegendas0({ silencioso = false } = {}) {
       return false; }
     // libera o que pesa antes de abrir o modelo: vídeos abertos e miniaturas em andamento
     etapa = 'liberar memória'; while (miniRodando) await new Promise(r => setTimeout(r, 150)); Object.keys(V).forEach(soltarVideo); await new Promise(r => setTimeout(r, 120));
-    etapa = 'abrir o modelo de fala (' + modelo + ')'; reg('motor de fala ' + mi + ': ' + modelo); diarioLeg(String(mi)); progresso('Legendas', 'Abrindo o modelo de fala…', 0);
-    let ws = await ouvirNoWorker(audio, cfg); diarioLeg(null);
+    if (cancelar) throw new Error('cancelado');
+    const envelope = PD.envelopeDe(audio);
+    let ws = await ouvirNuvem(audio);
+    if (cancelar) throw new Error('cancelado');
+    if (!ws) {
+      if (mi >= MOTORES.length) throw new Error('Modelo local indisponível. Confira a conexão e a chave da API.');
+      etapa = 'abrir o modelo de fala (' + modelo + ')';
+      diarioLeg(String(mi));
+      progresso('Legendas', 'Abrindo o modelo de fala no aparelho…', 0);
+      ws = await ouvirNoWorker(audio, cfg);
+      diarioLeg(null);
+    }
     ws = ws.filter(w => w.de < T); ws.forEach(w => { w.ate = Math.min(T, Math.max(w.ate, w.de + .08)); w.w = w.w.replace(/\blazer\b/gi, m => m[0] === 'L' ? 'Laser' : 'laser'); }); ws = corrigirTermos(ws); ws = corrigirVocab(ws); ws = aplicarAprendido(ws);
     P.palavras = ws; P.falaFonte = []; if (!silencioso) progresso(); commit(); irPara(st.t);
-    let limpo = null; if (ws.length && !P.falaLimpa) { limpo = limparFalaAgora(PD.envelopeDe(audio)); ws = P.palavras; } ultimaLimpeza = limpo;   // Caio 09/12 23:40: corta pausas e erros sozinho, como o Video Studio
+    let limpo = null; if (ws.length && !P.falaLimpa) { limpo = limparFalaAgora(envelope); ws = P.palavras; } ultimaLimpeza = limpo;   // Caio 09/12 23:40: corta pausas e erros sozinho, como o Video Studio
     if (!silencioso) { selecionar({ tipo: 'legenda' }); abrirPainel('legenda'); }
     if (!ws.length) await aviso('Não encontrei fala', 'O app ouviu o vídeo, mas não reconheceu palavras. Se há fala clara, tente de novo em Legendas com a opção "Mais precisa".');
     else if (!silencioso) status(ws.length + ' palavras na legenda.' + txtLimpeza(limpo) + ' Toque no texto para corrigir.', false, 8000);
@@ -1682,7 +1751,9 @@ $('arqMusica').onchange = async e => {
     M[id] = m; await bufDe(m); if (!m.buf) throw new Error('Não consegui ler o som desse arquivo.');
     m.dur = m.buf.duration; guardarArquivo('midia:' + id, { file: f, nome: f.name, audio: true }).catch(() => {});
     P.musica = { media: id, de: 0, ini: 0, dur: Math.min(m.dur, Math.max(total(), 1)), vol: .8, fIn: .5, fOut: 1.5 };
-    commit(); selecionar({ tipo: 'musica' }); abrirPainel('musica'); status('Música pronta.');
+    commit();
+    if (!$('entrega').hidden) { irPara(0); status('Música pronta.'); return; }
+    selecionar({ tipo: 'musica' }); abrirPainel('musica'); status('Música pronta.');
   } catch (er) { status(er.message, true); }
 };
 
@@ -1748,6 +1819,7 @@ async function carregarMidias(p) {
 }
 function aplicarFormato() { [W, H] = FORMATOS[P.formato] || FORMATOS['9:16']; ajustarTela(); }
 function limparEditor() {
+  revisar(false);
   parar(); fecharPainelJa(); st.sel = null; st.storyPendente = false; Object.keys(V).forEach(soltarVideo); filaMiniaturas.length = 0;
   for (const id in M) { try { URL.revokeObjectURL(M[id].url); } catch {} delete M[id]; }
   P = novoProjeto(); hist = []; futuro = []; ultimo = ''; projAtual = null; botoesHist();
@@ -1851,6 +1923,7 @@ async function trechosInteligentes(medias, ritmo, alvo) {
 // Transições (Caio, 08/12/2026 13:17): corte seco na maior parte; a cada 3 cortes entra uma de recorte de tela, alternando.
 const TR_RAPIDO = ['janela', 'fatias', 'abrir', 'zoom'];
 async function montarRapido(ritmo, alvo, modo = 'inteligente') {
+  parar();
   const ids = [...new Set([...(P.rapido?.medias || []), ...P.clipes.filter(c => !c.respiro && !ehAD(c)).map(c => c.media)])].filter(id => M[id]);   // takes adicionados depois entram no fim
   if (!ids.length) return status('Adicione os takes primeiro.', true);
   reg('rápido: início · ritmo ' + ritmo + ' · alvo ' + alvo + ' · modo ' + modo + ' · takes ' + ids.length + ' (' + ids.map(id => (M[id].dur || 0).toFixed(1) + 's').join(', ') + ')');
@@ -1858,30 +1931,33 @@ async function montarRapido(ritmo, alvo, modo = 'inteligente') {
   try { tr = modo === 'inteligente' ? await trechosInteligentes(ids.map(id => M[id]), ritmo, alvo) : trechosRapidos(ids.map(id => M[id]), ritmo, alvo); }
   catch (e) { progresso(); if (e?.message === 'cancelado') { reg('rápido: cancelado'); return status('Montagem cancelada. Nada mudou.'); } reg('rápido: ERRO na escolha · ' + (e?.message || e)); return status('Não consegui montar: ' + (e?.message || e), true); }
   reg('rápido: ' + tr.length + ' trechos em ' + ((Date.now() - t0) / 1000).toFixed(1) + 's · ' + tr.map(x => x.ini.toFixed(1) + '-' + x.fim.toFixed(1)).join(' '));
+  if (modo === 'inteligente' && cancelar) return status('Montagem cancelada.');
   if (!tr.length) return status('Os takes são curtos demais para cortar nesse ritmo.', true);
   P.clipes = tr.map(x => ({ id: novoId('c'), media: x.media.id, ini: x.ini, fim: x.fim, vel: 1, vol: 0, fIn: 0, fOut: 0, modo: 'preencher', fundo: 'video', zoom: 1, x: 0, y: 0, rot: 0, adj: { ...ZERO }, look: 0, tr: { tipo: 'nenhuma', d: .5 } }));
   if (modo !== 'seco') P.clipes.forEach((c, i) => { if (i % 3 === 2 && i < P.clipes.length - 1) c.tr = { tipo: TR_RAPIDO[Math.floor(i / 3) % TR_RAPIDO.length], d: .45 }; });
   P.rapido = { ...(P.rapido || {}), ritmo, alvo, modo, medias: ids };
+  if (P.musica && !$('entrega').hidden && M[P.musica.media]) {
+    P.musica.dur = Math.min(M[P.musica.media].dur, total());
+  }
   commit(); atualizarTudo(); irPara(0); salvarAgora().catch(() => {});
-  status(tr.length + ' cortes de ' + ids.length + ' take(s), ' + total().toFixed(1).replace('.', ',') + ' s. Botão Ritmo refaz com outro tempo.', false, 6000);
+  status();
+  return true;
 }
 async function escolherRitmo(novo = false) {
   if (!P.clipes.length && !P.rapido) return status('Adicione os takes primeiro.', true);
   if (!novo && !P.rapido && await aviso('Montar em cortes rápidos?', 'Os takes deste projeto viram uma sequência de cortes curtos, sem o som deles. A montagem atual sai (Desfazer volta como estava).', [['Cancelar', null], ['Montar', 'sim', true]]) !== 'sim') return;
-  const r = await aviso('Ritmo dos cortes', 'Cada take vira trechos desse tamanho, na ordem em que você escolheu os vídeos.', [['1,5 s', '1.5'], ['2 s', '2'], ['3 s', '3'], ['Misto 1,5 · 1,5 · 2 · 3', 'misto', true], ['Cancelar', null]]);
-  if (!r) return;
-  const d = await aviso('Duração do vídeo', 'Quanto material usar dos takes.', [['15 s', '15'], ['30 s', '30'], ['45 s', '45'], ['Tudo que couber', '0', true]]);
-  if (d == null) return;
-  const md = await aviso('Como escolher os trechos', 'Inteligente: o aparelho olha cada take e pega os trechos nítidos em que algo acontece. Transições de recorte entram a cada 3 cortes.', [['Espalhado, só corte seco', 'seco'], ['Espalhado com transições', 'espalhado'], ['Inteligente com transições', 'inteligente', true]]);
-  if (!md) return;
-  await montarRapido(r, +d, md);
+  parar();
+  const anterior = P.rapido;
+  const medias = [...new Set([...(anterior?.medias || []), ...P.clipes.filter(c => !c.respiro && !ehAD(c)).map(c => c.media)])];
+  configurarCortes({ritmo:'misto', modo:'inteligente', alvo:15, ...anterior, medias});
 }
 async function criarProjetoRapido(files) {
   files = [...files]; if (!files.length) return;
   limparEditor(); projAtual = novoId('p'); P = novoProjeto(); P.nome = 'Procedimento ' + nomePadrao(false).replace(/^Projeto /, '');
   entrarEditor(); aplicarFormato(); atualizarTudo(); await salvarAgora();
   await adicionarArquivos(files); await salvarAgora();
-  P.rapido = null; await escolherRitmo(true);
+  P.rapido = null;
+  if (P.clipes.length && await montarRapido('misto', 15)) revisar();
   avisarNaoGuardou();
 }
 let saindo = false;
@@ -2001,6 +2077,9 @@ async function suportaWebCodecs(e = expCalc()) {
   return vc && ac ? { vc, ac } : null;
 }
 $('exportar').onclick = () => { if (!P.clipes.length) return status('Adicione os takes primeiro.', true); if (st.exportando) return; parar(); selecionar(null); st.painel === 'exportar' ? fecharPainel() : abrirPainel('exportar'); };
+function silencioPlanejado() {
+  return !!P.rapido && !P.musica && P.clipes.every(c => c.vol === 0);
+}
 async function exportarAgora() {
   if (!P.clipes.length || st.exportando) return; parar(); fecharPainelJa(); st.exportando = true; cancelar = false; const sel = st.sel; st.sel = null; Object.keys(V).forEach(soltarVideo);
   { const precisa = () => [...P.clipes, ...(P.camadas || [])].map(c => M[c.media]).filter(m => m && !m.imagem && !m.prox && (filaLeve.includes(m) || m._fazendoLeve));
@@ -2018,7 +2097,7 @@ async function exportarAgora() {
     ajustarTela(e.es);
     const r = cfg ? await exportarQuadros(cfg, e) : await exportarTempoReal();
     if (!r) { reg('exportação: cancelada'); status('Exportação cancelada.'); return; }
-    const blob = r.blob || r; progresso('Exportando', 'Conferindo o som dentro do arquivo…', 1); const conf = blob.type.includes('mp4') ? await conferirSom(blob) : null;
+    const blob = r.blob || r; progresso('Exportando', 'Conferindo o som dentro do arquivo…', 1); const conf = !silencioPlanejado() && blob.type.includes('mp4') ? await conferirSom(blob, r.info?.som?.codec) : null;
     info = { ...info, conf, ...(r.info || {}), caminho: cfg ? 'quadro a quadro' : 'tempo real', tamanho: blob.size, seg: (performance.now() - t0) / 1000, dur: total() };
     reg('exportação: pronta por ' + info.caminho + ', ' + (blob.size / 1e6).toFixed(1) + ' MB em ' + info.seg.toFixed(0) + ' s · som no arquivo: ' + (conf ? (conf.ok ? 'ok pico ' + conf.pico.toFixed(3) : 'FALHOU ' + (conf.motivo || 'mudo')) : 'não conferido') + ' · mixado: ' + (info.som ? 'pico ' + info.som.pico.toFixed(3) + ', ' + info.som.pacotes + ' pacotes ' + info.som.codec + (info.som.aac ? ' (descrição ' + info.som.aac.descricao + ', ADTS ' + (info.som.aac.adts ? 'sim' : 'não') + ', início ' + info.som.aac.inicio + ')' : '') : 'sem informação') + (info.quadros ? ' · ' + info.quadros + ' quadros, ' + info.buscas + ' buscas' : '')); if (info.iguais !== undefined) reg('exportação: vídeo de ' + info.fonte + ' · ' + info.iguais + ' buscas com imagem igual à anterior' + (info.iguais ? ' (primeira em ' + info.primIgual.toFixed(1) + ' s)' : ''));
     progresso(); mostrarFim(blob, info);
@@ -2089,11 +2168,14 @@ async function exportarQuadros({ vc, ac }, e) {
   if (seekExato.esperas) reg('exportação: ' + seekExato.esperas + ' quadros precisaram esperar a imagem nova');
   return { blob: new Blob([mux.target.buffer], { type: 'video/mp4' }), info: { som: { pico, pacotes: nAud, codec: ac.mux, aac: audDiag }, quadros: nVid, buscas, iguais, primIgual, fonte: [...new Set(P.clipes.map(c => M[c.media]?.prox ? 'cópia' : 'original'))].join('+') } };
 }
-async function conferirSom(blob) { // abre o arquivo exportado e mede o som; nunca segura a entrega mais de 8 s (WebKit pode não responder)
-  return Promise.race([conferirSom0(blob), new Promise(ok => setTimeout(() => ok({ ok: null, motivo: 'conferência do som sem resposta' }), 8000))]);
+async function conferirSom(blob, codec) { // abre o arquivo exportado e mede o som; nunca segura a entrega mais de 8 s (WebKit pode não responder)
+  return Promise.race([conferirSom0(blob, codec), new Promise(ok => setTimeout(() => ok({ ok: null, motivo: 'conferência do som sem resposta' }), 8000))]);
 }
-async function conferirSom0(blob) {
-  try { const adts = await aacDoArquivo(blob, {}); if (!adts) return { ok: false, motivo: 'sem faixa AAC no arquivo' };
+async function conferirSom0(blob, codec) {
+  try {
+    if (codec === 'opus' && blob.size > 32000000) return { ok:null, motivo:'MP4 grande para decodificar inteiro' };
+    const adts = codec === 'opus' ? await blob.arrayBuffer() : await aacDoArquivo(blob, {});
+    if (!adts) return { ok: codec === 'aac' ? false : null, motivo: 'faixa AAC não identificada' };
     const ac = AC || new (window.AudioContext || window.webkitAudioContext)(), b = await new Promise((ok, no) => { const r = ac.decodeAudioData(adts, ok, no); if (r && r.then) r.then(ok, no); });
     return { ok: picoDe(b) >= .002, pico: picoDe(b), dur: b.duration }; } catch (err) { return { ok: null, motivo: String(err?.message || err) }; }
 }
@@ -2118,11 +2200,12 @@ function mostrarFim(blob, info) {
   if (fimAtual) URL.revokeObjectURL(fimAtual.url);
   const ext = blob.type.includes('mp4') ? 'mp4' : 'webm', nome = `${(P.nome || 'video').replace(/[^\p{L}\p{N} _-]/gu, '').trim().replace(/\s+/g, '-') || 'video'}-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.${ext}`;
   fimAtual = { blob, nome, url: URL.createObjectURL(blob), arq: new File([blob], nome, { type: blob.type }) };
+  const intencional = silencioPlanejado();
   const semSom = (info.conf && info.conf.ok === false) || (info.som && info.som.pico < .002), m = Math.floor(info.dur / 60), sg = Math.round(info.dur % 60);
   $('fimVideo').src = fimAtual.url;
   $('fimDados').innerHTML = [['Resolução', info.w + ' × ' + info.h + (info.rebaixado ? ' (o aparelho não fez a resolução pedida)' : '')], ['Quadros por segundo', info.fps], ['Qualidade', (info.bps / 1e6).toFixed(0) + ' Mbps (' + EXP_Q.find(q => q[0] === info.q)[1] + ')'],
-    ['Duração', (m ? m + ' min ' : '') + sg + ' s'], ['Tamanho', (blob.size / 1e6).toFixed(1) + ' MB'], ['Som', semSom ? 'SEM SOM no arquivo (os takes estão mudos ou sem volume)' : info.conf?.ok ? 'conferido dentro do arquivo (AAC)' : info.som ? 'incluído (' + (info.som.codec === 'aac' ? 'AAC' : 'Opus') + ')' : 'incluído'],
-    ['Tempo de exportação', Math.round(info.seg) + ' s']].map(([a, b]) => `<div><span>${a}</span><b${a === 'Som' && semSom ? ' style="color:#ffb7ad"' : ''}>${esc(String(b))}</b></div>`).join('');
+    ['Duração', (m ? m + ' min ' : '') + sg + ' s'], ['Tamanho', (blob.size / 1e6).toFixed(1) + ' MB'], ['Som', intencional ? 'Sem áudio original · procedimento' : semSom ? 'SEM SOM no arquivo (os takes estão mudos ou sem volume)' : info.conf?.ok ? 'conferido dentro do arquivo' : info.som ? 'incluído (' + (info.som.codec === 'aac' ? 'AAC' : 'Opus') + ')' : 'não verificado'],
+    ['Tempo de exportação', Math.round(info.seg) + ' s']].map(([a, b]) => `<div><span>${a}</span><b${a === 'Som' && !intencional && semSom ? ' style="color:#ffb7ad"' : ''}>${esc(String(b))}</b></div>`).join('');
   $('fimTela').hidden = false; if (!history.state?.fim) history.pushState({ ed: 1, fim: 1 }, '');
 }
 function fecharFim() { $('fimTela').hidden = true; try { $('fimVideo').pause(); } catch {} }
@@ -2220,3 +2303,95 @@ $('arqRespiro').onchange = async e => { const f = e.target.files[0]; e.target.va
     status(''); commit(); atualizarTudo(); irPara(L.ini + .3); const t = P.textos.find(t => t.respiro); selecionar({ tipo: 'texto', id: t.id }); abrirPainel('editarTexto');
     setTimeout(() => { const ta = $('pTexto'); ta && (ta.focus(), ta.select()); }, 60);
   } catch (err) { status(err?.message || String(err), true); } };
+
+// A revisão usa o mesmo canvas e o mesmo projeto do editor.
+function revisar(ativa = true) {
+  document.body.classList.toggle('revisao', ativa);
+  $('entrega').hidden = !ativa;
+  $('prev').title = ativa ? 'Tocar ou pausar' : '';
+  if (ativa) {
+    parar();
+    fecharPainelJa();
+    selecionar(null);
+    irPara(0);
+    const e = expOp();
+    $('gerar').textContent = 'Exportar · ' + e.res + 'p · ' + e.fps + ' fps';
+  }
+  requestAnimationFrame(encaixarTela);
+}
+$('gerar').onclick = () => exportarAgora();
+$('completo').onclick = () => revisar(false);
+$('prev').addEventListener('click', () => {
+  if (!$('entrega').hidden && !st.exportando) $('play').click();
+});
+
+let ajusteRapido;
+function configurarCortes(config) {
+  ajusteRapido = config;
+  $('cortes').hidden = false;
+  $('estiloStory').hidden = true;
+  $('ritmo').value = config.ritmo;
+  $('escolha').value = config.modo;
+  $('duracao').replaceChildren();
+  opcoesDuracao();
+  mostrarAjustes();
+}
+function opcoesDuracao() {
+  const r = $('ritmo').value, modo = $('escolha').value;
+  const medias = ajusteRapido.medias.map(id => M[id]).filter(Boolean);
+  const lista = $('duracao'), atual = lista.value || String(ajusteRapido.alvo);
+  lista.replaceChildren();
+  const vistos = new Set();
+  for (const alvo of [0, 15, 30, 45]) {
+    const tr = trechosRapidos(medias, r, alvo);
+    if (!tr.length) continue;
+    const ds = tr.map(x => x.fim - x.ini);
+    const tempo = ds.reduce((s,d,i) => s + d - (modo !== 'seco' && i % 3 === 2 && ds[i+1] ? Math.min(.45,d/2,ds[i+1]/2) : 0),0).toFixed(1);
+    if (vistos.has(tempo)) continue;
+    vistos.add(tempo);
+    lista.add(new Option(tempo.replace('.', ',') + ' s' + (alvo ? '' : ' · todos os cortes'), alvo));
+  }
+  if ([...lista.options].some(o => o.value === atual)) lista.value = atual;
+}
+$('ritmo').onchange = $('escolha').onchange = opcoesDuracao;
+$('ajustes').onclick = () => {
+  parar();
+  if (P.rapido) return configurarCortes(P.rapido);
+  ajusteRapido = null;
+  $('cortes').hidden = true;
+  $('estiloStory').hidden = false;
+  $('destaque').replaceChildren(...Object.entries(KW).map(([k,v]) => new Option(v.nome,k)));
+  $('destaque').value = P.story.kwEstilo;
+  mostrarAjustes();
+};
+function mostrarAjustes() {
+  $('trilha').textContent = P.musica ? 'Trocar música' : 'Adicionar música';
+  $('trilha').hidden = $('entrega').hidden;
+  $('opcoes').returnValue = '';
+  $('opcoes').showModal();
+};
+function mudarDestaque(k) {
+  P.story.kwEstilo = k;
+  aplicarPalavrasChave();
+  commit();
+  atualizarTudo();
+  irPara(0);
+}
+$('opcoes').querySelector('form').onsubmit = e => {
+  const acao = e.submitter?.value;
+  if (acao === 'musica') $('arqMusica').click();
+  if (acao !== 'ok') return;
+  if (ajusteRapido) montarRapido($('ritmo').value, +$('duracao').value, $('escolha').value).then(ok => { if (ok) revisar(); });
+  else mudarDestaque($('destaque').value);
+};
+$('variar').onclick = () => {
+  parar();
+  if (P.rapido) {
+    const {ritmo, alvo, modo} = P.rapido;
+    const ritmos = ['misto','2','1.5','3'];
+    montarRapido(ritmos[(ritmos.indexOf(ritmo)+1)%ritmos.length], alvo, modo);
+  } else {
+    const estilos = Object.keys(KW);
+    mudarDestaque(estilos[(estilos.indexOf(P.story.kwEstilo)+1)%estilos.length]);
+  }
+};

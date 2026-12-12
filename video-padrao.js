@@ -126,10 +126,10 @@ export function conferir(P, L, T) {
   if (fala && !P.palavras.length) add('legenda', 'aviso', 'Há fala e o vídeo está sem legenda.', 'legenda');
   else if (fala) add('legenda', 'ok', 'Fala com legenda.');
   // primeiro bloco de 3 a 5 s, com gancho completo
-  const d0 = L[0].d; add('primeiro_bloco', d0 >= 2.4 && d0 <= 5.2 ? 'ok' : 'aviso', d0 >= 2.4 && d0 <= 5.2 ? `Primeiro take com ${d0.toFixed(1)} s.` : `Primeiro take com ${d0.toFixed(1)} s; o padrão é de 3 a 5 s.`, d0 > 5.2 ? 'dividir' : null);
+  const d0 = L[0].d; if (!P.rapido) add('primeiro_bloco', d0 >= 2.4 && d0 <= 5.2 ? 'ok' : 'aviso', d0 >= 2.4 && d0 <= 5.2 ? `Primeiro take com ${d0.toFixed(1)} s.` : `Primeiro take com ${d0.toFixed(1)} s; o padrão é de 3 a 5 s.`, d0 > 5.2 ? 'dividir' : null);
   const g = P.padrao?.gancho;
   const semSom = SONS.slice(0, 2).filter(([id]) => !(P._sons || {})[id]).map(x => x[1].toLowerCase());
-  add('gancho_completo', g?.ativo && g.zoom && g.antecipacao && g.impacto && L.length > 1 && !semSom.length ? 'ok' : 'aviso',
+  if (!P.rapido) add('gancho_completo', g?.ativo && g.zoom && g.antecipacao && g.impacto && L.length > 1 && !semSom.length ? 'ok' : 'aviso',
     !g?.ativo ? 'Gancho padrão desligado.' : L.length < 2 ? 'O gancho precisa de um segundo take para o impacto.' : semSom.length ? 'Faltam no aparelho os sons do padrão: ' + semSom.join(' e ') + '.' : 'Zoom, antecipação e impacto no corte.', g?.ativo ? (semSom.length ? 'padrao' : null) : 'gancho');
   // antes e depois parado (sem zoom nem enquadramento girado)
   const adMov = P.clipes.filter(c => c.tipo === 'ad' && (Math.abs(c.zoom - 1) > .01 || c.rot));
@@ -150,7 +150,7 @@ export function conferir(P, L, T) {
   const vazio = ev.slice(1).map((b, i) => [ev[i], b]).filter(([a, b]) => b - a > 5.5);
   add('ritmo_efeitos', vazio.length ? 'aviso' : 'ok', vazio.length ? 'Mais de 5 s sem corte, texto ou zoom: ' + vazio.map(([a, b]) => a.toFixed(1) + ' a ' + b.toFixed(1) + ' s').join(', ') : 'Ritmo dentro da regra.', vazio.length ? (P.palavras.length ? 'ritmo' : 'legenda') : null);
   // duração do vídeo (padrão 40 a 60 s em Reels; story livre)
-  if (!P.story) add('duracao', T >= 20 && T <= 75 ? 'ok' : 'aviso', `Vídeo com ${Math.round(T)} s` + (T >= 20 && T <= 75 ? '.' : '; o padrão de Reels é de 40 a 60 s.'));
+  if (!P.story && !P.rapido) add('duracao', T >= 20 && T <= 75 ? 'ok' : 'aviso', `Vídeo com ${Math.round(T)} s` + (T >= 20 && T <= 75 ? '.' : '; o padrão de Reels é de 40 a 60 s.'));
   // regras que só o olho decide
   add('sem_marca', 'olho', 'Nenhuma marca de aparelho aparece.');
   add('texto_fora_do_rosto', 'olho', 'Nenhum texto cobre rosto em primeiro plano.');
