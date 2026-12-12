@@ -178,6 +178,13 @@ a.pj-card{text-decoration:none;display:block}
 .rever{display:flex;align-items:center;gap:9px;justify-content:center;min-height:44px;font-size:14px}
 .rever input{accent-color:#c8f776;width:20px;height:20px}
 .marcaZoom{position:absolute;top:23px;height:5px;background:#cefa79;pointer-events:none;border-radius:3px;z-index:4}
+#objetoVideo{margin:auto;background:#171b17;color:white;border:1px solid #465343;border-radius:20px;width:min(96vw,580px);padding:14px;max-height:95dvh}
+#objetoVideo p{font-size:14px;margin:8px 0 12px}
+#contornoVideo{display:block;max-height:60dvh;max-width:100%;margin:auto;touch-action:manipulation}
+#objetoVideo div{display:flex;gap:6px;margin-top:12px}
+#objetoVideo button{flex:auto;border-radius:12px;min-height:44px;background:#303630;color:white}
+#objetoVideo #aplicarObjeto{background:#c8f776;color:#121710}
+#objetoVideo button:disabled{opacity:.45}
 #falaAntes{margin:auto;background:#171b17;color:white;padding:16px;border:1px solid #465343;border-radius:20px;width:min(94vw,550px);max-height:90dvh;overflow:auto}
 #falaAntes small{color:#cefa79}
 #falaAntes p{font-size:14px;margin:10px 0}
@@ -237,6 +244,14 @@ dialog::backdrop{background:#000a}
  <div class="pj-copia"><small id="pjEspaco"></small><button id="pjCopia">Guardar cópia de todos os projetos</button><label class="pj-rest">Restaurar uma cópia<input id="arqCopia" type="file" accept=".mediastudio,application/octet-stream" hidden></label><small>A cópia leva Foto e Vídeo. Use antes de trocar o atalho, o aparelho ou passar para o app.</small></div>
 </div>
 <div hidden id="temporario" role="status">Projeto temporário. Exporte antes de sair e conserve o vídeo original.</div>
+<dialog id="objetoVideo">
+ <form method="dialog">
+  <h3>Atrás do objeto</h3>
+  <p>Toque em pelo menos três pontos ao redor do objeto. O contorno fica fixo na tela durante este texto.</p>
+  <canvas id="contornoVideo"></canvas>
+  <div><button type="button" id="menosPonto">Desfazer ponto</button><button value="cancel">Cancelar</button><button id="aplicarObjeto" value="ok">Aplicar</button></div>
+ </form>
+</dialog>
 <dialog id="falaAntes">
  <form method="dialog">
   <h3 autofocus tabindex="-1">Confira a fala</h3><small id="falaMotor"></small>
