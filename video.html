@@ -175,6 +175,16 @@ a.pj-card{text-decoration:none;display:block}
  header nav{display:none}.brand span{display:none}.brand{font-size:14px}}
 </style></head><body>
 <style>
+.rever{display:flex;align-items:center;gap:9px;justify-content:center;min-height:44px;font-size:14px}
+.rever input{accent-color:#c8f776;width:20px;height:20px}
+.marcaZoom{position:absolute;top:23px;height:5px;background:#cefa79;pointer-events:none;border-radius:3px;z-index:4}
+#falaAntes{margin:auto;background:#171b17;color:white;padding:16px;border:1px solid #465343;border-radius:20px;width:min(94vw,550px);max-height:90dvh;overflow:auto}
+#falaAntes small{color:#cefa79}
+#falaAntes p{font-size:14px;margin:10px 0}
+#falaLista{max-height:42dvh;overflow:auto;display:flex;flex-wrap:wrap;gap:4px}
+#falaLista input{min-width:44px;max-width:100%;font:16px system-ui;padding:7px 5px;border:0;border-radius:7px;background:#2d342e;color:white;min-height:42px}
+#falaAntes button{width:100%;margin-top:10px;background:#303630;color:white;padding:12px;border-radius:12px;min-height:44px}
+#falaAntes button[value=montar]{background:#c8f776;color:#121710}
 #temporario,#resultado{font:12px/1.35 system-ui;padding:5px 12px;text-align:center;background:#172014;color:#cee7b6}
 #temporario{background:#37290d;color:#ffe1a2}
 body:not(.revisao) #entrega:not([hidden]){display:flex;gap:5px;padding:4px 8px;align-items:center}
@@ -206,6 +216,7 @@ dialog::backdrop{background:#000a}
  <div class="pj-novos"><label class="pj-novo story"><input id="arqNovoStory" type="file" accept="video/*" multiple hidden><span id="icNovoStory"></span><b>Story em vídeo</b><small>Edição automática com legenda, cortes de fala e destaques</small></label>
  <label class="pj-novo"><input id="arqNovo" type="file" accept="video/*" multiple hidden><span id="icNovo"></span><b>Reels</b><small>Edição manual com cortes, textos, música, B-roll e antes e depois</small></label>
  <label class="pj-novo rapido"><input id="arqNovoRapido" type="file" accept="video/*" multiple hidden><span id="icNovoRapido"></span><b>Procedimento rápido</b><small>Seleção automática, cortes e transições sem o áudio original</small></label></div>
+  <label class="rever"><input type="checkbox" id="revisarFala"> Conferir a fala antes dos cortes</label>
   <button id="motorLegenda">Legenda · no aparelho</button>
  <dialog id="nuvem">
   <form method="dialog">
@@ -226,6 +237,15 @@ dialog::backdrop{background:#000a}
  <div class="pj-copia"><small id="pjEspaco"></small><button id="pjCopia">Guardar cópia de todos os projetos</button><label class="pj-rest">Restaurar uma cópia<input id="arqCopia" type="file" accept=".mediastudio,application/octet-stream" hidden></label><small>A cópia leva Foto e Vídeo. Use antes de trocar o atalho, o aparelho ou passar para o app.</small></div>
 </div>
 <div hidden id="temporario" role="status">Projeto temporário. Exporte antes de sair e conserve o vídeo original.</div>
+<dialog id="falaAntes">
+ <form method="dialog">
+  <h3 autofocus tabindex="-1">Confira a fala</h3><small id="falaMotor"></small>
+  <p>Toque para corrigir. Apagar uma palavra altera só a legenda.</p>
+  <div id="falaLista"></div>
+  <button value="montar">Aplicar cortes e montar</button>
+  <button value="voltar">Manter vídeo sem cortes</button>
+ </form>
+</dialog>
 <div class="app" id="app" hidden>
  <div class="prev" id="prev"><canvas id="tela" width="1080" height="1920"></canvas>
   <div class="vazio-prev" id="vazioPrev"><label class="grande"><span id="icAdd"></span>Adicionar vídeos<input id="arquivos" type="file" accept="video/*" multiple hidden></label><div class="nota">Escolha os takes do rolo da câmera. Depois corte, ajuste a cor, ponha texto, legenda e música.</div></div>

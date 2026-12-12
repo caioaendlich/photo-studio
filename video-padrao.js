@@ -343,3 +343,14 @@ export function sincronizarLegenda(P, L, ultima) {
   }
   return JSON.stringify(out);
 }
+
+// Guarda os tempos na mídia para acompanhar cortes, velocidade e reordenação.
+export function zoomManual(l,t) {
+  const c = l.c, local = c.ini+(t-l.ini)*c.vel;
+  let z=1;
+  for (const e of c.enfases || []) {
+    const p = clamp(Math.min(local-e.ini,e.fim-local)/(.16*c.vel),0,1);
+    z = Math.max(z,1+.18*p*p*(3-2*p));
+  }
+  return z;
+}

@@ -26,3 +26,9 @@ assert.equal(errosDaFala({palavras:palavras('Laser melhora textura. Laser não m
 assert.equal(errosDaFala({palavras:palavras('Aplicamos laser por 15 minutos. Aplicamos laser por 30 minutos.')}).length,0);
 assert.equal(cortarPausas(P,layout(),{env:envelopeDe(new Float32Array(96000).fill(.2))}),0);
 console.log('Story: retomada, silêncio, voz contínua, negações e números OK');
+const {zoomManual}=await import('data:text/javascript;base64,'+codigo.toString('base64'));
+const l={ini:3,c:{ini:2,vel:2,enfases:[{ini:3,fim:6}]}};
+assert.equal(zoomManual(l,3),1);
+assert.equal(zoomManual(l,4),1.18);
+assert.equal(zoomManual(l,5),1);
+console.log('Zoom pontual com velocidade e início deslocados OK');
