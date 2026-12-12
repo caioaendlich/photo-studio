@@ -190,7 +190,7 @@ export function cortarIntervalos(P, L, ivs) {
     pedacos.forEach(([i0, i1], k) => novos.push({ ...JSON.parse(JSON.stringify(c)), id: k ? c.id + 'p' + k + Date.now().toString(36) : c.id, ini: i0, fim: i1, fIn: k ? 0 : c.fIn, fOut: k < pedacos.length - 1 ? 0 : c.fOut,
       tr: k < pedacos.length - 1 ? { tipo: 'nenhuma', d: .5 } : c.tr }));
   }
-  if (!tiros.length) return 0;
+  if (!tiros.length || !novos.length) return 0;
   tiros.sort((x, y) => x[0] - y[0]);
   const dentro = t => tiros.some(([a, b]) => t > a + .01 && t < b - .01);
   const mapa = t => { let s = 0; for (const [a, b] of tiros) { if (t >= b) s += b - a; else if (t > a) return a - s; } return t - s; };
@@ -211,7 +211,7 @@ export function envelopeDe(audio, sr = 16000) {
   const passo = Math.round(sr / 100), n = Math.floor(audio.length / passo), r = new Float32Array(n);
   for (let k = 0; k < n; k++) { let q = 0; for (let i = k * passo, f = i + passo; i < f; i++) q += audio[i] * audio[i]; r[k] = Math.sqrt(q / passo); }
   const ord = Float32Array.from(r).sort(), ruido = ord[Math.floor(n * .1)] || 0, fala = ord[Math.floor(n * .9)] || 0;
-  return { r, dt: .01, lim: ruido + .12 * (fala - ruido) };
+  return { r, dt: .01, lim: Math.max(.0001, Math.min(fala * .32, ruido + .075 * (fala - ruido))) };
 }
 // trechos quietos (segundos) com pelo menos `min` de duração; ignora estalos de até 40 ms no meio do silêncio
 export function quietos(env, min = .3) {
@@ -225,8 +225,8 @@ export function quietos(env, min = .3) {
 }
 
 // Pausas: todo silêncio de mais de `min` segundos vira corte seco, deixando `antes` de respiro depois da fala e
-// `depois` antes da próxima palavra. Corte que tira menos de 0,3 s fica sem corte (só cria pulo, regra do Video Studio).
-export function cortarPausas(P, L, { min = .6, antes = .18, depois = .14, minTirar = .3, env = null } = {}) {
+// `depois` antes da próxima palavra. O Story usa um respiro menor que a montagem manual.
+export function cortarPausas(P, L, { min = .48, antes = .13, depois = .11, minTirar = .23, env = null } = {}) {
   const ivs = [];
   if (env) {
     for (const [a, b] of quietos(env, min)) { const ia = a < .05 ? 0 : a + antes, ib = b - depois; if (ib - ia >= minTirar) ivs.push([ia, ib]); }
@@ -247,7 +247,7 @@ const HESITA = new Set(['ee', 'eee', 'eeee', 'aa', 'aaa', 'ahn', 'han', 'hum', '
 export function frasesDaFala(ws, { pausa = .35 } = {}) {
   const G = []; let g = null;
   ws.forEach((w, i) => { const ant = ws[i - 1];
-    if (!g || w.de - ant.ate > pausa || /[.?!…]["”]?$/.test(ant.w)) { g = { ps: [] }; G.push(g); }
+    if (!g || w.quebra || w.de - ant.ate > pausa || /[.?!…]["”]?$/.test(ant.w)) { g = { ps: [] }; G.push(g); }
     g.ps.push(w); });
   for (const x of G) { x.todas = x.ps.map(w => normW(w.w)).filter(Boolean); x.fortes = x.todas.filter(w => w.length > 2); x.de = x.ps[0].de; x.ate = x.ps[x.ps.length - 1].ate; }
   return G;
@@ -259,22 +259,34 @@ function meioQuieto(env, t0, t1, qs) {
   let best = null; for (const [a, b] of qs) { const x = Math.max(a, t0 - .15), y = Math.min(b, t1 + .15); if (y - x >= .12 && (!best || y - x > best[1] - best[0])) best = [x, y]; }
   return best ? (best[0] + best[1]) / 2 : null;
 }
+const ressalvas = g => g.todas.filter(w => /[0-9]|^(nao|sem|nunca|nem|menos|mais|um|uma|duas|dois|tres|quatro|cinco|seis|sete|oito|nove|dez)$/.test(w)).join(' ');
 export function errosDaFala(P, env = null) {
   const ws = [...(P.palavras || [])].sort((a, b) => a.de - b.de); if (ws.length < 3) return [];
-  const G = frasesDaFala(ws), sai = new Map(), qs = env ? quietos(env, .12) : [];
+  const qs = env ? quietos(env, .12) : [];
+  // Uma retomada pode ter palavras contíguas no Whisper, mesmo com uma pausa audível.
+  const marcadas = ws.map((w,i) => {
+    if (!i) return w;
+    const ant = ws[i-1], entre = meioQuieto(env,ant.ate,w.de,qs);
+    return env && entre != null && entre > ant.de && entre < w.ate ? {...w, quebra:true} : w;
+  });
+  const G = frasesDaFala(marcadas, {pausa:.26}), sai = new Map();
   for (let i = 0; i < G.length - 1; i++) for (let j = i + 1; j <= Math.min(G.length - 1, i + 2); j++) {
     const a = G[i], b = G[j]; if (b.de - a.ate > 6) break;
-    if (a.fortes.length >= 3 && b.fortes.length >= 3) {
+    if (j === i+1 && a.todas.length >= 2 && a.todas.join(' ') === b.todas.join(' ')) {
+      sai.set(i,'repetida'); break;
+    }
+    // Uma negação ou quantidade diferente pode mudar o sentido da frase.
+    if (a.fortes.length >= 3 && b.fortes.length >= 3 && ressalvas(a) === ressalvas(b)) {
       const [cu, ou] = a.fortes.length <= b.fortes.length ? [a.fortes, b.fortes] : [b.fortes, a.fortes], set = new Set(ou);
       if (cu.filter(w => set.has(w)).length / cu.length >= .7 && lcs(a.fortes, b.fortes) / cu.length >= .7) { sai.set(i, 'repetida'); break; } }
-    if (j === i + 1 && a.todas.length >= 2 && a.todas.length < b.todas.length && a.todas.every((w, k) => w === b.todas[k])) { sai.set(i, 'começo abandonado'); break; }
+    if (j === i + 1 && !/[.!?]$/.test(a.ps.at(-1).w) && a.todas.length >= 2 && a.todas.length < b.todas.length && a.todas.every((w, k) => w === b.todas[k])) { sai.set(i, 'começo abandonado'); break; }
   }
   const ivs = [];
   for (const [i, motivo] of sai) { const g = G[i], ant = G[i - 1], prox = G[i + 1];
     const a = ant ? meioQuieto(env, ant.ate, g.de, qs) : Math.max(0, g.de - .1), b = prox ? meioQuieto(env, g.ate, prox.de, qs) : g.ate + .15;
     if (a == null || b == null || b - a < .3) continue;
     ivs.push({ iv: [a, b], motivo, txt: g.ps.map(w => w.w).join(' ') }); }
-  ws.forEach((w, i) => { if (!HESITA.has(normW(w.w)) || [...sai.keys()].some(k => G[k].ps.includes(w))) return;
+  marcadas.forEach((w, i) => { if (!HESITA.has(normW(w.w)) || [...sai.keys()].some(k => G[k].ps.includes(w))) return;
     const ant = ws[i - 1], prox = ws[i + 1], a = ant ? meioQuieto(env, ant.ate, w.de, qs) : w.de - .05, b = prox ? meioQuieto(env, w.ate, prox.de, qs) : w.ate + .1;
     if (a != null && b != null && b - a >= .2) ivs.push({ iv: [a, b], motivo: 'hesitação', txt: w.w }); });
   return ivs;
@@ -287,7 +299,7 @@ export function limparFala(P, layoutFn, env = null) {
     for (const [a, b] of tir) { const ka = Math.round(a / env.dt), kb = Math.round(b / env.dt); if (ka > k0) keep.push(env.r.subarray(k0, ka)); k0 = Math.max(k0, kb); }
     keep.push(env.r.subarray(k0)); const r = new Float32Array(keep.reduce((s, x) => s + x.length, 0)); let o = 0; for (const x of keep) { r.set(x, o); o += x.length; }
     env2 = { ...env, r }; }
-  const antes = (P.palavras || []).length, pausas = cortarPausas(P, layoutFn(), { env: env2 });
+  const pausas = cortarPausas(P, layoutFn(), P.story ? { env: env2 } : { env: env2, min:.6, antes:.18, depois:.14, minTirar:.3 });
   return { erros: erros ? er.length : 0, pausas, lista: erros ? er : [] };
 }
 

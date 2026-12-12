@@ -175,6 +175,13 @@ a.pj-card{text-decoration:none;display:block}
  header nav{display:none}.brand span{display:none}.brand{font-size:14px}}
 </style></head><body>
 <style>
+#temporario,#resultado{font:12px/1.35 system-ui;padding:5px 12px;text-align:center;background:#172014;color:#cee7b6}
+#temporario{background:#37290d;color:#ffe1a2}
+body:not(.revisao) #entrega:not([hidden]){display:flex;gap:5px;padding:4px 8px;align-items:center}
+body:not(.revisao) #entrega .dupla{margin:0;gap:5px;flex:1.5}
+body:not(.revisao) #entrega button{font-size:13px;padding:4px;line-height:1.15}
+body:not(.revisao) #entrega #gerar{flex:1;min-height:44px}
+#entrega #completo[hidden],#opcoes #trilha[hidden],.compacto #entrega,.compacto #resultado{display:none!important}
 body.revisao .tlw,body.revisao .ferr,body.revisao header,body.revisao .painel{display:none!important}
 body.revisao .app{display:flex;flex-direction:column;padding-top:env(safe-area-inset-top)}
 body.revisao #tela{pointer-events:none}
@@ -196,14 +203,15 @@ dialog::backdrop{background:#000a}
 <div class="projetos" id="projetos">
  <div class="pj-ola"><b>O que vamos criar?</b><small>Escolha o formato. Tudo fica guardado aqui em Seus projetos.</small></div>
  <h3 class="pj-tit">Vídeo</h3>
- <div class="pj-novos"><label class="pj-novo story"><input id="arqNovoStory" type="file" accept="video/*" multiple hidden><span id="icNovoStory"></span><b>Story em vídeo</b><small>Escolha os vídeos: legenda, palavra-chave e corte das pausas automáticos</small></label>
- <label class="pj-novo"><input id="arqNovo" type="file" accept="video/*" multiple hidden><span id="icNovo"></span><b>Reels</b><small>Montagem completa: cortes, textos, música, B-roll e antes e depois</small></label>
+ <div class="pj-novos"><label class="pj-novo story"><input id="arqNovoStory" type="file" accept="video/*" multiple hidden><span id="icNovoStory"></span><b>Story em vídeo</b><small>Edição automática com legenda, cortes de fala e destaques</small></label>
+ <label class="pj-novo"><input id="arqNovo" type="file" accept="video/*" multiple hidden><span id="icNovo"></span><b>Reels</b><small>Edição manual com cortes, textos, música, B-roll e antes e depois</small></label>
  <label class="pj-novo rapido"><input id="arqNovoRapido" type="file" accept="video/*" multiple hidden><span id="icNovoRapido"></span><b>Procedimento rápido</b><small>Seleção automática, cortes e transições sem o áudio original</small></label></div>
   <button id="motorLegenda">Legenda · no aparelho</button>
  <dialog id="nuvem">
   <form method="dialog">
    <h3>Legenda por palavra</h3>
    <p>Ao ativar, o áudio das próximas transcrições será enviado à OpenAI (Whisper, cobrado pela API). Se falhar, o app tenta o modelo local. A chave fica só na memória desta página até desativar ou recarregar.</p>
+   <label style="display:block;margin:14px 0;line-height:1.4"><input type="checkbox" id="refinar"> Conferir com GPT-4o Transcribe (segunda transcrição paga do mesmo áudio)</label>
    <input type="password" autocomplete="off" id="chaveLegenda" placeholder="Chave da API OpenAI" aria-label="Chave da API OpenAI">
    <button class="principal" value="api">Ativar nesta sessão</button>
    <button value="local">Usar só o aparelho</button>
@@ -217,12 +225,14 @@ dialog::backdrop{background:#000a}
  <div class="pj-lista" id="pjLista"></div>
  <div class="pj-copia"><small id="pjEspaco"></small><button id="pjCopia">Guardar cópia de todos os projetos</button><label class="pj-rest">Restaurar uma cópia<input id="arqCopia" type="file" accept=".mediastudio,application/octet-stream" hidden></label><small>A cópia leva Foto e Vídeo. Use antes de trocar o atalho, o aparelho ou passar para o app.</small></div>
 </div>
+<div hidden id="temporario" role="status">Projeto temporário. Exporte antes de sair e conserve o vídeo original.</div>
 <div class="app" id="app" hidden>
  <div class="prev" id="prev"><canvas id="tela" width="1080" height="1920"></canvas>
   <div class="vazio-prev" id="vazioPrev"><label class="grande"><span id="icAdd"></span>Adicionar vídeos<input id="arquivos" type="file" accept="video/*" multiple hidden></label><div class="nota">Escolha os takes do rolo da câmera. Depois corte, ajuste a cor, ponha texto, legenda e música.</div></div>
   <div id="status"></div></div>
  <div class="transp"><span class="t" id="tempo">00:00,0 / 00:00,0</span><div class="mid"><button class="ib" id="inicio" title="Voltar ao início"></button><button class="ib" id="qAnt" title="Quadro anterior"></button><button class="playb" id="play" title="Tocar"></button><button class="ib" id="qProx" title="Próximo quadro"></button><button class="ib" id="fim" title="Ir ao fim"></button></div><span class="t" style="text-align:right"><button class="ib" id="zoomTl" title="Aproximar linha do tempo"></button></span></div>
-  <div id="entrega" hidden>
+  <div hidden id="resultado" role="status"></div>
+ <div id="entrega" hidden>
   <div class="dupla"><button id="variar">Outra versão</button><button id="ajustes">Ajustar</button></div>
   <button id="gerar">Exportar</button>
   <button id="completo">Edição completa</button>

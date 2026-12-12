@@ -9,6 +9,14 @@ const MAGICO = 'MSBK1\n';
 const abrir = nome => new Promise((ok, no) => { const r = indexedDB.open(nome); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); r.onupgradeneeded = () => {}; });
 const req = r => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
 
+async function incluirArquivo(v) {
+  if (typeof v?.opfs !== 'string' || !v.opfs.startsWith('ms-')) return v;
+  const dir = await navigator.storage.getDirectory();
+  const h = await dir.getFileHandle(v.opfs);
+  const {opfs, ...rec} = v;
+  rec.file = new File([await h.getFile()],v.nome,{type:v.tipo});
+  return rec;
+}
 function trocar(v, blobs) { // tira Blob e File do valor, guardando a ordem
   if (v instanceof Blob) { blobs.push(v); return { __blob: blobs.length - 1, type: v.type, name: v.name || null, mod: v.lastModified || null }; }
   if (Array.isArray(v)) return v.map(x => trocar(x, blobs));
@@ -28,6 +36,9 @@ export async function gerarCopia(aoProgredir = () => {}) {
     const lojas = [...db.objectStoreNames], b = { nome, versao: db.version, lojas: [] };
     for (const loja of lojas) {
       const t = db.transaction(loja), s = t.objectStore(loja), chaves = await req(s.getAllKeys()), valores = await req(s.getAll());
+      if (nome === 'media-studio-video') {
+        for (let i=0;i<valores.length;i++) valores[i] = await incluirArquivo(valores[i]);
+      }
       b.lojas.push({ nome: loja, keyPath: s.keyPath, registros: valores.map((v, i) => ({ k: s.keyPath ? undefined : chaves[i], v: trocar(v, blobs) })) });
       aoProgredir(nome + ' · ' + loja);
     }
@@ -78,7 +89,7 @@ export async function gerarPacoteProjeto(id, nome) {
   const projS = await req(s.get('proj:' + id)); if (!projS) { db.close(); throw new Error('Projeto não encontrado.'); }
   const P = JSON.parse(projS), ids = new Set([...P.clipes.flatMap(c => [c.media, c.depois]), ...(P.camadas || []).map(b => b.media), P.musica?.media].filter(Boolean));
   const registros = [{ k: 'proj:' + id, v: projS }];
-  for (const m of ids) { const v = await req(db.transaction('kv').objectStore('kv').get('midia:' + m)); if (v) registros.push({ k: 'midia:' + m, v: trocar(v, blobs) }); }
+  for (const m of ids) { const v = await req(db.transaction('kv').objectStore('kv').get('midia:' + m)); if (v) registros.push({ k: 'midia:' + m, v: trocar(await incluirArquivo(v), blobs) }); }
   db.close();
   const cab = { versao: 1, tipo: 'projeto', criado: new Date().toISOString(), bancos: [{ nome: 'media-studio-video', versao: 1, lojas: [{ nome: 'kv', keyPath: null, registros }] }], blobs: blobs.map(b => b.size) };
   const json = new TextEncoder().encode(JSON.stringify(cab)), tam = new Uint8Array(4); new DataView(tam.buffer).setUint32(0, json.length);
