@@ -551,7 +551,8 @@ let inserirEm = null;
 const glc = document.createElement('canvas');
 // Escala de render: a prévia trabalha leve (metade da resolução tocando, inteira parada) e só a exportação usa a
 // resolução escolhida. Todo o desenho continua em coordenadas de 1080 de largura; muda só o tamanho real da tela.
-let ES = 1;
+let ES = 1, previaAlta = false, ultimaMascara = null;
+const previaLeve = () => st.tocando && !st.exportando && !previaAlta;
 function ajustarTela(es = ES) { ES = es; const w = Math.round(W * ES / 2) * 2, h = Math.round(H * ES / 2) * 2;
   if (tela.width !== w || tela.height !== h) { tela.width = w; tela.height = h; } if (glc.width !== w || glc.height !== h) { glc.width = w; glc.height = h; } encaixarTela(); }
 function encaixarTela() { const pv = $('prev'); if (!pv) return; const cw = pv.clientWidth - 16, ch = pv.clientHeight - 16; if (cw <= 0 || ch <= 0) return;
@@ -618,7 +619,7 @@ function pintarClipe(c, src, o = {}) {
 /* ================= desenho do quadro ================= */
 let hits = [];
 function desenhar(t = st.t, exportando = false) {
-  const cs = camadas(t), maxLado = exportando ? Math.max(tela.width, tela.height) : st.tocando ? 720 : 1280;
+  const cs = camadas(t), maxLado = exportando ? Math.max(tela.width, tela.height) : previaLeve() ? 640 : 1280;
   ctx.setTransform(ES, 0, 0, ES, 0, 0); ctx.globalAlpha = 1;
   const branco = cs.length && cs[0].c.modo === 'ajustar' && cs[0].c.fundo === 'branco';
   // Caio 11/12 00:51: prévia preta com legendas e títulos sobrepostos. Com pouca memória (modelo de fala + vídeo 4K) o iPhone
@@ -662,7 +663,15 @@ function desenhar(t = st.t, exportando = false) {
   if (!cs.length) { ctx.fillStyle = '#0b0c0b'; ctx.fillRect(0, 0, W, H); }
   const atras = cs.length ? P.textos.filter(tx => ehAtras(tx) && t >= tx.de && t < tx.ate) : []; let frente = null, mkAtual = null;
   if (atras.length && !seg && !segP) segmentador().then(s => s ? pedirDesenho() : status('Recorte indisponível. A prévia mostra o texto na frente.',true));
-  if (atras.length && seg) { const mk = mascaraDe(tela, 192, Math.round(192 * H / W), exportando); mkAtual = mk;
+  if (!atras.length || !previaLeve() || exportando) ultimaMascara = null;
+  if (atras.length && seg) {
+    // Só reaproveita durante reprodução contínua, nunca através de um corte.
+    const cena = [...cs, ...brollsEm(t)].map(l => l.c.id).join('|');
+    const repetir = ultimaMascara && quadroRecortado && ultimaMascara.cena === cena &&
+      t >= ultimaMascara.t && t - ultimaMascara.t < .099;
+    const mk = repetir ? mascC : mascaraDe(tela, 192, Math.round(192 * H / W), exportando);
+    if (!repetir && mk && previaLeve() && !exportando) ultimaMascara = { cena, t };
+    mkAtual = mk;
     if (mk) { if (fgC.width !== tela.width || fgC.height !== tela.height) { fgC.width = tela.width; fgC.height = tela.height; }
       fgG.globalCompositeOperation = 'copy'; fgG.drawImage(tela, 0, 0); fgG.globalCompositeOperation = 'destination-in'; fgG.drawImage(mk, 0, 0, fgC.width, fgC.height); fgG.globalCompositeOperation = 'source-over'; frente = fgC; } }
   hits = [];
@@ -713,7 +722,7 @@ function desenharTexto(tx, t, i) {
   }
   if (tx.anim === 'placar' || tx.anim === 'linhaViva') {   // entradas do Video Studio (Placar e Linha viva), uma linha por quebra
     ctx.save(); if (tx.saida === 'sumir') ctx.globalAlpha = clamp((tx.ate - t) / .3, 0, 1);
-    if (tx.estilo === 'sombra' || tx.estilo === 'suave') { ctx.shadowColor = 'rgba(0,0,0,.4)'; ctx.shadowBlur = tx.tam * .2; ctx.shadowOffsetY = tx.tam * .03; }
+    if (tx.estilo === 'sombra' || tx.estilo === 'suave') { ctx.shadowColor = 'rgba(0,0,0,.4)'; ctx.shadowBlur = (previaLeve() ? ES : 1) * tx.tam * .2; ctx.shadowOffsetY = tx.tam * .03; }
     const linhas = (tx.caixaAlta ? tx.texto.toUpperCase() : tx.texto).split('\n').filter(l => l.trim()), lh = tx.tam * 1.12, fonte = sz => fonteCss(tx.fonte, sz);
     let y0 = tx.y * H - (linhas.length - 1) * lh / 2, larg = 0;
     linhas.forEach((l, k) => { const s = Math.max(0, t - tx.de - k * .3);
@@ -751,8 +760,8 @@ function desenharTexto(tx, t, i) {
     if (tx.estilo.startsWith('caixa')) { ctx.fillStyle = tx.estilo === 'caixa' ? 'rgba(0,0,0,.62)' : tx.estilo === 'caixaClara' ? 'rgba(255,255,255,.92)' : tx.cor2;
       const pad = tx.tam * .28; rr(x0 - pad, y - lh / 2 + tx.tam * .04, w + pad * 2, lh - tx.tam * .02, tx.tam * .22); }
     ctx.fillStyle = tx.cor;
-    if (tx.estilo === 'suave') { ctx.shadowColor = 'rgba(0,0,0,.38)'; ctx.shadowBlur = tam * .3; ctx.shadowOffsetY = tam * .03; }
-    if (tx.estilo === 'sombra') { ctx.shadowColor = 'rgba(0,0,0,.55)'; ctx.shadowBlur = tx.tam * .22; ctx.shadowOffsetY = tx.tam * .04; }
+    if (tx.estilo === 'suave') { ctx.shadowColor = 'rgba(0,0,0,.38)'; ctx.shadowBlur = (previaLeve() ? ES : 1) * tam * .3; ctx.shadowOffsetY = tam * .03; }
+    if (tx.estilo === 'sombra') { ctx.shadowColor = 'rgba(0,0,0,.55)'; ctx.shadowBlur = (previaLeve() ? ES : 1) * tx.tam * .22; ctx.shadowOffsetY = tx.tam * .04; }
     if (tx.estilo === 'contorno') { ctx.lineJoin = 'round'; ctx.lineWidth = tx.tam * .16; ctx.strokeStyle = tx.cor2; ctx.strokeText(vis, ax, y); }
     ctx.fillText(vis, ax, y); ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
   });
@@ -810,9 +819,9 @@ function desenharLegenda(t) {
       ctx.save(); ctx.translate(x + w.lw / 2, y);
       if (L.estilo === 'reels') { if (ativa) ctx.scale(1.08, 1.08); ctx.lineJoin = 'round'; ctx.lineWidth = tam * .17; ctx.strokeStyle = '#000'; ctx.textAlign = 'center'; ctx.strokeText(w.s, 0, 0); ctx.fillStyle = ativa ? L.corAtiva : L.cor; ctx.fillText(w.s, 0, 0); }
       else if (L.estilo === 'caixa') { ctx.textAlign = 'center'; if (ativa) { ctx.fillStyle = L.corAtiva; rr(-w.lw / 2 - tam * .18, -tam * .62, w.lw + tam * .36, tam * 1.2, tam * .2); }
-        ctx.shadowColor = ativa ? 'transparent' : 'rgba(0,0,0,.6)'; ctx.shadowBlur = tam * .2; ctx.fillStyle = ativa ? '#111' : L.cor; ctx.fillText(w.s, 0, 0); }
+        ctx.shadowColor = ativa ? 'transparent' : 'rgba(0,0,0,.6)'; ctx.shadowBlur = (previaLeve() ? ES : 1) * tam * .2; ctx.fillStyle = ativa ? '#111' : L.cor; ctx.fillText(w.s, 0, 0); }
       else if (L.estilo === 'karaoke') { ctx.textAlign = 'center'; ctx.lineJoin = 'round'; ctx.lineWidth = tam * .14; ctx.strokeStyle = 'rgba(0,0,0,.85)'; ctx.strokeText(w.s, 0, 0); ctx.fillStyle = dita ? L.corAtiva : L.cor; ctx.fillText(w.s, 0, 0); }
-      else { ctx.textAlign = 'center'; ctx.shadowColor = 'rgba(0,0,0,.65)'; ctx.shadowBlur = tam * .25; ctx.globalAlpha *= L.estilo === 'limpa' && !dita ? .45 : 1; ctx.fillStyle = L.cor; ctx.fillText(w.s, 0, 0); }
+      else { ctx.textAlign = 'center'; ctx.shadowColor = 'rgba(0,0,0,.65)'; ctx.shadowBlur = (previaLeve() ? ES : 1) * tam * .25; ctx.globalAlpha *= L.estilo === 'limpa' && !dita ? .45 : 1; ctx.fillStyle = L.cor; ctx.fillText(w.s, 0, 0); }
       ctx.restore(); x += w.lw + sep;
     }
   });
@@ -1085,7 +1094,7 @@ async function tocar() {
   if (st.t >= total() - 0.04) st.t = 0;
   sessaoDeSom();
   const acOk = await garantirAC(); st.somPeloVideo = !acOk; if (!acOk) reg('play: AudioContext não voltou (' + (AC && AC.state) + '), som pelo próprio vídeo');
-  st.tocando = true; botaoPlay(); if (!st.exportando) ajustarTela(.5);
+  st.tocando = true; botaoPlay(); ultimaMascara = null;
   await prepararAudio(); if (!st.tocando) return;
   { const t0p = performance.now(), ls = [...camadas(st.t).filter(l => !ehAD(l.c)), ...brollsEm(st.t)];
     await Promise.race([Promise.all(ls.map(l => tocavel(videoDe(l.c), l.local))), new Promise(r => setTimeout(r, 3000))]);
@@ -1094,8 +1103,14 @@ async function tocar() {
   const quando = AC.currentTime + 0.08;
   fontesAtivas = st.somPeloVideo ? [] : agendarAudio(AC, st.t, quando, AC.destination);
   relogio = st.somPeloVideo ? { perf: performance.now(), t: st.t } : { ac: quando, t: st.t, ultAc: AC.currentTime, ultPerf: performance.now() };
-  const passo = () => {
+  ajustarTela(previaAlta ? 1 : 1 / 3);
+  let proximo = 0;
+  const passo = agoraMs => {
     if (!st.tocando) return;
+    // Mantém o relógio do áudio. Pula desenhos atrasados sem acumular trabalho.
+    const intervalo = 1000 / (previaAlta ? 60 : 20);
+    if (agoraMs + 1 < proximo) { raf = requestAnimationFrame(passo); return; }
+    proximo = (proximo && agoraMs - proximo < intervalo ? proximo : agoraMs) + intervalo;
     let t;
     if (relogio.perf !== undefined) t = relogio.t + (performance.now() - relogio.perf) / 1000;
     else { const agora = performance.now(), acT = AC.currentTime;
@@ -1151,7 +1166,7 @@ function parar() {
   if (st.tocando && sincronizarVideos.rebuscas) reg('play: ' + sincronizarVideos.rebuscas + ' correções de atraso do vídeo');
   st.tocando = false; cancelAnimationFrame(raf); try { somMudo && somMudo.pause(); } catch {}
   fontesAtivas.forEach(s => { try { s.stop(); } catch {} }); fontesAtivas = [];
-  Object.values(V).forEach(v => { v.pause(); v._pedindo = false; }); botaoPlay(); for (const id in M) if (M[id]._trocar && !st.exportando) trocarParaLeve(M[id]); if (!st.exportando && ES !== 1) { ajustarTela(1); pedirDesenho(); }
+  Object.values(V).forEach(v => { v.pause(); v._pedindo = false; }); botaoPlay(); for (const id in M) if (M[id]._trocar && !st.exportando) trocarParaLeve(M[id]); if (!st.exportando && (ES !== 1 || ultimaMascara)) { ultimaMascara = null; ajustarTela(1); pedirDesenho(); }
 }
 function botaoPlay() { $('play').innerHTML = ic(st.tocando ? 'pause' : 'play'); $('play').title = st.tocando ? 'Pausar' : 'Tocar'; }
 function irPara(t, rolar = true) {
@@ -1498,6 +1513,9 @@ function atualizarPainel() {
     h = `<h4>Exportar</h4><p class="nota">Resolução</p>${chips('expRes', EXP_RES, e.res)}<p class="nota">Quadros por segundo</p>${chips('expFps', EXP_FPS, e.fps)}<p class="nota">Qualidade (bitrate)</p>${chips('expQ', EXP_Q, e.q)}
       <p class="nota" style="margin-top:10px">Sai em <b>${e.w} × ${e.h}</b>, ${e.fps} quadros por segundo, ${(e.bps / 1e6).toFixed(0)} Mbps, MP4 (H.264, áudio conforme o aparelho). Arquivo de cerca de <b>${e.mb < 10 ? e.mb.toFixed(1) : Math.round(e.mb)} MB</b> para ${Math.round(total())} s de vídeo.</p>
       <button class="exp" data-b="exportarAgora" style="width:100%;justify-content:center;margin-top:6px;padding:14px">${ic('exportar')} Exportar vídeo</button>
+      <h4 style="margin-top:16px">Prévia no editor</h4>
+      ${chips('previa', [['leve','Leve · 20 fps'],['alta','Alta · 60 fps']], previaAlta ? 'alta' : 'leve')}
+      <p class="nota">Ao pausar, a imagem volta à resolução alta. A prévia não altera o arquivo exportado.</p>
       ${(() => { const it = PD.conferir(P, layout(), total()).filter(i => i.estado === 'aviso'); return it.length ? '<h4 style="margin-top:14px">Antes de exportar</h4>' + conferenciaHtml(it) : ''; })()}`; }
   else if (f === 'antesDepois' && o && ehAD(o)) h = `<h4>Antes e depois</h4>${chips('adEstilo', AD_ESTILOS, o.ad.estilo)}${sl('adDur', 'Duração', 1.5, 10, .1, o.fim - o.ini, v => fmt(v) + 's')}
       <div class="row2"><button data-b="adTrocar">Trocar antes e depois</button><button data-b="adRotulos">${P.textos.some(t => t.ad?.clip === o.id) ? 'Tirar ANTES e DEPOIS' : 'Pôr ANTES e DEPOIS'}</button></div>
@@ -1570,6 +1588,11 @@ $('painel').addEventListener('click', e => {
   if (b.dataset.b === 'aprApagar') { const a = aprLer(); delete a[b.dataset.k]; aprSalvar(a); atualizarPainel(); return; }
   if (b.dataset.c === 'comp') return composicaoClipe(o, b.dataset.v);
   if (b.dataset.c) { const k = b.dataset.c, raw = b.dataset.v, v = raw === 'true' ? true : raw === 'false' ? false : isNaN(+raw) ? raw : +raw;
+    if (k === 'previa') {
+      previaAlta = raw === 'alta';
+      if (st.tocando) ajustarTela(previaAlta ? 1 : 1 / 3);
+      return atualizarPainel();
+    }
     if (k === 'plano') return escolherPlano(o,v);
     if (k === 'estilo' && v === 'oco') { delete o.poligono; if (o.kw) { delete o.kw; o.manual = true; } }
     if (k === 'volP') o.vol = v; else if (k === 'tr') o.tr.tipo = v; else if (k === 'formato') mudarFormato(v);
@@ -2436,7 +2459,7 @@ async function exportarAgora() {
     let cfg = await suportaWebCodecs(e);
     if (!cfg && e.res !== '1080') { const e2 = expCalc({ ...e, res: '1080' }); cfg = await suportaWebCodecs(e2); if (cfg) { Object.assign(e, e2); info = { ...info, ...e2, rebaixado: true }; reg('exportação: resolução pedida não suportada, usando 1080p'); } }
     ajustarTela(e.es);
-    const r = cfg ? await exportarQuadros(cfg, e) : await exportarTempoReal();
+    const r = cfg ? await exportarQuadros(cfg, e) : await exportarTempoReal(e);
     if (!r) { reg('exportação: cancelada'); status('Exportação cancelada.'); return; }
     const blob = r.blob || r; progresso('Exportando', 'Conferindo o som dentro do arquivo…', 1); const conf = !silencioPlanejado() && blob.type.includes('mp4') ? await conferirSom(blob, r.info?.som?.codec) : null;
     info = { ...info, conf, ...(r.info || {}), caminho: cfg ? 'quadro a quadro' : 'tempo real', tamanho: blob.size, seg: (performance.now() - t0) / 1000, dur: total() };
@@ -2555,14 +2578,14 @@ function baixarFim() { if (!fimAtual) return; const a = document.createElement('
 $('fimSalvar').onclick = () => compartilharFim('salvar'); $('fimRedes').onclick = () => compartilharFim('redes'); $('fimBaixar').onclick = baixarFim;
 $('fimVoltar').onclick = () => { if (history.state?.fim) history.back(); else fecharFim(); };
 $('fimProjetos').onclick = () => { fecharFim(); voltarProjetos(); };
-async function exportarTempoReal() { // aparelho sem WebCodecs: toca do começo ao fim gravando a tela
+async function exportarTempoReal(e) { // aparelho sem WebCodecs: toca do começo ao fim gravando a tela
   const tipos = ['video/mp4;codecs=avc1.640028,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm'];
   const tipo = tipos.find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t));
   if (!tipo) throw new Error('Este navegador não grava vídeo. Atualize o iOS.');
   if (!AC) AC = new (window.AudioContext || window.webkitAudioContext)(); await AC.resume();
   const dest = AC.createMediaStreamDestination(), T = total();
-  const fluxo = new MediaStream([...tela.captureStream(30).getVideoTracks(), ...dest.stream.getAudioTracks()]);
-  const rec = new MediaRecorder(fluxo, { mimeType: tipo, videoBitsPerSecond: 12e6 }), partes = []; rec.ondataavailable = e => e.data.size && partes.push(e.data);
+  const fluxo = new MediaStream([...tela.captureStream(e.fps).getVideoTracks(), ...dest.stream.getAudioTracks()]);
+  const rec = new MediaRecorder(fluxo, { mimeType: tipo, videoBitsPerSecond: e.bps }), partes = []; rec.ondataavailable = e => e.data.size && partes.push(e.data);
   const pronto = new Promise(ok => rec.onstop = ok);
   irPara(0); for (const l of camadas(0)) { const v = videoDe(l.c); await prontoV(v); await seekV(v, l.local); }
   rec.start(500); const quando = AC.currentTime + .1, fontes = agendarAudio(AC, 0, quando, dest);
@@ -2571,7 +2594,7 @@ async function exportarTempoReal() { // aparelho sem WebCodecs: toca do começo 
     if (t >= 0) { sincronizarVideos(t); desenhar(t, true); progresso('Gravando', 'Tocando o vídeo para gravar · não troque de tela', t / T); }
     requestAnimationFrame(passo); }; requestAnimationFrame(passo); });
   setTimeout(() => rec.stop(), 200); await pronto; if (cancelar) return null;
-  return { blob: new Blob(partes, { type: tipo.split(';')[0] }), info: { w: tela.width, h: tela.height, fps: 30, bps: 12e6 } };
+  return { blob: new Blob(partes, { type: tipo.split(';')[0] }), info: { w: tela.width, h: tela.height, fps: fluxo.getVideoTracks()[0].getSettings().frameRate || e.fps, bps: e.bps } };
 }
 
 /* ================= início ================= */
