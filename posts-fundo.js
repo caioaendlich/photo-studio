@@ -10,8 +10,9 @@ export const LOOKS = [
   ['noir', 'P&B', { saturacao: -100, contraste: 20, vinheta: 30 }], ['vivido', 'Vívido', { saturacao: 9, contraste: 4, definicao: 8 }],
   ['clara', 'Clínica clara', { brilho: 6, contraste: -4, saturacao: -6, temperatura: -8 }], ['pele', 'Pele natural', { brilho: 2, contraste: -2, saturacao: -4, temperatura: 12 }],
   ['cinema', 'Cinema suave', { contraste: 10, saturacao: -12, temperatura: 8, vinheta: 18 }], ['dourado', 'Dourado', { brilho: -2, contraste: 6, saturacao: -8, temperatura: 22, vinheta: 12 }],
+  ['sol', 'Luz de sol', { sol: 100 }],   // Caio 13/12/2026: luz quente direcional suave, sem sombra de objetos
 ];
-export const CAMPOS_COR = [['brilho', 'Brilho', -100], ['contraste', 'Contraste', -100], ['saturacao', 'Saturação', -100], ['temperatura', 'Temperatura', -100], ['definicao', 'Definição', 0], ['vinheta', 'Vinheta', 0]];
+export const CAMPOS_COR = [['brilho', 'Brilho', -100], ['contraste', 'Contraste', -100], ['saturacao', 'Saturação', -100], ['temperatura', 'Temperatura', -100], ['definicao', 'Definição', 0], ['vinheta', 'Vinheta', 0], ['sol', 'Luz de sol', 0]];
 export const AMBIENTES = [['', 'Nenhum'], ['clara', 'Clínica clara'], ['spa', 'Spa meia-luz'], ['editorial', 'Editorial']];
 export const FUNDOS = [['', 'Original'], ['desfoque', 'Desfocado'], ['estudio', 'Estúdio'], ['preto', 'Preto'], ['branco', 'Branco'], ['cor', 'Cor'], ['imagem', 'Imagem']];
 // Combinações prontas de planos (um clique): fundo tratado + ambiente + luz, para separar pessoa e cenário.
@@ -23,7 +24,7 @@ export const PLANOS = [
   ['spa', 'Spa meia-luz', { ambiente: 'spa', intensidade: 70, gradienteFundo: 35, direcaoGradiente: 'cima', temperatura: 10 }],
   ['frenteEscura', 'Frente escura', { escurecerFrente: true, frenteDe: 74, frenteFaixa: 16, ambiente: 'editorial', intensidade: 50 }],
 ];
-export const PADRAO = { look: 'natural', brilho: 0, contraste: 0, saturacao: 0, temperatura: 0, definicao: 0, vinheta: 0,
+export const PADRAO = { look: 'natural', sol: 0, brilho: 0, contraste: 0, saturacao: 0, temperatura: 0, definicao: 0, vinheta: 0,
   ambiente: '', intensidade: 60, fundo: '', desfoqueFundo: 14, corFundo: '#16181a', luzFundo: 0, gradienteFundo: 0, direcaoGradiente: 'baixo',
   escurecerFrente: false, frenteDe: 78, frenteFaixa: 12, luzPessoa: 0 };
 
@@ -33,7 +34,7 @@ const precisaMascara = f => !!(f.ambiente || f.fundo || f.luzFundo || f.gradient
 function parametros(f) {   // colorParams da Montagem
   const v = k => Number(f[k] || 0);
   return { brilho: 1 + v('brilho') / 100 * .4, contraste: 1 + v('contraste') / 100 * .6, saturacao: Math.max(0, 1 + v('saturacao') / 100),
-    temperatura: v('temperatura') / 100 * .1, definicao: Math.max(0, v('definicao')) / 100 * .6, vinheta: Math.max(0, v('vinheta')) / 100 * .75 };
+    temperatura: v('temperatura') / 100 * .1, definicao: Math.max(0, v('definicao')) / 100 * .6, vinheta: Math.max(0, v('vinheta')) / 100 * .75, sol: Math.max(0, Math.min(1, v('sol') / 100)) };
 }
 const tela = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
 
@@ -52,7 +53,21 @@ function corGlobal(src, w, h, f) {
     }
     g.putImageData(id, 0, 0);
   }
+  if (p.sol) luzDeSol(g, w, h, p.sol);
   return c;
+}
+// Luz de sol (Caio 13/12/2026): mesma conta do shader do Vídeo e de VideoStudio/efeitos/luz_de_sol.py
+function luzDeSol(g, w, h, s) {
+  const id = g.getImageData(0, 0, w, h), d = id.data, sm = x => x * x * (3 - 2 * x), cl = x => x < 0 ? 0 : x > 1 ? 1 : x;
+  for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i += 4) {
+    const r = d[i] / 255, gg = d[i + 1] / 255, b = d[i + 2] / 255, L = .2126 * r + .7152 * gg + .0722 * b;
+    let q = [cl(r * (.92 + .09 * L)), cl(gg * (.99 - .018 * L)), cl(b * (1.06 - .117 * L))].map(k => sm(k) * .6 + k * .4);
+    const dd = (x / w) * .574 + (y / h) * .819, gb = sm(cl(1 - Math.abs(dd - .6965) / .45)), so = .70 + .30 * gb;
+    q = [q[0] * so * (1 + .22 * gb * 1.2) * (1 - .06 * (1 - gb)), q[1] * so * (1 + .22 * gb * .95), q[2] * so * (1 + .22 * gb * .7) * (1 + .04 * (1 - gb))];
+    const Lq = .2126 * q[0] + .7152 * q[1] + .0722 * q[2];
+    for (let k = 0; k < 3; k++) { const v = Lq + (q[k] - Lq) * .82, o = [r, gg, b][k]; d[i + k] = cl(o + (v - o) * s) * 255; }
+  }
+  g.putImageData(id, 0, 0);
 }
 // curva de tons médios da Montagem: val + k*4*val*(255-val)/255
 function levantar(c, k) {

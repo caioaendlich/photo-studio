@@ -15,7 +15,7 @@ const $ = id => document.getElementById(id);
 /* ================= registro de diagnóstico (pedido de Caio, 02/12/2026) =================
    Cada etapa vai, na hora, para um canal reservado (ntfy.sh) que o Claude lê pelo Mac, e fica também no aparelho.
    Só dado técnico: etapa, tempo, memória, tamanho e formato do vídeo, erro. Nunca o vídeo, o nome do arquivo ou o texto da fala. */
-const VERSAO = '202612121721', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
+const VERSAO = '202612131212', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
 function reg(msg) {
   const l = '[' + VERSAO + ' ' + SESSAO + ' +' + ((Date.now() - T0) / 1000).toFixed(1) + 's] ' + msg; console.log(l);
   try { const a = JSON.parse(localStorage.getItem('ms-video-log') || '[]'); a.push(new Date().toISOString().slice(11, 19) + ' ' + l); localStorage.setItem('ms-video-log', JSON.stringify(a.slice(-80))); } catch {}
@@ -72,15 +72,16 @@ const FONTES = [
 ];
 const F_LEG = 12, F_SIXCAPS = 13;
 const CORES = ['#ffffff', '#000000', '#c6f578', '#ffe14d', '#ff5a4f', '#ff8fb1', '#7cc4ff', '#3b5bff', '#f4e9dc', '#b8a48c', '#2f4f3a', '#6b4cff'];
-const ZERO = { br: 0, co: 0, sa: 0, te: 0, ti: 0, sh: 0, hi: 0, fa: 0, vi: 0, ni: 0, so: 0 };
+const ZERO = { br: 0, co: 0, sa: 0, te: 0, ti: 0, sh: 0, hi: 0, fa: 0, vi: 0, ni: 0, so: 0, sol: 0 };
 const AJUSTES = [['br', 'Brilho', -1, 1], ['co', 'Contraste', -1, 1], ['sa', 'Saturação', -1, 1], ['te', 'Temperatura', -1, 1], ['ti', 'Matiz', -1, 1],
-  ['sh', 'Sombras', -1, 1], ['hi', 'Realces', -1, 1], ['fa', 'Desbotado', 0, 1], ['vi', 'Vinheta', 0, 1], ['ni', 'Nitidez', 0, 1], ['so', 'Suavizar pele', 0, 1]];
+  ['sh', 'Sombras', -1, 1], ['hi', 'Realces', -1, 1], ['fa', 'Desbotado', 0, 1], ['vi', 'Vinheta', 0, 1], ['ni', 'Nitidez', 0, 1], ['so', 'Suavizar pele', 0, 1], ['sol', 'Luz de sol', 0, 1]];
 const LOOKS = [
   ['Natural', {}], ['Clínica clara', { br: .07, co: .05, sa: -.06, te: -.07, hi: -.12, sh: .12 }],
   ['Pele luminosa', { br: .06, co: -.04, sa: .02, te: .06, so: .4, hi: -.06, sh: .08 }], ['Quente suave', { te: .28, sa: .05, fa: .1, co: .03 }],
   ['Frio limpo', { te: -.24, co: .08, sa: -.06, br: .02 }], ['Editorial', { co: .2, sa: -.28, fa: .18, vi: .35, te: .04 }],
   ['Cinema', { co: .16, sa: -.1, te: .08, ti: .04, fa: .08, vi: .45, sh: -.04 }], ['Contraste', { co: .32, sa: .1, sh: -.06, vi: .2 }],
-  ['P&B', { sa: -1, co: .22 }], ['P&B suave', { sa: -1, co: -.06, fa: .22 }]
+  ['P&B', { sa: -1, co: .22 }], ['P&B suave', { sa: -1, co: -.06, fa: .22 }],
+  ['Luz de sol', { sol: 1 }]   // Caio 13/12/2026: luz quente direcional suave, sem sombra de objetos, saturação contida
 ];
 const TRANS = [['nenhuma', 'Corte seco'], ['dissolver', 'Dissolver'], ['preto', 'Passar pelo preto'], ['branco', 'Flash branco'],
   ['zoom', 'Zoom'], ['deslizar', 'Deslizar'], ['subir', 'Empurrar para cima'],
@@ -557,7 +558,7 @@ function encaixarTela() { const pv = $('prev'); if (!pv) return; const cw = pv.c
 ajustarTela(1); try { new ResizeObserver(encaixarTela).observe($('prev')); } catch {}
 const gl = glc.getContext('webgl', { premultipliedAlpha: false, preserveDrawingBuffer: true, antialias: false });
 const VS = `attribute vec2 a;uniform mat3 m;varying vec2 uv;varying vec2 sc;void main(){vec3 p=m*vec3(a,1.);gl_Position=vec4(p.xy,0.,1.);uv=a;sc=p.xy*.5+.5;}`;
-const FS = `precision mediump float;uniform sampler2D tx;uniform vec2 px;uniform float br,co,sa,te,ti,sh,hi,fa,vi,ni,so,al;varying vec2 uv;varying vec2 sc;
+const FS = `precision mediump float;uniform sampler2D tx;uniform vec2 px;uniform float br,co,sa,te,ti,sh,hi,fa,vi,ni,so,sol,al;varying vec2 uv;varying vec2 sc;
 float lum(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}
 void main(){vec3 c=texture2D(tx,uv).rgb;
 if(ni>0.||so>0.){vec3 b1=(texture2D(tx,uv+vec2(px.x,0.)).rgb+texture2D(tx,uv-vec2(px.x,0.)).rgb+texture2D(tx,uv+vec2(0.,px.y)).rgb+texture2D(tx,uv-vec2(0.,px.y)).rgb)*.25;
@@ -567,6 +568,7 @@ if(ni>0.||so>0.){vec3 b1=(texture2D(tx,uv+vec2(px.x,0.)).rgb+texture2D(tx,uv-vec
 float L=lum(c);c+=sh*.35*(1.-smoothstep(0.,.55,L));c+=hi*.35*smoothstep(.45,1.,L);
 c+=br*.28;c=(c-.5)*(1.+co)+.5;L=lum(c);c=mix(vec3(L),c,1.+sa);
 c.r+=te*.11;c.b-=te*.11;c.g-=ti*.08;c=mix(c,vec3(.1)+c*.86,fa);
+if(sol>0.){float Ls=lum(c);vec3 q=c*vec3(.92+.09*Ls,.99-.018*Ls,1.06-.117*Ls);vec3 k=clamp(q,0.,1.);q=k*k*(3.-2.*k)*.6+k*.4;float dd=sc.x*.574+(1.-sc.y)*.819;float g=smoothstep(0.,1.,clamp(1.-abs(dd-.6965)/.45,0.,1.));q*=(.70+.30*g)*(vec3(1.,1.,1.)+.22*g*vec3(1.2,.95,.7));q.r*=1.-.06*(1.-g);q.b*=1.+.04*(1.-g);float Lq=lum(q);q=mix(vec3(Lq),q,.82);c=mix(c,q,sol);}
 float d=distance(sc,vec2(.5));c*=1.-vi*.75*smoothstep(.25,.85,d);
 gl_FragColor=vec4(clamp(c,0.,1.),al);}`;
 let prog = null, uni = {}, tex = null;
