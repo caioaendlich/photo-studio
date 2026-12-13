@@ -7,6 +7,7 @@
 // Claude, 27/11/2026, refeito a pedido de Caio.
 import { Muxer, ArrayBufferTarget } from './celular/mp4-muxer.mjs';
 import * as PD from './video-padrao.js';
+import { REGRAS as REGRAS_COMP, assuntoDaMascara, encaixar as encaixarRegra, desenharGuias } from './composicao.js';   // encaixe por regra de composição (Caio 13/12/2026, C63)
 import * as PL from './celular/plataforma.js';   // ponte com o aparelho (web hoje, nativo quando empacotado)
 import * as TM from './titulos-motion.js';      // Contorno (C44) e Janela (C45) do Video Studio (Caio 03/12/2026)
 import * as BK from './celular/backup.js';       // cópia de segurança de todos os projetos   // padrões do Video Studio no aparelho (Caio, 02/12/2026)
@@ -15,7 +16,7 @@ const $ = id => document.getElementById(id);
 /* ================= registro de diagnóstico (pedido de Caio, 02/12/2026) =================
    Cada etapa vai, na hora, para um canal reservado (ntfy.sh) que o Claude lê pelo Mac, e fica também no aparelho.
    Só dado técnico: etapa, tempo, memória, tamanho e formato do vídeo, erro. Nunca o vídeo, o nome do arquivo ou o texto da fala. */
-const VERSAO = '202612131212', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
+const VERSAO = '202612131229', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
 function reg(msg) {
   const l = '[' + VERSAO + ' ' + SESSAO + ' +' + ((Date.now() - T0) / 1000).toFixed(1) + 's] ' + msg; console.log(l);
   try { const a = JSON.parse(localStorage.getItem('ms-video-log') || '[]'); a.push(new Date().toISOString().slice(11, 19) + ' ' + l); localStorage.setItem('ms-video-log', JSON.stringify(a.slice(-80))); } catch {}
@@ -680,6 +681,7 @@ function desenhar(t = st.t, exportando = false) {
   });
   desenharLegenda(t);
   if (!exportando && P.padrao?.zonas && P.formato === '9:16') PD.desenharZonas(ctx, W, H);
+  if (!exportando && st.compGuia && Date.now() < st.compGuia.ate) desenharGuias(ctx, st.compGuia.regra, W, H, .85, st.compGuia.alvo);
   if (!exportando && st.guias) { ctx.save(); ctx.strokeStyle = '#ff4fd8'; ctx.lineWidth = 3; ctx.setLineDash([18, 14]);
     if (st.guias.v) { ctx.beginPath(); ctx.moveTo(W / 2, 0); ctx.lineTo(W / 2, H); ctx.stroke(); }
     if (st.guias.h) { ctx.beginPath(); ctx.moveTo(0, H / 2); ctx.lineTo(W, H / 2); ctx.stroke(); } ctx.restore(); }
@@ -935,6 +937,26 @@ function mascaraDe(fonte, sw, sh, exportando) { // máscara da pessoa (alfa) a p
   catch (e) { console.warn('recorte', e); }
   if (ok) quadroRecortado = atual;
   return ok ? mascC : null;
+}
+// Encaixe por regra de composição (Caio 13/12/2026, C63): acha a pessoa (e os olhos, quando há rosto) no meio do take
+// e ajusta zoom e posição para o foco cair no ponto da regra, sem faixa vazia e sem cortar a pessoa.
+async function composicaoClipe(o, regra) {
+  const m = M[o.media]; if (!m) return; status('Encaixando na regra…', false, 0);
+  let v; try { v = await abrirVideo(m.url, m.nome); } catch { return status('Não consegui abrir o take.', true); }
+  const fim = o.fim ?? (o.ini + (o.ate - o.de) * (o.vel || 1)); await seekV(v, o.ini + Math.max(0, fim - o.ini) / 2);
+  const vw = v.videoWidth, vh = v.videoHeight; if (!vw) return status('Não consegui ler o quadro do take.', true);
+  const k = 384 / Math.max(vw, vh), cw = Math.round(vw * k), ch = Math.round(vh * k), cv = document.createElement('canvas'); cv.width = cw; cv.height = ch; cv.getContext('2d').drawImage(v, 0, 0, cw, ch);
+  if (!seg) await segmentador(); const mk = seg ? mascaraDe(cv, cw, ch, true) : null;
+  let a = mk ? assuntoDaMascara(mk, true) : null;
+  try { if (!rosto) await detectorRosto(); const f = rosto?.detect(cv).faceLandmarks?.[0];
+    if (f) { const e = f[33], d = f[263]; a = { ...(a || { x0: 1, y0: 1, x1: 0, y1: 0 }), fx: (e.x + d.x) / 2, fy: (e.y + d.y) / 2, pessoa: true };
+      const xs = f.map(p => p.x), ys = f.map(p => p.y); a.x0 = Math.min(a.x0, ...xs); a.x1 = Math.max(a.x1, ...xs); a.y0 = Math.min(a.y0, ...ys); a.y1 = Math.max(a.y1, ...ys); } } catch {}
+  if (!a) return status('Não achei a pessoa nesse take para encaixar.', true);
+  const r = encaixarRegra(regra, a, vw, vh, W, H, o.modo === 'preencher' ? o.zoom : 1, 4);
+  o.modo = 'preencher'; o.rot = 0; o.zoom = r.zoom; o.x = (r.cx - W / 2) / W; o.y = (r.cy - H / 2) / H;
+  st.compGuia = { regra, alvo: r.alvo, ate: Date.now() + 1800 }; setTimeout(pedirDesenho, 1850);
+  status('Encaixado: ' + (REGRAS_COMP.find(x => x[0] === regra)?.[1] || regra)); reg('composição ' + regra + ' zoom ' + r.zoom.toFixed(2));
+  commit(); atualizarPainel(); pedirDesenho();
 }
 function corDePele(r, g, b) { return r > 95 && g > 40 && b > 20 && r > g && r > b && r - Math.min(g, b) > 15 && Math.abs(r - g) > 15; }
 async function analisarClipe(c) { // luz e tons de pele por faixa, sem segmentação; uma vez por take
@@ -1440,7 +1462,7 @@ function atualizarPainel() {
   else if (f === 'volume' && o) h = `<h4>Volume do take</h4>${chips('volP', [[0, 'Mudo'], [.5, '50%'], [1, '100%'], [1.5, '150%']], o.vol)}${sl('vol', 'Volume', 0, 2, .05, o.vol, v => Math.round(v * 100) + '%')}${sl('fIn', 'Entrar suave', 0, 2, .1, o.fIn, v => fmt(v) + 's')}${sl('fOut', 'Sair suave', 0, 2, .1, o.fOut, v => fmt(v) + 's')}`;
   else if (f === 'enquadrar' && o) h = `<h4>Enquadrar <button data-b="todosEnq">Aplicar a todos</button></h4>${chips('modo', [['preencher', 'Preencher a tela'], ['ajustar', 'Vídeo inteiro']], o.modo)}${o.modo === 'ajustar' ? chips('fundo', [['video', 'Fundo desfocado'], ['preto', 'Fundo preto'], ['branco', 'Fundo branco']], o.fundo) : ''}
     ${sl('zoom', 'Zoom', .3, 4, .01, o.zoom, v => v.toFixed(2) + 'x')}${sl('x', 'Horizontal', -1, 1, .005, o.x)}${sl('y', 'Vertical', -1, 1, .005, o.y)}${sl('rot', 'Girar', -180, 180, .5, o.rot, v => Math.round(v) + '°')}
-    <div class="row2"><button data-b="centrar">Centralizar</button><button data-b="girar90">Girar 90°</button></div><p class="nota">Na prévia: arraste para mover, pinça para aproximar e girar com dois dedos.</p>
+    <div class="row2"><button data-b="centrar">Centralizar</button><button data-b="girar90">Girar 90°</button></div><p class="nota" style="margin-top:10px">Composição (encaixe automático)</p>${chips('comp', REGRAS_COMP, '')}<p class="nota">Na prévia: arraste para mover, pinça para aproximar e girar com dois dedos.</p>
     <p class="nota" style="margin-top:10px">Olhos borrados (paciente sem autorização de imagem)</p>${chips('olhos', [['', 'Sem borrar'], ['todos', 'Todos os rostos'], ['baixo', 'Só o rosto de baixo'], ['cima', 'Só o de cima']], o.olhos || '')}`;
   else if (f === 'cor' && o) h = `<h4>Cor <span><button data-b="zerarCor">Zerar</button> <button data-b="todosCor">Aplicar a todos</button></span></h4><div class="looks" id="looks">${LOOKS.map((l, i) => `<button class="look${o.look === i ? ' on' : ''}" data-look="${i}"><canvas width="96" height="126"></canvas>${l[0]}</button>`).join('')}</div>${AJUSTES.map(([k, n, a, b]) => sl('adj.' + k, n, a, b, .01, o.adj[k] || 0)).join('')}`;
   else if (f === 'transicao' && o) { const i = P.clipes.indexOf(o);
@@ -1546,6 +1568,7 @@ $('painel').addEventListener('click', e => {
   const o = selObj(), b = e.target.closest('button'); if (!b) return;
   if (b.dataset.b === 'sugSim' || b.dataset.b === 'sugNao') { const w = P.palavras.find(x => x.id === b.dataset.w); if (w) { if (b.dataset.b === 'sugSim') { const antes = w.w; w.w = w.sug; aprender(antes, w.w); } delete w.sug; commit(); desenharTL(); pedirDesenho(); atualizarPainel(); } return; }
   if (b.dataset.b === 'aprApagar') { const a = aprLer(); delete a[b.dataset.k]; aprSalvar(a); atualizarPainel(); return; }
+  if (b.dataset.c === 'comp') return composicaoClipe(o, b.dataset.v);
   if (b.dataset.c) { const k = b.dataset.c, raw = b.dataset.v, v = raw === 'true' ? true : raw === 'false' ? false : isNaN(+raw) ? raw : +raw;
     if (k === 'plano') return escolherPlano(o,v);
     if (k === 'estilo' && v === 'oco') { delete o.poligono; if (o.kw) { delete o.kw; o.manual = true; } }

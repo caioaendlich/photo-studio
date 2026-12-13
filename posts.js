@@ -13,6 +13,7 @@ import { makeDiffuse, drawDiffuse } from './posts-diffuse.js';
 import { quadPoints, validQuad } from './posts-optics.js';
 import { RECEITAS, receitaPorId, novaReceita, desenharReceita, ENTRADAS, aplicarEntrada } from './posts-recipes.js';
 import { LOOKS, CAMPOS_COR, AMBIENTES, FUNDOS, PLANOS, PADRAO as FUNDO_PADRAO, desenharFotoTratada } from './posts-fundo.js';
+import { REGRAS as REGRAS_COMP, assuntoDaMascara, encaixar as encaixarRegra, desenharGuias } from './composicao.js';
 const $ = id => document.getElementById(id);
 const cv = $('canvas'), ctx = cv.getContext('2d');
 const MARGEM = 84, U = 14, OSSO = '#f1eee8', GRAFITE = '#141518';
@@ -748,7 +749,20 @@ function desenharSelecao(c) {
   c.restore();
 }
 let quadroPendente = 0;
-const desenhar = () => { if (quadroPendente) { cancelAnimationFrame(quadroPendente); quadroPendente = 0; } render(ctx, { selecao: true }); painel(); interfaceAtual(); };
+const desenhar = () => { if (quadroPendente) { cancelAnimationFrame(quadroPendente); quadroPendente = 0; } render(ctx, { selecao: true }); guiaComposicao(); painel(); interfaceAtual(); };
+// Encaixe automático por regra de composição (Caio 13/12/2026, C63): só a tela de edição mostra as linhas, por 1,8 s.
+function guiaComposicao() { const g = st.compGuia; if (!g || Date.now() > g.ate) return; desenharGuias(ctx, g.regra, W(), H(), 0.85, g.alvo); }
+function aplicarComposicao(regra) {
+  if (!st.img) return status('Escolha uma foto primeiro.', true);
+  const m = st.pessoa || st.objetos[pessoaIdx()]?.img || st.objetos[0]?.img;
+  const a = m ? assuntoDaMascara(m, !!(st.pessoa || pessoaIdx() >= 0)) : null;
+  if (!a) return status('Não achei o assunto da foto para encaixar. Toque em Detectar e tente de novo.', true);
+  const iw = st.img.naturalWidth || st.img.width, ih = st.img.naturalHeight || st.img.height;
+  const r = encaixarRegra(regra, a, iw, ih, W(), H(), +$('fz').value || 1, 5);
+  $('fz').value = r.zoom; $('fx').value = .5; $('fy').value = .5; $('ox').value = 0; $('oy').value = 0; posicionarFoto(r.x, r.y, enquadramento());
+  st.compGuia = { regra, alvo: r.alvo, ate: Date.now() + 1800 }; setTimeout(() => desenhar(), 1850);
+  registrar(); desenhar(); miniaturas();
+}
 // Caio 24/11 22:01: no máximo um desenho por quadro da tela; antes cada movimento do dedo desenhava a arte inteira e os
 // pedidos se acumulavam (com efeitos pesados, a pinça travava).
 const redesenhar = () => { if (quadroPendente) return; quadroPendente = requestAnimationFrame(() => { quadroPendente = 0; render(ctx, { selecao: true }); }); };
@@ -1653,7 +1667,8 @@ function painelFundo() {
   const P = $('fundoPainel'); if (!P) return; const f = st.fundo;
   const grade = (itens, chave, val) => `<div class="fp-grid">${itens.map(([id, nome]) => `<button data-${chave}="${id}" class="${val === id ? 'on' : ''}">${nome}</button>`).join('')}</div>`;
   const faixa = (k, rot, min, max, passo = 1) => `<label class="fp-row"><span>${rot}</span><input type="range" data-k="${k}" min="${min}" max="${max}" step="${passo}" value="${f[k] ?? 0}"><output>${f[k] ?? 0}</output></label>`;
-  P.innerHTML = `<h4>Planos prontos</h4>${grade(PLANOS.map(p => [p[0], p[1]]), 'plano', '')}
+  P.innerHTML = `<h4>Composição (encaixe automático)</h4>${grade(REGRAS_COMP, 'comp', '')}
+    <h4>Planos prontos</h4>${grade(PLANOS.map(p => [p[0], p[1]]), 'plano', '')}
     <h4>Fundo (3º plano)</h4>${grade(FUNDOS, 'fundo', f.fundo)}
     ${f.fundo === 'desfoque' ? faixa('desfoqueFundo', 'Desfoque', 2, 60) : ''}
     ${['cor', 'estudio'].includes(f.fundo) ? `<label class="fp-row"><span>Cor do fundo</span><input type="color" data-k="corFundo" value="${f.corFundo}"></label>` : ''}
@@ -1667,6 +1682,7 @@ function painelFundo() {
     <h4>Cor e filtros (foto toda)</h4>${grade(LOOKS.map(l => [l[0], l[1]]), 'look', f.look)}
     ${CAMPOS_COR.map(([k, n, min]) => faixa(k, n, min, 100)).join('')}
     <button class="btn-wide" id="fpZerar" style="margin-top:12px">Voltar à foto original</button>`;
+  P.querySelectorAll('[data-comp]').forEach(b => b.onclick = () => aplicarComposicao(b.dataset.comp));
   P.querySelectorAll('[data-plano]').forEach(b => b.onclick = () => { const p = PLANOS.find(x => x[0] === b.dataset.plano); mudarFundo({ ...FUNDO_PADRAO, ...p[2], look: st.fundo.look }); });
   P.querySelectorAll('[data-fundo]').forEach(b => b.onclick = () => mudarFundo({ fundo: b.dataset.fundo }));
   P.querySelectorAll('[data-amb]').forEach(b => b.onclick = () => mudarFundo({ ambiente: b.dataset.amb }));
