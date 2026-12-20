@@ -13,6 +13,7 @@ import { makeDiffuse, drawDiffuse } from './posts-diffuse.js';
 import { quadPoints, validQuad } from './posts-optics.js';
 import { RECEITAS, receitaPorId, novaReceita, desenharReceita, ENTRADAS, aplicarEntrada } from './posts-recipes.js';
 import { LOOKS, CAMPOS_COR, AMBIENTES, FUNDOS, PLANOS, PADRAO as FUNDO_PADRAO, desenharFotoTratada } from './posts-fundo.js';
+import { fotoSemSangue } from './posts-sangue.js';   // Sangue e casquinhas do CO₂ na cor da pele ou em preto (Caio 20/12/2026)
 import { REGRAS as REGRAS_COMP, assuntoDaMascara, encaixar as encaixarRegra, desenharGuias } from './composicao.js';
 const $ = id => document.getElementById(id);
 const cv = $('canvas'), ctx = cv.getContext('2d');
@@ -649,6 +650,7 @@ let versaoFontes = 0; document.fonts?.addEventListener?.('loadingdone', () => { 
 let baseAtual = '';
 const CACHE_CAMADA = new Map(), IDS = new WeakMap(); let proxId = 1;
 const idDe = o => { if (!o || typeof o !== 'object') return 0; if (!IDS.has(o)) IDS.set(o, proxId++); return IDS.get(o); };
+const fotoAtual = () => fotoSemSangue(st.img, st.fundo, () => desenhar());
 const assinatura = A => JSON.stringify(A, (k, v) => (k[0] === '_' || k === 'keyframes' || k === 'imgSrc') ? undefined : (k === 'img' ? idDe(v) : v));
 const RASCUNHO = {}, FUNDO_SEL = { key: '', c: null };
 function render(c, { selecao = false, tempo = (st.motion.preview ? st.motion.time : null) } = {}) {
@@ -659,11 +661,12 @@ function render(c, { selecao = false, tempo = (st.motion.preview ? st.motion.tim
   c.fillStyle = '#000'; c.fillRect(0, 0, W(), H()); if (!st.img) return;
   // Caio 24/11 22:01: mover ou dar zoom na foto com efeitos por cima travava, porque cada quadro refazia todos os efeitos
   // e máscaras. Durante o gesto da foto desenha só a foto e os textos simples; ao soltar, a arte completa volta.
-  if (st.rapido) { cobrir(c, st.img); for (const L of st.camadas) if (!L.oculto && L.tipo === 'texto' && !L.modoFoco && !(L.atras || []).length) desenharTexto(c, L); return; }
+  const foto = fotoAtual();   // a foto com o sangue tratado, quando ligado; a original não muda
+  if (st.rapido) { cobrir(c, foto); for (const L of st.camadas) if (!L.oculto && L.tipo === 'texto' && !L.modoFoco && !(L.atras || []).length) desenharTexto(c, L); return; }
   const mascPessoa = () => { const m = st.pessoa || st.objetos[pessoaIdx()]?.img; return m ? mascara(m).canvas : null; };
-  desenharFotoTratada(c, { foto: st.img, enquadrar: (g, src) => cobrir(g, src), mascara: mascPessoa, imagemFundo: st.imgFundo, w: W(), h: H(), f: st.fundo,
-    chave: [chaveEnq(), idDe(st.img), idDe(st.pessoa), idDe(st.imgFundo)].join() });
-  const quadro = [chaveEnq(), JSON.stringify(st.fundo), idDe(st.imgFundo), idDe(st.img), idDe(st.pessoa), idDe(st.rosto), st.objetos.map(o => idDe(o.img)).join('.'), versaoFontes].join();
+  desenharFotoTratada(c, { foto, enquadrar: (g, src) => cobrir(g, src), mascara: mascPessoa, imagemFundo: st.imgFundo, w: W(), h: H(), f: st.fundo,
+    chave: [chaveEnq(), idDe(foto), idDe(st.pessoa), idDe(st.imgFundo)].join() });
+  const quadro = [chaveEnq(), JSON.stringify(st.fundo), idDe(st.imgFundo), idDe(foto), idDe(st.pessoa), idDe(st.rosto), st.objetos.map(o => idDe(o.img)).join('.'), versaoFontes].join();
   let pilha = '', inicio = 0;
   // Caio 24/11 22:21 (tudo pesado): ao mexer numa camada, as de baixo não mudam. A arte até logo abaixo da camada
   // selecionada fica guardada e é reaproveitada enquanto nada abaixo dela mudar.
@@ -1229,7 +1232,7 @@ function separarMolde(M) {
 }
 function soltarObjeto(o) {
   const m = mascara(o.img), c = document.createElement('canvas'); c.width = W(); c.height = H(); const g = c.getContext('2d');
-  cobrir(g, st.img); g.globalCompositeOperation = 'destination-in'; g.drawImage(m.canvas, 0, 0);
+  cobrir(g, fotoAtual()); g.globalCompositeOperation = 'destination-in'; g.drawImage(m.canvas, 0, 0);
   let x0 = W(), y0 = H(), x1 = 0, y1 = 0; const a = m.alfa;
   for (let y = 0; y < H(); y += 2) for (let x = 0; x < W(); x += 2) if (a[(y * W() + x) * 4 + 3] > 40) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
   if (x1 <= x0) return status('Esse objeto não tem área suficiente para virar camada.', true);
@@ -1681,11 +1684,14 @@ function painelFundo() {
     ${f.escurecerFrente ? faixa('frenteDe', 'Começa em %', 40, 98) + faixa('frenteFaixa', 'Transição %', 2, 50) : ''}
     <h4>Cor e filtros (foto toda)</h4>${grade(LOOKS.map(l => [l[0], l[1]]), 'look', f.look)}
     ${CAMPOS_COR.map(([k, n, min]) => faixa(k, n, min, 100)).join('')}
+    <h4>Sangue e casquinhas</h4><div class="fp-grid" style="grid-template-columns:1fr 1fr 1fr">${[['', 'Normal'], ['pele', 'Cor da pele'], ['preto', 'Preto']].map(([id, nome]) => `<button data-sangue="${id}" class="${(f.sangue || '') === id ? 'on' : ''}">${nome}</button>`).join('')}</div>
+    ${f.sangue ? faixa('sangueAlcance', 'Alcance', 0, 100) + faixa('sangueForca', 'Força', 0, 100) : ''}
     <button class="btn-wide" id="fpZerar" style="margin-top:12px">Voltar à foto original</button>`;
   P.querySelectorAll('[data-comp]').forEach(b => b.onclick = () => aplicarComposicao(b.dataset.comp));
   P.querySelectorAll('[data-plano]').forEach(b => b.onclick = () => { const p = PLANOS.find(x => x[0] === b.dataset.plano); mudarFundo({ ...FUNDO_PADRAO, ...p[2], look: st.fundo.look }); });
   P.querySelectorAll('[data-fundo]').forEach(b => b.onclick = () => mudarFundo({ fundo: b.dataset.fundo }));
   P.querySelectorAll('[data-amb]').forEach(b => b.onclick = () => mudarFundo({ ambiente: b.dataset.amb }));
+  P.querySelectorAll('[data-sangue]').forEach(b => b.onclick = () => mudarFundo({ sangue: b.dataset.sangue, sangueAlcance: st.fundo.sangueAlcance ?? 50, sangueForca: st.fundo.sangueForca ?? 100 }));
   P.querySelectorAll('[data-dir]').forEach(b => b.onclick = () => mudarFundo({ direcaoGradiente: b.dataset.dir }));
   P.querySelectorAll('[data-look]').forEach(b => b.onclick = () => { const L = LOOKS.find(x => x[0] === b.dataset.look); const z = Object.fromEntries(CAMPOS_COR.map(c => [c[0], 0])); mudarFundo({ ...z, ...L[2], look: L[0] }); });
   P.querySelectorAll('input[type=range][data-k]').forEach(i => { i.oninput = () => { st.fundo[i.dataset.k] = +i.value; i.nextElementSibling.textContent = i.value; desenhar(); }; i.onchange = () => mudarFundo({}); });
