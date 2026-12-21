@@ -1,6 +1,10 @@
-<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Media Studio"><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png"><meta name="theme-color" content="#0b0c0c"><title>Media Studio</title><link rel="stylesheet" href="style.css">
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black"><meta name="apple-mobile-web-app-title" content="Media Studio"><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png"><meta name="theme-color" content="#0b0c0c"><title>Media Studio</title><link rel="stylesheet" href="style.css">
 <!-- v3 (24/11/2026, Claude): layout de editor atual. Trilho de abas, barra de ferramentas, inspetor por seções, linha do tempo. Os ids usados por posts.js foram mantidos. -->
 <style>
+html.iniciando body{visibility:hidden}
+html.iniciando{background:#101112}
+html.iniciando::before{content:"Abrindo…";position:fixed;inset:0;display:grid;place-items:center;color:#eee;font:15px system-ui}
+</style><script>document.documentElement.classList.add('iniciando');</script><style>
 :root{--bg:#0e0f0f;--panel:#151716;--panel2:#1b1e1c;--line:#262a28;--line2:#323734;--txt:#e9ebe6;--mute:#8d958b;--acc:#c6f578;--acc2:#2c3624}
 body{background:var(--bg);overflow:hidden}
 header{height:56px;padding:0 16px}.brand{font-size:14px}.brand b{font-size:22px}nav{gap:14px;font-size:12px}nav a{color:var(--mute)!important;text-decoration:none}nav a:hover{color:var(--txt)!important}nav .active{padding:6px 10px;font-size:12px}
@@ -88,11 +92,11 @@ body.image-drag-over::after{content:"Solte a imagem para usar como fundo";positi
 .fp-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:6px 0 4px}.fp-grid button{padding:8px 6px;font-size:11px;border-radius:8px;border:1px solid var(--line2);background:var(--panel2);color:var(--txt);cursor:pointer}.fp-grid button.on{border-color:var(--acc);color:var(--acc);background:var(--acc2)}.fp-row{display:flex;align-items:center;gap:8px;font-size:11.5px;color:#cfd6c9;margin:7px 0}.fp-row span{flex:0 0 92px}.fp-row input[type=range]{flex:1}.fp-row output{flex:0 0 30px;text-align:right;color:var(--mute);font-size:11px}#fundoPainel h4{font-size:10.5px;letter-spacing:1.5px;color:var(--mute);font-weight:500;text-transform:uppercase;margin:16px 0 4px}
 /* ---------- celular (Photo Studio no iPhone, 24/11/2026): foto em cima, painel embaixo, abas numa barra no rodapé ---------- */
 body.celular{padding:0;height:100dvh;overflow:hidden;-webkit-user-select:none;user-select:none}
-body.celular header{height:46px;padding:0 10px;padding-top:env(safe-area-inset-top);box-sizing:content-box}
+body.celular header{height:50px;padding:0 10px;padding-top:calc(env(safe-area-inset-top,0px) + 10px);box-sizing:content-box;background:#101112;position:relative;z-index:40}
 body.celular header nav,body.celular #salvarProjeto,body.celular .brand span{display:none}
 
 body.celular .head-actions{gap:6px;margin-left:auto}body.celular .head-actions button{padding:7px 10px;font-size:12px;white-space:nowrap}body.celular .salvo-em{display:none}
-body.celular .app{display:flex;flex-direction:column;height:calc(100dvh - 46px - env(safe-area-inset-top));grid-template-columns:none}
+body.celular .app{display:flex;flex-direction:column;height:calc(100dvh - 60px - env(safe-area-inset-top));grid-template-columns:none}
 body.celular .stagecol{order:1;flex:0 0 56dvh;min-height:0;display:flex;overflow:hidden}body.celular .drawer{order:2}body.celular .inspector{order:3}body.celular .brand{font-size:0}body.celular .brand b{font-size:16px}
 body.celular .pstage{padding:6px}
 .acoes-tela{display:none}
@@ -251,4 +255,4 @@ body.celular .toolbar.side{flex-wrap:wrap}
 <script>if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');</script><dialog id="projetosDlg" class="projetos-dlg"><div class="pj-head"><b>Projetos</b><span class="pj-sub">Salvos no Mac, com salvamento automático enquanto você edita.</span><span style="flex:1"></span>
 <button id="pjNovo">Novo projeto</button><label class="post-open-label">Abrir arquivo<input type="file" id="abrirProjeto" accept=".json,application/json" hidden></label><button id="pjBaixar">Baixar cópia do atual</button><button id="pjFechar" aria-label="Fechar">✕</button></div>
 <div id="pjLista" class="pj-lista"></div></dialog>
-<script type="module">import {montarNav} from './studio-nav.js';montarNav('media',{antigos:[':scope>.brand',':scope>nav'],direita:'.head-actions'});</script></body></html>
+</body></html>

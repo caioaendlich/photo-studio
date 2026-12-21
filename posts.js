@@ -41,7 +41,8 @@ const servidorAntigo = m => /utf-8' codec can't decode|Unexpected token|not vali
 function status(m, erro, acao) {
   const s = $('status'); m = String(m);
   let texto = m;
-  if (servidorAntigo(m)) { texto = m.replace(/:.*$/s, '') + ': o Video Studio do Mac está com o servidor antigo.'; acao = acao || ['Reiniciar o Video Studio', reiniciarServidor]; }
+  if (window.PHOTO_STUDIO_AUTONOMO) texto = m.replace('no Mac', 'neste aparelho');
+  else if (servidorAntigo(m)) { texto = m.replace(/:.*$/s, '') + ': o Video Studio do Mac está com o servidor antigo.'; acao = acao || ['Reiniciar o Video Studio', reiniciarServidor]; }
   else if (/Failed to fetch|NetworkError|Load failed/i.test(m)) texto = m.replace(/:.*$/s, '') + ': o Video Studio do Mac não está respondendo.';
   s.replaceChildren(texto);
   if (acao) { const b = document.createElement('button'); b.textContent = acao[0]; b.style.cssText = 'margin-left:10px;padding:4px 9px;font-size:11px;border-radius:6px'; b.onclick = acao[1]; s.append(b); }
@@ -59,7 +60,9 @@ async function carregarFontes() {
     new FontFace('Jost', 'url(fonts/Jost-Regular.ttf)', { weight: '400' }), new FontFace('Jost', 'url(fonts/Jost-Medium.ttf)', { weight: '500' }),
     ...Object.values(FONTES).filter(v => v[1] && v[0] !== 'Mont').map(([fam, arq]) => new FontFace(fam, `url(fonts/${arq})`)),
     ...FONTSHARE.map(([fam, arq, peso, estilo]) => new FontFace(fam, `url(fonts/${arq})`, { weight: String(peso), style: estilo }))];
-  await Promise.all(f.map(async x => { try { await x.load(); document.fonts.add(x); } catch {} }));
+  await Promise.all(f.map(async x => {
+    if (window.PHOTO_STUDIO_AUTONOMO && /^(Neue|EdNew)/.test(x.family)) return;
+    try { await x.load(); document.fonts.add(x); } catch {} }));
 }
 const familia = n => (FONTES[n] || FONTES.Montserrat)[0];
 
@@ -733,12 +736,16 @@ const px = () => W() / (cv.getBoundingClientRect().width || W());   // unidades 
 function alcas(L) {
   if (L.forma === 'mapaFacial') return [];
   if (L._perspectivaUI && ['retratoInterno','espelhoFragmentado'].includes(L.forma)) return quadPoints(L).map(([x,y],i)=>({id:'quad'+i,x:(x-.5)*L.w,y:(y-.5)*L.h}));
-  const b = L._box, k = px(), so = L.tipo === 'molde' ? ['nw', 'ne', 'sw', 'se'] : ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w', 'rot'];
+  const b = molduraDe(L), k = px(), so = L.tipo === 'molde' ? ['nw', 'ne', 'sw', 'se'] : ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w', 'rot'];
   if (L.tipo === 'texto') { so.splice(so.indexOf('sw'), 1, 'curva'); so.push('incl'); }
   const pos = { nw: [-1, -1], n: [0, -1], ne: [1, -1], e: [1, 0], se: [1, 1], s: [0, 1], sw: [-1, 1], w: [-1, 0], curva: [-1, 1] };
   return so.map(id => id === 'rot' ? { id, x: 0, y: -b.h / 2 - 34 * k * ALCA() } : id === 'incl' ? { id, x: -b.w / 2 - 26 * k * ALCA(), y: 0 } : { id, x: pos[id][0] * b.w / 2, y: pos[id][1] * b.h / 2 });
 }
 const ALCA = () => document.body.classList.contains('celular') ? 1.8 : 1;   // bolinhas maiores para o dedo
+// Caio 21/12/2026 07:51: camada pequena não pode ficar escondida atrás das bolinhas. A moldura de manuseio nunca fica menor que
+// o espaço de que as bolinhas precisam para não se encostarem (medido na tela, não no post); a camada continua do tamanho dela
+// e aparece inteira no meio. Vale para todas as camadas, menos molde e perspectiva (que usam os próprios cantos).
+function molduraDe(L) { const b = L._box; if (!b || L.tipo === 'molde' || L._perspectivaUI) return b; const m = 68 * px() * ALCA(); return { ...b, w: Math.max(b.w, m), h: Math.max(b.h, m), folga: b.w < m || b.h < m }; }
 function desenharSelecao(c) {
   const k = px();
   if (st.guias) {
@@ -759,10 +766,11 @@ function desenharSelecao(c) {
   const b = S._box; c.save(); c.translate(b.x, b.y); c.rotate((b.rot || 0) * Math.PI / 180);
   c.strokeStyle = '#c6f578'; c.lineWidth = 1.5 * k; c.setLineDash([]);
   if(S._perspectivaUI&&['retratoInterno','espelhoFragmentado'].includes(S.forma)){c.beginPath();quadPoints(S).forEach(([x,y],i)=>i?c.lineTo((x-.5)*S.w,(y-.5)*S.h):c.moveTo((x-.5)*S.w,(y-.5)*S.h));c.closePath();c.stroke();}
-  else c.strokeRect(-b.w / 2, -b.h / 2, b.w, b.h);
+  else { const m = molduraDe(S); c.strokeRect(-m.w / 2, -m.h / 2, m.w, m.h);
+    if (m.folga) { c.save(); c.globalAlpha = .55; c.lineWidth = 1 * k; c.setLineDash([4 * k, 4 * k]); c.strokeRect(-b.w / 2, -b.h / 2, b.w, b.h); c.restore(); } }   // tamanho real da camada, discreto, dentro da moldura
   for (const a of alcas(S)) {
     c.beginPath();
-    if (a.id === 'rot') { c.moveTo(0, -b.h / 2); c.lineTo(0, a.y); c.stroke(); c.beginPath(); c.arc(a.x, a.y, 8 * k, 0, 7); c.fillStyle = '#c6f578'; c.fill(); c.lineWidth = 2 * k; c.strokeStyle = '#16200d'; c.stroke(); c.strokeStyle = '#c6f578'; c.lineWidth = 1.5 * k; continue; }
+    if (a.id === 'rot') { c.moveTo(0, -molduraDe(S).h / 2); c.lineTo(0, a.y); c.stroke(); c.beginPath(); c.arc(a.x, a.y, 8 * k, 0, 7); c.fillStyle = '#c6f578'; c.fill(); c.lineWidth = 2 * k; c.strokeStyle = '#16200d'; c.stroke(); c.strokeStyle = '#c6f578'; c.lineWidth = 1.5 * k; continue; }
     const cor = S.tipo !== 'texto' ? '#fff' : a.id === 'incl' ? '#ba965a' : a.id === 'curva' ? '#7a5bb5' : a.id.length === 2 ? '#28695e' : '#276aa8';
     c.arc(a.x, a.y, (a.id.length === 2 || a.id === 'curva' ? 7.5 : a.id === 'incl' ? 7 : 6) * k * ALCA(), 0, 7); c.fillStyle = cor; c.fill();
     if (S.tipo === 'texto') { c.lineWidth = 2 * k; c.strokeStyle = '#fff'; c.stroke(); c.strokeStyle = '#c6f578'; c.lineWidth = 1.5 * k; } else c.stroke();
@@ -923,18 +931,43 @@ $('exportarVideo').onclick = async () => {
 };
 
 // ---------- miniaturas dos estilos ----------
+let observadorEstilos;
 function miniaturas() {
+  observadorEstilos?.disconnect();
+  const fila = new Set();
+  let quadro = 0;
+  const observador = observadorEstilos = new IntersectionObserver(entradas => {
+    for (const {target, isIntersecting} of entradas) {
+      if (isIntersecting) fila.add(target); else fila.delete(target);
+    }
+    if (!quadro && fila.size) quadro = requestAnimationFrame(proxima);
+  });
+  function proxima() {
+    quadro = 0;
+    if (observador !== observadorEstilos || !fila.size) return;
+    if (!gesto && !animationRaf) {
+      const [botao] = fila;
+      fila.delete(botao); observador.unobserve(botao);
+      botao.pintar();
+    }
+    if (fila.size) quadro = requestAnimationFrame(proxima);
+  }
   const box = $('thumbs'); box.innerHTML = '';
-  const salvo = st.camadas;
   for (const E of ESTILOS) {
     const b = document.createElement('button'); b.className = 'thumb' + (st.estilo === E.id ? ' on' : '');
     const t = document.createElement('canvas'); t.width = 216; t.height = Math.round(216 * H() / W());
-    st.camadas = [...E.criar(), ...salvo.filter(l => l.tipo === 'forma' && !l.doEstilo && !PESADOS.has(l.forma) && l.forma !== 'receita' && !isEditorialEffect(l.forma))];   // miniatura sem efeitos pesados
-    const full = document.createElement('canvas').getContext('2d'); render(full); t.getContext('2d').drawImage(full.canvas, 0, 0, t.width, t.height);
+    b.pintar = () => {
+      const salvo = st.camadas;
+      const full = document.createElement('canvas').getContext('2d');
+      try {
+        st.camadas = [...E.criar(), ...salvo.filter(l => l.tipo === 'forma' && !l.doEstilo && !PESADOS.has(l.forma) && l.forma !== 'receita' && !isEditorialEffect(l.forma))];   // miniatura sem efeitos pesados
+        render(full); t.getContext('2d').drawImage(full.canvas, 0, 0, t.width, t.height);
+      } finally { st.camadas = salvo; full.canvas.width = 0; }
+    };
+    observador.observe(b);
     b.append(t); const s = document.createElement('span'); s.textContent = E.nome + (E.planos ? ' · planos' : ''); b.append(s);
     b.onclick = () => aplicarEstilo(E); box.append(b);
   }
-  st.camadas = salvo;
 }
 // Regra de Caio (24/11 21:15), para todos os estilos: com um texto selecionado (texto, molde, estilo de palavra ou peça
 // de um estilo), o estilo tocado transforma esse texto, mantendo as palavras; tocar outro estilo transforma de novo.
@@ -965,7 +998,9 @@ function trocarSelecao(novas) {
 }
 async function aplicarEstilo(E) {
   st.estilo = E.id;
+  const origem = st.img;
   if (E.planos && !st.objetos.length && st.img) await detectar();
+  if (st.img !== origem) return;
   const S = st.camadas[st.sel], w = TEXTUAL(S) ? palavrasDe(S) : null;
   if (w?.palavra) $('palavra').value = w.palavra;
   if (w?.frase) $('frase').value = w.frase;
@@ -1279,6 +1314,7 @@ cv.onpointerdown = e => {
     if (alvo && Math.abs(p.x - alvo.x) <= alvo.w / 2 + 10 * k && Math.abs(p.y - alvo.y) <= alvo.h / 2 + 10 * k && !dentro(S._box, p))
       gesto = { tipo: 'origem', L: S, p0: p, v: { ...S, origemX: alvo.x, origemY: alvo.y }, b0: { ...S._box } };
   }
+  if (!gesto && S?._box && !S.oculto && dentro(molduraDe(S), p)) gesto = { tipo: 'mover', L: S, p0: p, v: { ...S }, b0: { ...S._box } };   // dentro da moldura de manuseio: move a camada selecionada
   if (!gesto) {
     const i = camadaEm(p);
     if (i === undefined) {   // ponto sem camada: desseleciona e arrasta a foto (enquadramento com o dedo)
@@ -1487,10 +1523,11 @@ async function carregarProjeto(data) {
   const img = foto.img, pessoa = data.pessoa ? await imagem(data.pessoa) : null;
   const objetos = await Promise.all((data.objetos || []).map(async o => ({ name: o.name, kind: o.kind, img: await imagem(o.mask) })));
   const camadas = await Promise.all(data.camadas.map(async o => { const l = { ...o }; if (l.imgSrc) l.img = await imagem(l.imgSrc); return l; }));
-  stopMotion();
+  const fundo = data.imagemFundo ? await imagem(data.imagemFundo) : null;
+  stopMotion(); clearTimeout(st.tm); st.rapido = false;
   st.img = img; st.imgSrc = data.imagem; st.pessoa = pessoa; st.objetos = objetos; st.camadas = camadas; st.rosto = data.rosto || null;
   st.estilo = data.estilo || null; st.formato = data.formato === 'story' ? 'story' : 'feed';
-  st.fundo = { ...FUNDO_PADRAO, ...(data.fundo || {}) }; st.imgFundoSrc = data.imagemFundo || null; st.imgFundo = data.imagemFundo ? await imagem(data.imagemFundo) : null; painelFundo();
+  st.fundo = { ...FUNDO_PADRAO, ...(data.fundo || {}) }; st.imgFundoSrc = data.imagemFundo || null; st.imgFundo = fundo; painelFundo();
   st.sel = Math.max(-1, Math.min(Number(data.sel) || 0, camadas.length - 1));
   st.motion = { duration: Math.max(2, Math.min(20, Number(data.motion?.duration) || 6)), time: 0, preview: false };
   $('motionDuration').value = st.motion.duration; $('motionTime').max = st.motion.duration; $('motionTime').value = '0'; $('motionClock').textContent = '0.00 s';
@@ -1503,6 +1540,7 @@ async function carregarProjeto(data) {
 $('abrirProjeto').onchange = async event => {
   const file = event.target.files?.[0]; if (!file) return;
   try {
+    if (abrindo || imageLoading || videoBusy || !await guardarAtual()) return;
     await carregarProjeto(JSON.parse(await file.text()));
     st.projeto = { id: null, nome: file.name.replace(/\.json$/i, '').replace(/_editavel.*$/, '') || 'Projeto importado' }; ultimaAssinatura = null;
     fecharProjetos(); status('Arquivo aberto. Ele entra na lista de projetos ao salvar.'); agendarSalvar(300);
@@ -1512,9 +1550,9 @@ $('abrirProjeto').onchange = async event => {
 
 // ---------- biblioteca de projetos (Caio 24/11/2026 03:32): tudo fica salvo no Mac e volta para reeditar ----------
 st.projeto = null;   // { id, nome }
-let ultimaAssinatura = null, salvando = false, timerSalvar = 0, falhasSalvar = 0;
+let ultimaAssinatura = null, timerSalvar = 0, falhasSalvar = 0;
 const assinaturaProjeto = () => [JSON.stringify(st.fundo), idDe(st.imgFundo), chave(st.camadas), $('frase').value, $('palavra').value, chaveEnq(),
-  st.formato, st.estilo, st.motion.duration, idDe(st.img), idDe(st.pessoa), idDe(st.rosto), st.objetos.length].join('|');
+  st.formato, st.estilo, st.motion.duration, idDe(st.img), idDe(st.pessoa), idDe(st.rosto), st.objetos.map(o => idDe(o.img)).join(',')].join('|');
 function nomePadrao() {
   const p = ($('palavra').value || $('frase').value || '').replace(/[*|]/g, ' ').trim(), d = new Date();
   return (p ? p.slice(0, 40) + ' · ' : 'Post · ') + d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) + ' ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
@@ -1525,18 +1563,25 @@ function capaProjeto() {
   return m.toDataURL('image/jpeg', .8);
 }
 function marcarSalvo(txt) { $('salvoEm').textContent = txt; }
-async function salvarNaBiblioteca({ avisar = false } = {}) {
+let gravacao;
+async function salvarNaBiblioteca(opcoes = {}) {
+  while (gravacao) if (!await gravacao) return false;
+  gravacao = gravarProjeto(opcoes);
+  try { return await gravacao; } finally { gravacao = null; }
+}
+async function gravarProjeto({ avisar = false } = {}) {
   if (!st.img) { if (avisar) status('Escolha uma foto antes de salvar.', true); return false; }
-  if (salvando) { agendarSalvar(800); return false; }
+
   const sig = assinaturaProjeto();
   if (!avisar && sig === ultimaAssinatura && st.projeto?.id) return true;
-  salvando = true; marcarSalvo('Salvando…');
+  marcarSalvo('Salvando…');
   try {
     st.projeto = st.projeto || { id: null, nome: nomePadrao() };
     const r = await fetch('/api/posts/projetos/salvar', { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ id: st.projeto.id, nome: st.projeto.nome, projeto: await arquivoProjeto(), capa: capaProjeto() }) });
     const tx = await r.text(); let j; try { j = JSON.parse(tx); } catch { throw new Error(r.status === 404 || r.status === 501 ? '501' : 'Unexpected token'); }
     if (!r.ok || j.error) throw new Error(j.error || r.status);
+    if (!j.id) throw Error('Gravação sem confirmação');
     st.projeto.id = j.id; ultimaAssinatura = sig; falhasSalvar = 0;
     marcarSalvo('Salvo às ' + new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }));
     if (avisar) status(`Projeto "${st.projeto.nome}" salvo no Mac. Ele fica em Projetos.`);
@@ -1545,7 +1590,7 @@ async function salvarNaBiblioteca({ avisar = false } = {}) {
     falhasSalvar++; marcarSalvo('Não salvo');
     if (avisar || falhasSalvar === 1) status('Não consegui salvar o projeto no Mac: ' + e.message, true);
     return false;
-  } finally { salvando = false; }
+  }
 }
 function agendarSalvar(ms = 1500) { clearTimeout(timerSalvar); timerSalvar = setTimeout(() => salvarNaBiblioteca(), ms); }
 // salvamento automático: confere a cada 3 s se algo mudou (camadas, textos, enquadramento, formato, animação)
@@ -1554,15 +1599,37 @@ addEventListener('visibilitychange', () => { if (document.hidden && st.img && as
 const quando = t => { if (!t) return ''; const d = new Date(t * 1000), hoje = new Date(); const h = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
   return d.toDateString() === hoje.toDateString() ? 'Hoje, ' + h : d.toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' }) + ', ' + h; };
 async function listarProjetos() { const r = await fetch('/api/posts/projetos'); const j = await r.json(); if (!Array.isArray(j)) throw new Error(j.error || 'lista indisponível'); return j; }
-async function abrirDaBiblioteca(id) {
-  if (st.img && st.projeto?.id !== id && assinaturaProjeto() !== ultimaAssinatura) await salvarNaBiblioteca();   // guarda o atual antes de trocar
+let abrindo = false;
+async function guardarAtual() {
+  clearTimeout(timerSalvar);
+  return !st.img || (await salvarNaBiblioteca() && assinaturaProjeto() === ultimaAssinatura);
+}
+document.querySelector('.ms-inicio').onclick = async e => {
+  e.preventDefault();
+  const destino = e.currentTarget.href;
+  if (imageLoading || videoBusy || abrindo) return status('Aguarde a operação terminar.', true);
+  if (await guardarAtual()) location.assign(destino);
+  else status('Alterações pendentes. Tente voltar novamente após salvar.', true);
+};
+async function abrirDaBiblioteca(id, copiar = false, fontes = null) {
+  if (abrindo || imageLoading || videoBusy) return;
+  abrindo = true;
+  if (!await guardarAtual()) { abrindo = false; return; }
   status('Abrindo o projeto…'); const t0 = performance.now();
   try {
-    const r = await fetch('/api/posts/projetos/' + id), j = await r.json(); if (!r.ok || j.error) throw new Error(j.error || r.status);
+    const r = await fetch('/api/posts/projetos/' + encodeURIComponent(id)), j = await r.json(); if (!r.ok || j.error) throw new Error(j.error || r.status);
+    if (copiar) {
+      const resposta = await fetch('/api/posts/projetos/salvar', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ nome: j.nome + ' (cópia)', projeto: j.projeto, capaDe: id }) });
+      const novo = await resposta.json();
+      if (!resposta.ok || !novo.id || novo.id === id) throw Error(novo.error || 'Cópia não salva');
+      j.id = novo.id; j.nome = novo.nome || j.nome + ' (cópia)';
+    }
+    await fontes;
     await carregarProjeto(j.projeto); st.projeto = { id: j.id, nome: j.nome }; ultimaAssinatura = assinaturaProjeto();
     if (st._fotoReduzida) { ultimaAssinatura = null; agendarSalvar(2500); }   // regrava uma vez com a foto reduzida
     marcarSalvo('Salvo'); fecharProjetos(); status(`"${j.nome}" aberto em ${((performance.now() - t0) / 1000).toFixed(1).replace('.', ',')} s.`);
-  } catch (e) { status('Não consegui abrir o projeto: ' + e.message, true); }
+  } catch (e) { status('Não consegui abrir o projeto: ' + e.message, true); } finally { abrindo = false; }
 }
 function fecharProjetos() { if ($('projetosDlg').open) $('projetosDlg').close(); }
 async function mostrarProjetos() {
@@ -1578,10 +1645,7 @@ async function mostrarProjetos() {
     nome.onkeydown = e => { if (e.key === 'Enter') nome.blur(); e.stopPropagation(); };
     nome.onchange = async () => { const n = nome.value.trim() || 'Sem nome'; await fetch('/api/posts/projetos/renomear', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: p.id, nome: n }) }); if (st.projeto?.id === p.id) st.projeto.nome = n; };
     c.querySelector('.pj-capa').onclick = c.querySelector('.abrir').onclick = () => abrirDaBiblioteca(p.id);
-    c.querySelector('.dup').onclick = async () => {
-      try { const j = await (await fetch('/api/posts/projetos/' + p.id)).json();
-        await fetch('/api/posts/projetos/salvar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nome: p.nome + ' (cópia)', projeto: j.projeto, capaDe: p.id }) });
-        mostrarProjetos(); } catch (e) { status('Não consegui duplicar: ' + e.message, true); } };
+    c.querySelector('.dup').onclick = () => abrirDaBiblioteca(p.id, true);
     const ap = c.querySelector('.perigo');
     ap.onclick = async () => {
       if (!ap.classList.contains('confirmar')) { ap.classList.add('confirmar'); ap.textContent = 'Confirmar'; setTimeout(() => { ap.classList.remove('confirmar'); ap.textContent = 'Apagar'; }, 4000); return; }
@@ -1736,27 +1800,31 @@ $('assinBtns').onclick = e => {
 $('projetosBtn').onclick = mostrarProjetos;
 $('pjFechar').onclick = fecharProjetos;
 $('pjNovo').onclick = async () => {
-  if (st.img) await salvarNaBiblioteca();
+  if (imageLoading || abrindo || videoBusy || !await guardarAtual()) return;
   stopMotion(); st.fundo = { ...FUNDO_PADRAO }; st.imgFundo = null; st.imgFundoSrc = null; painelFundo(); st.img = null; st.imgSrc = null; st.pessoa = null; st.objetos = []; st.camadas = []; st.rosto = null; st.sel = -1; st.estilo = null; st.projeto = null; ultimaAssinatura = null;
   $('frase').value = ''; $('palavra').value = ''; hist.pilha = []; hist.pos = -1; marcarSalvo(''); fecharProjetos(); desenhar(); interfaceAtual(); recentesNaTelaInicial();
   status('Projeto novo. Escolha uma foto para começar.');
 };
 $('pjBaixar').onclick = () => $('salvarArquivo').click();
 async function recortarPessoa() {
+  const origem = st.img;
   try { const r = await fetch('/api/posts/recorte', { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: await reduzida(st.img, 1600) });
     const tx = await r.text(); let j; try { j = JSON.parse(tx); } catch { throw new Error(r.status === 501 || r.status === 404 ? '501' : 'Unexpected token'); }
-    if (!r.ok || j.error) throw new Error(j.error); st.pessoa = await imagem(j.mask); }
-  catch (e) { st.pessoa = null; status('Sem recorte da pessoa: ' + e.message, true); }
+    if (!r.ok || j.error) throw new Error(j.error); const mascaraNova = await imagem(j.mask); if (st.img === origem) st.pessoa = mascaraNova; }
+  catch (e) { if (st.img !== origem) return; st.pessoa = null; status('Sem recorte da pessoa: ' + e.message, true); }
 }
 async function detectar() {
+  const origem = st.img;
   if (!st.img) return status('Escolha uma foto primeiro.', true); status('Detectando a pessoa e os objetos da foto… (alguns segundos)'); $('detectar').disabled = true;
   try { const r = await fetch('/api/posts/objetos', { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: await reduzida(st.img, 960) });
     const tx = await r.text(); let j; try { j = JSON.parse(tx); } catch { throw new Error('Unexpected token'); }
     if (!r.ok || j.error) throw new Error(j.error);
-    st.objetos = await Promise.all(j.objects.map(async o => ({ name: o.name, kind: o.kind, img: await imagem(o.mask) })));
+    const encontrados = await Promise.all(j.objects.map(async o => ({ name: o.name, kind: o.kind, img: await imagem(o.mask) })));
+    if (st.img !== origem) return;
+    st.objetos = encontrados;
     status(`${st.objetos.length} objeto(s) encontrados. À direita: marque o que passa na frente, ou toque em Soltar para mover o objeto.`); }
   catch (e) { status('Detecção indisponível: ' + e.message, true); }
-  $('detectar').disabled = false; painel();
+  finally { $('detectar').disabled = false; painel(); }
 }
 $('detectar').onclick = async () => { await detectar(); desenhar(); };
 
@@ -1764,19 +1832,34 @@ $('detectar').onclick = async () => { await detectar(); desenhar(); };
 let imageLoading = false;
 async function abrirImagem(f) {
   if (!f) return;
-  if (imageLoading || videoBusy) return status('Aguarde a operação atual antes de trocar a imagem.', true);
+  if (abrindo || imageLoading || videoBusy) return status('Aguarde a operação atual antes de trocar a imagem.', true);
   if (!(f.type?.startsWith('image/') || /\.(png|jpe?g|webp|gif|avif|bmp|heic|heif)$/i.test(f.name))) return status('Solte um arquivo de imagem (JPG, PNG ou WebP).', true);
   imageLoading = true;
   try {
     const bruta = await arquivoDados(f), { img, src } = await reduzirFoto(await imagem(bruta), bruta);   // só troca o fundo depois de decodificar
-    if (st.img) await salvarNaBiblioteca();   // a foto nova vira um projeto novo; o anterior fica guardado
-    st.projeto = null; ultimaAssinatura = null; marcarSalvo(''); st.fundo = { ...FUNDO_PADRAO }; st.imgFundo = null; st.imgFundoSrc = null; painelFundo();
-    stopMotion(); st.imgSrc = src; st.img = img; $('fx').value = .5; $('fy').value = .5; $('fz').value = 1; $('ox').value = 0; $('oy').value = 0;
-    st.motion = { duration: 6, time: 0, preview: false }; $('motionDuration').value = 6; $('motionTime').max = 6; $('motionTime').value = 0; $('motionClock').textContent = '0.00 s';
+    const troca = !!st.img;
+    if (troca && !await guardarAtual()) return false;
+    clearTimeout(st.tm); st.rapido = false;
+    stopMotion(); st.imgSrc = src; st.img = img;
+    if (!troca) {
+      $('fx').value = .5; $('fy').value = .5; $('fz').value = 1; $('ox').value = 0; $('oy').value = 0;
+      st.motion.duration = 6;
+    }
+    st.motion.time = 0; st.motion.preview = false;
+    $('motionDuration').value = $('motionTime').max = st.motion.duration;
+    $('motionTime').value = 0; $('motionClock').textContent = '0.00 s';
+    const atrasPessoa = st.camadas.filter(l => l.atras?.some(i => st.objetos[i]?.kind === 'person'));
+    for (const l of st.camadas) l.atras = [];
+    hist.pilha = []; hist.pos = -1;
     st.objetos = []; st.pessoa = null; st.rosto = null; status('Recortando a pessoa da foto…'); desenhar();
     await recortarPessoa();   // Caio 24/11 01:25: a foto entra limpa, sem texto automático
-    if (st.pessoa) status('Foto pronta. Adicione texto, estilos, formas ou efeitos pelas abas ' + ((window.PHOTO_STUDIO_AUTONOMO || matchMedia('(max-width: 820px)').matches) ? 'de baixo.' : 'da esquerda.'));
-    miniaturas(); desenhar(); registrar();
+    if (st.pessoa && atrasPessoa.length) {
+      st.objetos.push({ name: 'Pessoa', kind: 'person', img: st.pessoa });
+      for (const l of atrasPessoa) l.atras = [0];
+    }
+    if (st.pessoa) status(troca ? 'Foto trocada. Edições mantidas.' : 'Foto pronta.');
+    miniaturas(); desenhar(); registrar(); agendarSalvar(350);
+    return true;
   } catch { status('Não consegui abrir essa imagem. Tente JPG, PNG ou WebP.', true); }
   finally { imageLoading = false; }
 }
@@ -1794,8 +1877,7 @@ async function antesDepoisFoto(files) {
     if (vert) { cobre(a, 0, 0, w, h / 2); cobre(d, 0, h / 2, w, h / 2); g.fillStyle = '#fff'; g.fillRect(0, h / 2 - 2, w, 4); }
     else { cobre(a, 0, 0, w / 2, h); cobre(d, w / 2, 0, w / 2, h); g.fillStyle = '#fff'; g.fillRect(w / 2 - 2, 0, 4, h); }
     const blob = await new Promise(ok => c.toBlob(ok, 'image/jpeg', .94));
-    await abrirImagem(new File([blob], 'antes-e-depois.jpg', { type: 'image/jpeg' }));
-    if (!st.img) return;
+    if (!await abrirImagem(new File([blob], 'antes-e-depois.jpg', { type: 'image/jpeg' }))) return;
     const rot = (t, x, y) => texto({ nome: 'Rótulo ' + t, texto: t, fonte: 'Montserrat', peso: 500, pesoDestaque: 500, tam: 30, esp: .3, caixa: true, cor: '#FFFFFF', x, y, sombra: .45 });
     if (vert) st.camadas.push(rot('ANTES', w / 2, 300), rot('DEPOIS', w / 2, h / 2 + 90)); else st.camadas.push(rot('ANTES', w / 4, 80), rot('DEPOIS', w * 3 / 4, 80));
     st.sel = st.camadas.length - 1; registrar(); desenhar();
@@ -2118,12 +2200,22 @@ $('exportar').onclick = () => {
 };
 window.__posts = st;   // inspeção em testes
 window.__render = () => render(ctx, { selecao: true });
-await carregarFontes(); miniaturas(); desenhar(); registrar(); recentesNaTelaInicial();
-// Vindo do Início do Media Studio (Caio 03/12/2026): ?projeto=ID abre o projeto; ?novo=story|feed já escolhe o formato.
-{ const q = new URLSearchParams(location.search);
-  if (q.get('projeto')) await abrirDaBiblioteca(q.get('projeto'));
-  else if (['story', 'feed'].includes(q.get('novo'))) { const b = $('formato')?.querySelector(`[data-v="${q.get('novo')}"]`); if (b && !b.classList.contains('on')) b.click(); }
-  if (q.toString()) history.replaceState(null, '', location.pathname); }
+try {
+  const q = new URLSearchParams(location.search);
+  const id = q.get('copia') || q.get('projeto');
+  const fontes = carregarFontes();
+  if (id) await abrirDaBiblioteca(id, !!q.get('copia'), fontes);
+  else await fontes;
+  if (!st.img) {
+    if (['story','feed'].includes(q.get('novo'))) {
+      const b = $('formato').querySelector(`[data-v="${q.get('novo')}"]`);
+      if (b && !b.classList.contains('on')) b.click();
+    }
+    miniaturas(); recentesNaTelaInicial();
+    desenhar(); registrar();
+  }
+  if (q.toString()) history.replaceState(null, '', location.pathname);
+} finally { document.documentElement.classList.remove('iniciando'); }
 
 // Caio 01/12/2026: texto atrás só de um objeto qualquer da foto e na frente das pessoas.
 // A autodetecção junta à pessoa o que ela segura. Duas formas de dizer qual é o objeto:

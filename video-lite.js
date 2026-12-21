@@ -16,7 +16,7 @@ const $ = id => document.getElementById(id);
 /* ================= registro de diagnóstico (pedido de Caio, 02/12/2026) =================
    Cada etapa vai, na hora, para um canal reservado (ntfy.sh) que o Claude lê pelo Mac, e fica também no aparelho.
    Só dado técnico: etapa, tempo, memória, tamanho e formato do vídeo, erro. Nunca o vídeo, o nome do arquivo ou o texto da fala. */
-const VERSAO = '202612211136', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
+const VERSAO = '202612131229', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
 function reg(msg) {
   const l = '[' + VERSAO + ' ' + SESSAO + ' +' + ((Date.now() - T0) / 1000).toFixed(1) + 's] ' + msg; console.log(l);
   try { const a = JSON.parse(localStorage.getItem('ms-video-log') || '[]'); a.push(new Date().toISOString().slice(11, 19) + ' ' + l); localStorage.setItem('ms-video-log', JSON.stringify(a.slice(-80))); } catch {}
@@ -2317,7 +2317,11 @@ async function criarProjetoRapido(files) {
 let saindo = false;
 async function sairEditor() {
   if (saindo) return; saindo = true;
-  try { await salvarAgora().catch(() => {}); limparEditor(); await mostrarProjetos(); } finally { saindo = false; }
+  try {
+    try { await salvarAgora(); }
+    catch { return await aviso('Não foi possível salvar', 'O projeto continua aberto. Confira o espaço disponível e tente novamente.'); }
+    limparEditor(); await mostrarProjetos();
+  } finally { saindo = false; }
 }
 function voltarProjetos() {
   if (st.exportando) return; const s = history.state || {}, n = s.painel ? 2 : s.ed ? 1 : 0;
@@ -2332,30 +2336,48 @@ window.addEventListener('popstate', () => {
 });
 const quando = ts => { const d = new Date(ts), h = new Date(), ontem = new Date(h - 864e5), hm = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
   return d.toDateString() === h.toDateString() ? 'hoje, ' + hm : d.toDateString() === ontem.toDateString() ? 'ontem, ' + hm : d.toLocaleDateString('pt-BR', { day: 'numeric', month: 'short' }).replace('.', '') + ', ' + hm; };
+let versaoLista = 0;
 async function mostrarProjetos() {
+  const versao = ++versaoLista;
   document.body.classList.remove('editor'); $('app').hidden = true; $('projetos').hidden = false;
   PL.espaco().then(e => { if (e && $('pjEspaco')) $('pjEspaco').textContent = 'Ocupando ' + Math.round(e.usadoMB) + ' MB no aparelho'; });
-  const lista = await lerLista(), fotos = await projetosFoto(), f = st.filtroPj || '';
+  const f = st.filtroPj || '';
+  const [lista, fotos] = await Promise.all([f === 'foto' ? [] : lerLista(), f === 'video' ? [] : projetosFoto()]);
+  if (versao !== versaoLista) return;
   document.querySelectorAll('#pjFiltro button').forEach(b => b.classList.toggle('on', b.dataset.f === f));
   // Início único do Media Studio (Caio 03/12/2026): projetos de vídeo e de foto juntos, do mais recente para o mais antigo
   const itens = [...(f === 'foto' ? [] : lista.map(p => ({ ...p, tipo: 'video', t: +p.atualizado || 0 }))),
                  ...(f === 'video' ? [] : fotos.map(p => ({ ...p, tipo: 'foto', t: (+p.atualizado || 0) * (p.atualizado < 1e11 ? 1000 : 1) })))].sort((a, b) => b.t - a.t);
   $('pjLista').innerHTML = itens.length ? itens.map(p => p.tipo === 'foto'
-    ? `<a class="pj-card" href="${FOTO}?projeto=${encodeURIComponent(p.id)}"><span class="tipo">Foto</span>${p.capa ? `<img class="cap" src="${p.capa}" alt="">` : '<div class="cap"></div>'}
-    <div class="inf"><b>${esc(p.nome || 'Sem nome')}</b><small>${p.formato === 'story' ? 'Story 9:16' : 'Feed 4:5'}</small><small>${quando(p.t)}</small></div></a>`
-    : `<div class="pj-card" data-pj="${esc(p.id)}"><span class="tipo">Vídeo</span>${p.capa ? `<img class="cap" src="${p.capa}" alt="">` : '<div class="cap"></div>'}
+    ? `<div class="pj-card"><a style="display:block;color:inherit;text-decoration:none" href="${FOTO}?projeto=${encodeURIComponent(p.id)}"><span class="tipo">Foto</span>${p.capa ? `<img class="cap" loading="lazy" decoding="async" src="${p.capa}" alt="">` : '<div class="cap"></div>'}
+    <div class="inf"><b>${esc(p.nome || 'Sem nome')}</b><small>${p.formato === 'story' ? 'Story 9:16' : 'Feed 4:5'}</small><small>${quando(p.t)}</small></div></a><a href="${FOTO}?copia=${encodeURIComponent(p.id)}" style="display:block;text-align:center;padding:10px;border-top:1px solid #343834;color:#cbea90;text-decoration:none">Criar cópia</a></div>`
+    : `<div class="pj-card" data-pj="${esc(p.id)}"><span class="tipo">Vídeo</span>${p.capa ? `<img class="cap" loading="lazy" decoding="async" src="${p.capa}" alt="">` : '<div class="cap"></div>'}
     <div class="inf"><b>${esc(p.nome)}</b><small>${p.n || 0} take${p.n === 1 ? '' : 's'} · ${Math.round(p.dur || 0)} s</small><small>${quando(p.atualizado)}</small></div><button class="mais" data-pjm="${esc(p.id)}" aria-label="Opções">⋯</button></div>`).join('')
     : '<p class="pj-vazio">Nenhum projeto ainda. Escolha acima o que quer criar.</p>';
 }
 // Editor de foto: posts.html no Mac, foto.html no pacote do celular
+addEventListener('pageshow', e => { if (e.persisted && !$('projetos').hidden) mostrarProjetos(); });
 const FOTO = location.port === '8787' ? 'posts.html' : 'foto.html';
 $('novoFotoStory').href = FOTO + '?novo=story'; $('novoFotoFeed').href = FOTO + '?novo=feed';
 $('pjFiltro').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; st.filtroPj = b.dataset.f; mostrarProjetos(); });
 async function projetosFoto() {   // no aparelho: IndexedDB do editor de foto; no Mac: a biblioteca do servidor
   try { if (location.port === '8787') { const r = await fetch('/api/posts/projetos'); const j = await r.json(); return Array.isArray(j) ? j : []; }
     const d = await new Promise((ok, no) => { const r = indexedDB.open('photo-studio', 1); r.onupgradeneeded = () => r.result.createObjectStore('projetos', { keyPath: 'id' }); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
-    const todos = await new Promise((ok, no) => { const q = d.transaction('projetos').objectStore('projetos').getAll(); q.onsuccess = () => ok(q.result || []); q.onerror = () => no(q.error); });
-    d.close(); return todos.map(p => ({ id: p.id, nome: p.nome, formato: p.formato, atualizado: p.atualizado, capa: p.capa }));
+    // Não manter todas as fotos, máscaras e camadas na memória da tela inicial.
+    try {
+      return await new Promise((ok, no) => {
+        const lista = [], tx = d.transaction('projetos'), q = tx.objectStore('projetos').openCursor();
+        tx.onabort = () => no(tx.error);
+        tx.oncomplete = () => ok(lista);
+        q.onsuccess = () => {
+          const cursor = q.result;
+          if (!cursor) return;
+          const { id, nome, formato, atualizado, capa } = cursor.value;
+          lista.push({ id, nome, formato, atualizado, capa });
+          cursor.continue();
+        };
+      });
+    } finally { d.close(); }
   } catch (e) { reg('projetos de foto: ' + (e?.message || e)); return []; }
 }
 async function apagarProjeto(id) {
