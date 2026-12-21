@@ -126,6 +126,11 @@ body.celular .toolbar.side{flex-wrap:wrap}
 body.celular .drawer button{min-height:44px}body.celular .drawer .btn-wide,body.celular .drawer .fp-grid button{font-size:13px;border-radius:10px}body.celular .drawer .btn-wide.com-ic .mi{width:20px;height:20px}
 body.celular .drawer .seg{padding:4px;border-radius:12px}body.celular .drawer .seg button{min-height:40px;font-size:13px;border-radius:9px}body.celular .drawer .fp-grid{gap:8px}
 body.celular .drawer .tl-acts button,body.celular .drawer #motionPlay{min-height:0}body.celular .drawer .tl-col .tl-act{min-height:56px}body.celular .drawer #motionPlay{height:46px}
+/* Textura no celular: nome e valor na mesma linha, barra embaixo na largura toda, como no editor de Vídeo. Dica da Foto com os gestos do celular. */
+.so-celular{display:none}body.celular .so-celular{display:block}body.celular .so-mac{display:none}
+body.celular .drawer label.fp-row{display:grid;grid-template-columns:1fr auto;align-items:center;gap:4px 10px;font-size:13px;margin:12px 0}
+body.celular .drawer .fp-row span{grid-column:1;flex:none}body.celular .drawer .fp-row output{grid-column:2;grid-row:1;flex:none;font-size:13px;color:#cfd6c9;font-variant-numeric:tabular-nums}
+body.celular .drawer .fp-row input[type=range]{grid-column:1/-1;grid-row:2;width:100%;height:30px}body.celular .drawer .fp-row input[type=color]{grid-column:2;grid-row:1}body.celular .drawer .fp-row input[type=file]{grid-column:1/-1;grid-row:2}
 /* "Detectar pessoa e objetos" fica só na aba Objeto no celular; na aba Ajustes ficam as outras duas formas de marcar. */
 body.celular .inspector #detectar{display:none}
 /* Aba Palavra no celular (Caio 21/12/2026): ícones desenhados, alvos de 44 px e o aviso sai de cima dos botões. */
@@ -165,7 +170,7 @@ body.celular .layer-actions{gap:8px}body.celular .layer-actions button{flex-dire
     <h3>Formato</h3>
     <div class="seg" id="formato"><button data-v="feed" class="on">Feed 4:5</button><button data-v="story">Story 9:16</button></div>
     <h3>Enquadramento</h3>
-    <div class="hint">Arraste a foto num ponto sem camada: ela pode sair da tela e volta encaixando no centro e nas bordas (linhas rosa). Dois dedos na trackpad (ou ⌥ + roda) aproximam ou afastam a foto a partir do cursor. Segure ⌥ ao arrastar para soltar sem ímã.</div>
+    <div class="hint so-mac">Arraste a foto num ponto sem camada: ela pode sair da tela e volta encaixando no centro e nas bordas (linhas rosa). Dois dedos na trackpad (ou ⌥ + roda) aproximam ou afastam a foto a partir do cursor. Segure ⌥ ao arrastar para soltar sem ímã.</div><div class="hint so-celular">Arraste a foto com um dedo, num ponto sem camada. Sem nada selecionado, dois dedos aproximam e movem a foto. Com uma camada selecionada, dois dedos aumentam, diminuem e giram a camada.</div>
     <input type="hidden" id="fx" value="0.5"><input type="hidden" id="fy" value="0.5"><input type="hidden" id="fz" value="1"><input type="hidden" id="ox" value="0"><input type="hidden" id="oy" value="0">
     <button class="btn-wide" id="enquadrarReset">Centralizar a foto</button>
     <h3>Encaixe automático</h3>

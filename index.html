@@ -177,6 +177,13 @@ a.pj-card{text-decoration:none;display:block}
 <style>
 .rever{display:flex;align-items:center;gap:9px;justify-content:center;min-height:44px;font-size:14px}
 .rever input{accent-color:#c8f776;width:20px;height:20px}
+/* Início (Caio 21/12/2026): Prisma com ícone e na mesma grade dos outros; opções do vídeo como lista, com cara de controle. */
+.pj-novo.prisma{grid-column:1/-1;align-items:flex-start;text-align:left;font:inherit}
+.pj-opcoes{margin-top:10px;border:1px solid #333a34;border-radius:16px;background:#171a18;overflow:hidden}
+.pj-opcoes .rever{justify-content:space-between;flex-direction:row-reverse;padding:0 14px;min-height:50px}
+.pj-opcoes #motorLegenda{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:50px;padding:0 14px;border-radius:0;border-top:1px solid #333a34;background:transparent;color:var(--tx);font:500 14px system-ui;text-align:left}
+.pj-opcoes #motorLegenda::after{content:"";width:8px;height:8px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(-45deg);opacity:.55;flex:none}
+.chip svg{width:13px;height:13px;vertical-align:-2px;margin-right:5px}.bloco.m svg{width:11px;height:11px;vertical-align:-1px;margin-right:4px}
 .marcaZoom{position:absolute;top:23px;height:5px;background:#cefa79;pointer-events:none;border-radius:3px;z-index:4}
 #objetoVideo{margin:auto;background:#171b17;color:white;border:1px solid #465343;border-radius:20px;width:min(96vw,580px);padding:14px;max-height:95dvh}
 #objetoVideo p{font-size:14px;margin:8px 0 12px}
@@ -223,12 +230,12 @@ dialog::backdrop{background:#000a}
  <div class="pj-novos"><label class="pj-novo story"><input id="arqNovoStory" type="file" accept="video/*" multiple hidden><span id="icNovoStory"></span><b>Story em vídeo</b><small>Edição automática com legenda, cortes de fala e destaques</small></label>
  <label class="pj-novo"><input id="arqNovo" type="file" accept="video/*" multiple hidden><span id="icNovo"></span><b>Reels</b><small>Edição manual com cortes, textos, música, B-roll e antes e depois</small></label>
  <label class="pj-novo rapido"><input id="arqNovoRapido" type="file" accept="video/*" multiple hidden><span id="icNovoRapido"></span><b>Procedimento rápido</b><small>Seleção automática, cortes e transições sem o áudio original</small></label>
- <button type="button" class="pj-novo" id="abrirDisco"><b>Prisma</b><small>Antes e depois · Portal de luz</small></button></div>
+ <button type="button" class="pj-novo prisma" id="abrirDisco"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/><path d="M15 9l2 3-2 3"/></svg><b>Prisma</b><small>Antes e depois com animação, direto no editor</small></button></div>
  <dialog id="discoDialog" style="padding:0;width:100vw;height:100dvh;max-width:100vw;max-height:100dvh;border:0;background:#101010;color:white">
  <div style="padding: max(10px,env(safe-area-inset-top)) 12px 8px;display:flex;justify-content:space-between;align-items:center"><span>Prisma · Salve a animação para importar</span><button type="button" id="sairDisco">Fechar</button></div>
  <iframe title="Prisma · Antes e depois" id="discoFrame" style="width:100%;flex:1;min-height:0;border:0"></iframe></dialog>
-  <label class="rever"><input type="checkbox" id="revisarFala"> Conferir a fala antes dos cortes</label>
-  <button id="motorLegenda">Legenda · no aparelho</button>
+  <div class="pj-opcoes"><label class="rever"><input type="checkbox" id="revisarFala"> Conferir a fala antes dos cortes</label>
+  <button id="motorLegenda">Legenda · no aparelho</button></div>
  <dialog id="nuvem">
   <form method="dialog">
    <h3>Legenda por palavra</h3>
