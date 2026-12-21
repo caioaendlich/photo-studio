@@ -850,7 +850,10 @@ function pontosLinhaTempo() {
 
 // ---------- clipes editoriais animados ----------
 let animationRaf = 0, videoBusy = false;
-function stopMotion() { cancelAnimationFrame(animationRaf); animationRaf = 0; $('motionPlay').textContent = '▶'; }
+// Ícones desenhados do botão de prévia (Caio 21/12/2026 13:47): o triângulo de texto virava emoji no iPhone.
+const MOTION_ICON = { tocar: '<svg class="mi" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z"/></svg>', parar: '<svg class="mi" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>' };
+function motionPlayIcon(tocando) { const b = $('motionPlay'); b.innerHTML = tocando ? MOTION_ICON.parar : MOTION_ICON.tocar; b.setAttribute('aria-label', tocando ? 'Parar a prévia' : 'Tocar a prévia'); }
+function stopMotion() { cancelAnimationFrame(animationRaf); animationRaf = 0; motionPlayIcon(false); }
 function setMotionTime(value, preview = true) {
   st.motion.time = Math.max(0, Math.min(st.motion.duration, Number(value) || 0));
   st.motion.preview = preview;
@@ -884,7 +887,7 @@ $('motionPlay').onclick = () => {
   if (animationRaf) { stopMotion(); return; }
   if (!st.img) return status('Escolha uma imagem antes de reproduzir.', true);
   st.motion.preview = true; const origin = performance.now(), offset = st.motion.time >= st.motion.duration ? 0 : st.motion.time;
-  $('motionPlay').textContent = '■';
+  motionPlayIcon(true);
   const tick = clock => {
     const t = offset + (clock - origin) / 1000;
     if (t >= st.motion.duration) { stopMotion(); setMotionTime(0, true); return; }

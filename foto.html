@@ -48,11 +48,16 @@ header{height:56px;padding:0 16px}.brand{font-size:14px}.brand b{font-size:22px}
 /* linha do tempo */
 .timeline{height:auto;border-top:1px solid var(--line);background:var(--panel);padding:10px 14px 12px}
 .tl-row{display:flex;align-items:center;gap:8px}.tl-row button{padding:6px 10px;font-size:11px;border-radius:7px;background:var(--panel2)}
-#motionPlay{width:34px;height:34px;padding:0;border-radius:50%;background:var(--acc);color:#16200d;border:0;font-size:13px}
+#motionPlay{width:46px;height:46px;flex:none;padding:0;border-radius:50%;background:var(--acc);color:#16200d;border:0;display:inline-flex;align-items:center;justify-content:center}
+/* Ícones desenhados da aba Movimento, no traço do editor de Vídeo (Caio 21/12/2026 13:47: emoji de play no lugar de ícone) */
+.mi{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+#motionPlay .mi{fill:currentColor;stroke-width:1.4}
+.tl-acts{display:flex;gap:8px}.tl-col .tl-act{flex:1;min-height:56px;padding:8px 4px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;font-size:11px;border-radius:10px;background:var(--panel2);color:#d3dacd}
+.tl-col .tl-act.pri{color:var(--acc);border-color:#4c5f2c}
 #motionClock{font-size:11px;color:#c9cfc5;font-variant-numeric:tabular-nums;min-width:74px}
 .tl-track{position:relative;flex:1;height:30px}.tl-track input{position:absolute;inset:8px 0 0;width:100%;margin:0;accent-color:var(--acc)}
 .kf{position:absolute;top:0;width:10px;height:10px;transform:translateX(-5px) rotate(45deg);background:var(--acc);border:1px solid #0b0c0c;cursor:pointer}
-.tl-dur{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--mute)}.tl-dur input{width:52px;padding:5px;font-size:11px}
+.tl-dur{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--mute)}.tl-dur input{width:56px;height:38px;padding:5px;font-size:14px;text-align:center}
 #motionHint{margin:6px 0 0;font-size:10.5px}
 .toolbar.side{height:auto;flex-wrap:wrap;gap:2px;padding:8px 10px;border-bottom:1px solid var(--line)}.toolbar.side .sep{height:18px;margin:0 3px}
 .selname{font-size:11px;color:var(--mute);padding:8px 14px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -196,10 +201,9 @@ body.celular .toolbar.side{flex-wrap:wrap}
 <section class="tab" data-tab="animar">
     <h2>Movimento</h2>
     <div class="tl-col">
-      <div class="tl-play"><button id="motionPlay" title="Prévia da animação">▶</button><span id="motionClock">0.00 s</span><label class="tl-dur" style="margin-left:auto">Duração <input id="motionDuration" type="number" min="2" max="20" step="1" value="6"> s</label></div>
+      <div class="tl-play"><button id="motionPlay" title="Prévia da animação" aria-label="Tocar a prévia"><svg class="mi" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z"/></svg></button><span id="motionClock">0.00 s</span><label class="tl-dur" style="margin-left:auto">Duração <input id="motionDuration" type="number" inputmode="numeric" min="2" max="20" step="1" value="6"> s</label></div>
       <div class="tl-track" id="tlTrack"><input id="motionTime" type="range" min="0" max="6" value="0" step=".033333"></div>
-      <button id="motionMark" title="Grava a posição da camada neste instante">◆ Gravar ponto da camada selecionada</button>
-      <div style="display:flex;gap:6px"><button id="motionDelete" style="flex:1">Excluir ponto</button><button id="motionEdit" style="flex:1" title="Traz a camada para o estado deste instante, para editar">Editar aqui</button></div>
+      <div class="tl-acts"><button id="motionMark" class="tl-act pri" title="Grava a posição da camada selecionada neste instante"><svg class="mi" viewBox="0 0 24 24"><path d="M12 3.5l8.5 8.5-8.5 8.5L3.5 12z"/><path d="M12 9v6M9 12h6"/></svg><span>Gravar ponto</span></button><button id="motionDelete" class="tl-act" title="Remove o ponto gravado neste instante"><svg class="mi" viewBox="0 0 24 24"><path d="M12 3.5l8.5 8.5-8.5 8.5L3.5 12z"/><path d="M9 12h6"/></svg><span>Excluir ponto</span></button><button id="motionEdit" class="tl-act" title="Traz a camada para o estado deste instante, para editar"><svg class="mi" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg><span>Editar aqui</span></button></div>
     </div>
     <div class="hint" id="motionHint">Selecione uma camada, grave um ponto, avance o tempo, mova a camada e grave outro ponto. Os losangos na barra são os pontos gravados.</div>
   </section>
