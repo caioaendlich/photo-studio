@@ -26,7 +26,7 @@ header{height:56px;padding:0 16px}.brand{font-size:14px}.brand b{font-size:22px}
 .mini-tools{display:flex;gap:6px;margin-top:6px}.mini-tools button{font-size:10.5px;padding:5px 8px;border-radius:6px;background:var(--panel2)}
 .thumbs{display:grid;grid-template-columns:1fr 1fr;gap:8px}.thumb{padding:0;border-radius:10px;overflow:hidden;background:#000;position:relative;border:1px solid var(--line2)}.thumb:hover{border-color:#6b7c5f}
 .thumb canvas{display:block;width:100%}.thumb span{position:absolute;left:6px;bottom:6px;background:#000c;font-size:10px;padding:3px 7px;border-radius:20px}.thumb.on{outline:2px solid var(--acc);outline-offset:-2px}
-.add-big{width:100%;display:flex;gap:10px;align-items:center;padding:12px;border-radius:10px;background:var(--panel2);font-size:12px;text-align:left}.add-big b{font-size:20px;line-height:1;color:var(--acc)}
+.add-big{width:100%;display:flex;gap:10px;align-items:center;padding:12px;border-radius:10px;background:var(--panel2);font-size:12px;text-align:left}.add-big .mi{color:var(--acc);flex:none}
 .elems{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.elems button{padding:10px 2px 8px;font-size:10px;display:flex;flex-direction:column;align-items:center;gap:6px;border-radius:10px;background:var(--panel2);border-color:var(--line2)}.elems svg{width:30px;height:22px}
 .editorial-effects{grid-template-columns:1fr 1fr}.editorial-effects button{min-height:54px;padding:8px;line-height:1.3;font-size:11px;font-weight:500;align-items:flex-start;text-align:left}
 .hint{color:var(--mute);font-size:11px;line-height:1.55;margin:6px 0}
@@ -93,7 +93,7 @@ body.image-drag-over::after{content:"Solte a imagem para usar como fundo";positi
 .pj-acoes .perigo{color:#ffb4a8}.pj-acoes .perigo.confirmar{background:#5a2a24;border-color:#8a453c;color:#fff}.pj-vazio{color:var(--mute);font-size:13px;padding:30px;grid-column:1/-1;text-align:center}
 .empty{display:flex;flex-direction:column;align-items:center;justify-content:center}.recentes{pointer-events:auto;margin-top:18px;display:flex;gap:10px;flex-wrap:wrap;justify-content:center;max-width:620px}.recentes .rc-tit{width:100%;text-align:center;font-size:12px;color:var(--mute)}
 .recentes button{width:96px;padding:0;border:1px solid var(--line2);border-radius:8px;background:var(--panel2);color:var(--txt);cursor:pointer;overflow:hidden;font-size:11px}.recentes button span{display:block;aspect-ratio:4/5;background:#000 center/cover no-repeat}.recentes button em{display:block;font-style:normal;padding:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.assin-btns{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px}.assin-btns button{padding:8px 6px;font-size:11px;border-radius:8px;border:1px solid var(--line2);background:var(--panel2);color:var(--txt);cursor:pointer}.assin-btns button:hover{border-color:var(--acc)}
+.assin-btns{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px}.assin-btns button{display:flex;align-items:center;justify-content:center;gap:6px;padding:8px 6px;font-size:11px;border-radius:8px;border:1px solid var(--line2);background:var(--panel2);color:var(--txt);cursor:pointer}.assin-btns button:hover{border-color:var(--acc)}
 #iaPedido{width:100%;margin:10px 0 8px;font-size:13px;line-height:1.45;resize:vertical}.primary-wide{background:var(--acc)!important;color:#16200d!important;border-color:var(--acc)!important;font-weight:600}.ia-resumo{font-size:12px;line-height:1.5;color:var(--txt);background:var(--panel2);border:1px solid var(--line2);border-radius:8px;padding:10px;margin:10px 0;display:none}.ia-resumo.on{display:block}
 .fp-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:6px 0 4px}.fp-grid button{padding:8px 6px;font-size:11px;border-radius:8px;border:1px solid var(--line2);background:var(--panel2);color:var(--txt);cursor:pointer}.fp-grid button.on{border-color:var(--acc);color:var(--acc);background:var(--acc2)}.fp-row{display:flex;align-items:center;gap:8px;font-size:11.5px;color:#cfd6c9;margin:7px 0}.fp-row span{flex:0 0 92px}.fp-row input[type=range]{flex:1}.fp-row output{flex:0 0 30px;text-align:right;color:var(--mute);font-size:11px}#fundoPainel h4{font-size:10.5px;letter-spacing:1.5px;color:var(--mute);font-weight:500;text-transform:uppercase;margin:16px 0 4px}
 /* ---------- celular (Photo Studio no iPhone, 24/11/2026): foto em cima, painel embaixo, abas numa barra no rodapé ---------- */
@@ -121,6 +121,12 @@ body.celular input,body.celular select,body.celular textarea{font-size:16px}
 body.celular .projetos-dlg{width:100vw;max-width:100vw;max-height:92dvh;margin:auto 0 0;border-radius:16px 16px 0 0}
 body.celular .pj-head{flex-wrap:wrap}body.celular .pj-lista{grid-template-columns:repeat(2,1fr);gap:10px;padding:12px}
 body.celular .toolbar.side{flex-wrap:wrap}
+/* Aba Palavra no celular (Caio 21/12/2026): ícones desenhados, alvos de 44 px e o aviso sai de cima dos botões. */
+.assin-btns .mi{width:14px;height:14px;color:var(--acc);flex:none}.mini-tools button{display:inline-flex;align-items:center;gap:6px}.mini-tools .mi{width:14px;height:14px}
+body.celular .pstatus{top:calc(var(--ms-top,0px) + var(--ms-folga,10px) + 62px);bottom:auto}
+body.celular .add-big{min-height:48px;font-size:14px}body.celular .mini-tools{display:flex;gap:8px}body.celular .mini-tools button{flex:1;min-height:44px;justify-content:center;font-size:12.5px;border-radius:10px;padding:6px 8px}body.celular .mini-tools .mi{width:18px;height:18px}
+body.celular .assin-btns{gap:8px}body.celular .assin-btns button{min-height:44px;font-size:12.5px;border-radius:10px}body.celular .assin-btns .mi{width:17px;height:17px}
+body.celular .editorial-effects button{min-height:46px;justify-content:center;font-size:12.5px;padding:8px 12px}
 /* Ajustes no celular (Caio 21/12/2026): desfazer, refazer e apagar já ficam sobre a foto; frente, trás e duplicar ficam só na lista de camadas. */
 body.celular .toolbar.side #desfazer,body.celular .toolbar.side #refazer,body.celular .toolbar.side #tbFrente,body.celular .toolbar.side #tbTras,body.celular .toolbar.side #tbDuplicar,body.celular .toolbar.side #tbApagar,body.celular .toolbar.side .sep,body.celular .layer-actions #apagar{display:none}
 body.celular .toolbar.side{padding:8px 12px}body.celular .zoom-grupo{width:100%;justify-content:space-between;gap:8px}body.celular .zoom-grupo .ib{width:48px;height:44px;border-color:var(--line);background:var(--panel2);border-radius:10px}body.celular .zoom-grupo .ib .mi{width:21px;height:21px}body.celular #zoomLabel{flex:1;height:44px;font-size:13px;border-radius:10px;background:var(--panel2)}
@@ -176,10 +182,10 @@ body.celular .layer-actions{gap:8px}body.celular .layer-actions button{flex-dire
   </section>
 <section class="tab" data-tab="texto">
     <h2>Palavra</h2>
-    <button class="add-big" id="addTexto"><b>+</b> Adicionar texto livre</button>
+    <button class="add-big" id="addTexto"><svg class="mi" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span>Adicionar texto livre</span></button>
     <h3>Conteúdo dos estilos</h3>
     <label>Frase<textarea id="frase" placeholder="Frase usada pelas miniaturas abaixo (opcional)"></textarea></label>
-    <div class="mini-tools"><button id="fraseNegrito" title="Selecione palavras na frase e toque aqui"><b>N</b> Negrito na seleção</button><button id="fraseQuebra">↵ Quebrar linha</button></div>
+    <div class="mini-tools"><button id="fraseNegrito" title="Selecione palavras na frase e toque aqui"><svg class="mi" viewBox="0 0 24 24"><path d="M7 19V5l10 14V5" stroke-width="3"/></svg><span>Negrito na seleção</span></button><button id="fraseQuebra" title="Quebra a linha onde está o cursor"><svg class="mi" viewBox="0 0 24 24"><path d="M19 5v7a3 3 0 0 1-3 3H5"/><path d="M9 11l-4 4 4 4"/></svg><span>Quebrar linha</span></button></div>
     <label>Palavra grande<input id="palavra" value="" placeholder="Palavra usada pelas miniaturas abaixo"></label>
     <h3>Composições</h3>
     <div class="thumbs" id="thumbs"></div>
@@ -191,7 +197,7 @@ body.celular .layer-actions{gap:8px}body.celular .layer-actions button{flex-dire
     <div class="elems editorial-effects" id="palavraEfeitos"></div>
     <h3>Assinatura</h3>
     <input type="hidden" id="assinatura" value="">
-    <div class="assin-btns" id="assinBtns"><button data-a="nome">+ CAIO ENDLICH</button><button data-a="arroba">+ @caioendlich.md</button><button data-a="dr">+ Dr. Caio Endlich</button><button data-a="crm">+ Dr. Caio Endlich · CRM</button></div>
+    <div class="assin-btns" id="assinBtns"><button data-a="nome"><svg class="mi" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span>CAIO ENDLICH</span></button><button data-a="arroba"><svg class="mi" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span>@caioendlich.md</span></button><button data-a="dr"><svg class="mi" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span>Dr. Caio Endlich</span></button><button data-a="crm"><svg class="mi" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span>Dr. Caio Endlich · CRM</span></button></div>
     <div class="hint">Entra como um texto comum: dá para mover, mudar a fonte e apagar.</div>
   </section>
 <section class="tab" data-tab="fundo">
