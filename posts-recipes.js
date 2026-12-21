@@ -5,11 +5,11 @@ import { contorno, janela, placar, linhaViva, FONTE_TITULO } from './titulos-mot
 // Parte de trás das receitas passa atrás da pessoa (recorte); a da frente fica por cima.
 const ease = q => { q = Math.max(0, Math.min(1, q)); return 1 - (1 - q) ** 3; };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-import { PAPEL, luzDaCena, comVolume, fioDeVidro, vidroFume, desfocada, hasteDeVidro, contaDeVidro, aroDeVidro, integrarAtras, relevo, palavraDeVidro, solido, entalhe, vidroLeitoso, tela as telaM } from './posts-materia.js';   // matéria e luz (Caio 20/12/2026 22:43)
+import { PAPEL, luzDaCena, comVolume, fioDeVidro, vidroFume, desfocada, hasteDeVidro, contaDeVidro, aroDeVidro, integrarAtras, relevo, palavraDeVidro, solido, entalhe, vidroLeitoso, sombrasDeLuz, tela as telaM } from './posts-materia.js';   // matéria e luz (Caio 20/12/2026 22:43)
 const suave = u => { u = Math.max(0, Math.min(1, u)); return u * u * u * (10 + u * (-15 + 6 * u)); };   // entrada macia da linha Editorial
 // Estilos refeitos com matéria e luz em 20/12/2026 (os demais seguem como estavam, um a um)
 const ATRAS_COM_LUZ = new Set(['letreiro', 'fantasma', 'papel', 'palavras', 'palco']);
-const COM_MATERIA = new Set(['anel', 'anelCabeca', 'cordinha', 'aba', 'letreiro', 'fantasma', 'pisca', 'papel', 'palavras', 'palco', 'janela']);   // os estilos de objeto (rótulo, área tratada, destaque) ficam como estavam: Caio 20/12 22:49
+const COM_MATERIA = new Set(['anel', 'anelCabeca', 'cordinha', 'aba', 'letreiro', 'fantasma', 'pisca', 'papel', 'palavras', 'palco', 'janela', 'placar', 'linhaViva', 'contorno']);   // os estilos de objeto (rótulo, área tratada, destaque) ficam como estavam: Caio 20/12 22:49
 function espacado(g, txt, x, y, esp, modo = 'fill') {   // texto centrado com espaço entre letras (ctx.letterSpacing não existe em todo iPhone)
   const ch = [...txt], ws = ch.map(c => g.measureText(c).width), total = ws.reduce((a, b) => a + b + esp, -esp); let px = x - total / 2; const al = g.textAlign; g.textAlign = 'left';
   ch.forEach((c, i) => { g.fillText(c, px, y); px += ws[i] + esp; }); g.textAlign = al; return total;
@@ -144,7 +144,7 @@ const DESENHOS = {
     for (const g of [tc, fc]) { g.font = fonte(size); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = cor; }
     tc.font = fonte(size); const tw = tc.measureText(TXT).width;   // as duas cópias cabem inteiras na tela, contando o afastamento
     const cx = tw + 2 * kmax < W * .94 ? clamp(F.x, tw / 2 + kmax + W * .03, W - tw / 2 - kmax - W * .03) : W / 2;
-    sombra(tc, S); tc.fillText(TXT, cx - k, F.y - d);
+    comVolume(tc, S, luz, g => g.fillText(TXT, cx - k, F.y - d), { cor });
     palavraDeVidro(fc, env.cena, W, H, S, luz, g => { g.font = fonte(size); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(TXT, cx + k, F.y + d); }, g => { g.font = fonte(size); g.textAlign = 'center'; g.textBaseline = 'middle'; g.strokeText(TXT, cx + k, F.y + d); });
     tc.font = fonte(size); F._box = { x: F.x, y: F.y, w: tc.measureText(TXT).width + 2 * kmax, h: 2 * d + size, rot: 0 };
   },
@@ -202,11 +202,26 @@ const DESENHOS = {
     fc.restore();
     fc.font = `700 ${F.tam}px Neue, GenSans, sans-serif`; F._box = { x, y: y - F.tam * .2, w: Math.max(fc.measureText(TXT).width, 80 * S), h: F.tam * 1.6, rot: 0 };
   },
-  contorno({ fc, F, env, W, H, S, q, s: seg, cor, TXT }) {
-    const m = env.pessoa; if (!m) return; const a = m.alfa, x0 = Math.max(0, F.x - F.w / 2), x1 = Math.min(W - 1, F.x + F.w / 2), pts = [];
-    for (let x = x0; x <= x1; x += 4) { const xi = Math.round(x); let yy = -1; for (let y = 0; y < H; y += 2) if (a[(y * W + xi) * 4 + 3] > 100) { yy = y; break; } if (yy >= 0 && yy < H * .97) pts.push([xi, yy - (F.margem ?? 40 * S)]); }
+  contorno({ fc, F, env, W, H, S, q, s: seg, cor, TXT, luz }) {
+    const m = env.pessoa; if (!m) return; const a = m.alfa, x0 = Math.max(0, F.x - F.w / 2), x1 = Math.min(W - 1, F.x + F.w / 2); let pts = [];
+    for (let x = x0; x <= x1; x += 4) { const xi = Math.round(x); let yy = -1; for (let y = 0; y < H; y += 2) if (a[(y * W + xi) * 4 + 3] > 100) { yy = y; break; } if (yy >= 0 && yy < H * .97) pts.push([xi, yy]); }
     if (pts.length < 4) return;
-    const sm = pts.map((p, i) => { let sx = 0, sy = 0, n = 0; for (let j = Math.max(0, i - 6); j <= Math.min(pts.length - 1, i + 6); j++) { sx += pts[j][0]; sy += pts[j][1]; n++; } return [sx / n, sy / n]; });
+    // Caio 21/12/2026 00:58 ("toca na minha pele em alguns pontos, está dura em outros"): o caminho era o topo da silhueta
+    // empurrado só para cima, então nas laterais do rosto ele encostava e nas quinas ele quebrava. Agora: pontos a cada 6 px
+    // ao longo da linha, curva amaciada, afastamento medido para fora da pessoa (e não só para cima), garantia de folga
+    // onde ainda ficar perto, e mais uma passada para a curva ficar contínua.
+    const reamostrar = (P, d) => { const out = [P[0]]; let resto = d; for (let i = 1; i < P.length; i++) { let [ax, ay] = P[i - 1]; const [bx, by] = P[i]; let L = Math.hypot(bx - ax, by - ay);
+      while (L >= resto) { const u = resto / L; ax += (bx - ax) * u; ay += (by - ay) * u; out.push([ax, ay]); L -= resto; resto = d; } resto -= L; } return out; };
+    const amaciar = (P, r, n = 1) => { for (let k = 0; k < n; k++) P = P.map((p, i) => { let sx = 0, sy = 0, c = 0; for (let j = Math.max(0, i - r); j <= Math.min(P.length - 1, i + r); j++) { sx += P[j][0]; sy += P[j][1]; c++; } return [sx / c, sy / c]; }); return P; };
+    const dentro = (x, y) => { x = Math.round(x); y = Math.round(y); return x >= 0 && y >= 0 && x < W && y < H && a[(y * W + x) * 4 + 3] > 100; };
+    pts = amaciar(reamostrar(pts, 6), 9, 2);
+    const cxm = pts.reduce((t, p) => t + p[0], 0) / pts.length, cym = Math.max(...pts.map(p => p[1])), folga = (F.margem ?? 40 * S) + F.tam * .5;
+    pts = pts.map((p, i) => { const p0 = pts[Math.max(0, i - 3)], p1 = pts[Math.min(pts.length - 1, i + 3)]; let tx = p1[0] - p0[0], ty = p1[1] - p0[1]; const n = Math.hypot(tx, ty) || 1; tx /= n; ty /= n;
+      let nx = ty, ny = -tx; if (nx * (p[0] - cxm) + ny * (p[1] - cym) < 0) { nx = -nx; ny = -ny; }
+      let x = p[0] + nx * folga, y = p[1] + ny * folga;
+      for (let k = 0; k < 30; k++) { let perto = false; for (let ang = 0; ang < 6.28 && !perto; ang += .52) perto = dentro(x + Math.cos(ang) * folga * .8, y + Math.sin(ang) * folga * .8); if (!perto) break; x += nx * 5; y += ny * 5; }
+      return [x, y]; });
+    const sm = amaciar(reamostrar(amaciar(pts, 8, 2), 6), 5, 2);
     const sub = String(F.sub || '').toUpperCase(), unid = TXT + (sub ? '  ·  ' + sub : '') + '  ·  ';
     fc.font = `500 ${F.tam}px Neue, GenSans, sans-serif`; const esp = 3 * S, one = [...unid].reduce((acc, ch) => acc + fc.measureText(ch).width + esp, 0);
     const cum = [0]; for (let i = 1; i < sm.length; i++) cum.push(cum[i - 1] + Math.hypot(sm[i][0] - sm[i - 1][0], sm[i][1] - sm[i - 1][1]));
@@ -214,14 +229,15 @@ const DESENHOS = {
     const larg = [...texto].reduce((acc, ch) => acc + fc.measureText(ch).width + esp, 0);
     // Caio 20/12/2026 22:08: a velocidade não depende da duração do clipe; parte da posição da foto parada e anda uma volta do texto a cada 5 s em Velocidade 1
     let acc = (total - larg) / 2 - ((seg == null ? q : (F.qParado ?? .7) + seg / 5) * one * (F.vel || 1)) % one;
-    sombra(fc, S, 5, .55, 2); fc.fillStyle = cor; fc.globalAlpha = .94; fc.textAlign = 'center'; fc.textBaseline = 'middle';
+    fc.textAlign = 'center'; fc.textBaseline = 'middle'; const papel = cor === PAPEL;   // 21/12/2026: sombra no sentido da luz e letra mais acesa do lado iluminado
     let k = 0;
     for (const ch of texto) {
       const w = fc.measureText(ch).width, pos = acc + w / 2; acc += w + esp; if (pos < 0 || pos > total) continue;
       while (k < cum.length - 1 && cum[k + 1] < pos) k++;
       const p0 = sm[Math.max(0, k - 3)], p1 = sm[Math.min(sm.length - 1, k + 4)], u = (pos - cum[k]) / Math.max(1e-6, (cum[k + 1] ?? cum[k]) - cum[k]);
       const P = sm[k], Q = sm[Math.min(sm.length - 1, k + 1)], X = P[0] + (Q[0] - P[0]) * u, Y = P[1] + (Q[1] - P[1]) * u;
-      fc.save(); fc.translate(X, Y); fc.rotate(Math.atan2(p1[1] - p0[1], p1[0] - p0[0])); fc.fillText(ch, 0, 0); fc.restore();
+      const ang = Math.atan2(p1[1] - p0[1], p1[0] - p0[0]), lit = clamp(.5 + .5 * (Math.sin(ang) * luz.x - Math.cos(ang) * luz.y), 0, 1), v = Math.round(200 + 40 * lit);
+      comVolume(fc, S, luz, g => { g.save(); g.translate(X, Y); g.rotate(ang); g.fillText(ch, 0, 0); g.restore(); }, { cor: papel ? `rgb(${v},${v + 3},${v + 6})` : cor, altura: .9 });
     }
   },
   // Palco (Video Studio): palavra enorme em duas linhas atrás da pessoa, letras virando como placar
@@ -236,8 +252,13 @@ const DESENHOS = {
     solido(tc, fa, W, H, S, luz, { prof: 6 });
     F._box = { x: F.x, y: F.y + F.tam * .86 * linhas.length / 2, w: larg, h: F.tam * .86 * linhas.length, rot: 0 };
   },
-  placar({ fc, F, W, s }) { const b = placar(fc, { texto: String(F.texto || '').toUpperCase(), x: F.x, y: F.y + F.tam * .36, size: F.tam, cor: F.cor || '#e7e8ea', s, max: W * .92 }); if (b) F._box = { ...b, rot: 0 }; },
-  linhaViva({ fc, F, W, S, s }) { sombra(fc, S, 6, .5, 2); const b = linhaViva(fc, { texto: F.sub || F.texto, x: F.x, y: F.y, size: F.tam, cor: F.cor || '#f5f5f7', s, max: W * .92 }); if (b) F._box = { ...b, rot: 0 }; },
+  // Refeitos em 21/12/2026: a palavra é pintada à parte e ganha sombra projetada e de contato no sentido da luz da cena.
+  // Placar (Caio 21/12/2026 00:58: "o efeito do placar fica legal, o desenho do placar em si eu não gosto; retira"): só a
+  // palavra, com as letras virando na entrada, e a sombra no sentido da luz da cena. Sem plaquetas.
+  placar({ fc, F, W, H, S, s, luz }) { const [fa, fg] = telaM('pk-f', W, H), b = placar(fg, { texto: String(F.texto || '').toUpperCase(), x: F.x, y: F.y + F.tam * .36, size: F.tam, cor: F.cor && F.cor.toLowerCase() !== '#ffffff' ? F.cor : PAPEL, s, max: W * .92, sombra: false });
+    sombrasDeLuz(fc, fa, W, H, S, luz, { altura: 1.3 }); if (b) F._box = { ...b, rot: 0 }; },
+  linhaViva({ fc, F, W, H, S, s, luz }) { const [fa, fg] = telaM('lv-f', W, H), b = linhaViva(fg, { texto: F.sub || F.texto, x: F.x, y: F.y, size: F.tam, cor: F.cor && F.cor.toLowerCase() !== '#ffffff' ? F.cor : PAPEL, s, max: W * .92 });
+    sombrasDeLuz(fc, fa, W, H, S, luz, { altura: .9 }); if (b) F._box = { ...b, rot: 0 }; },
   contornoOco({ tc, fc, F, env, W, H, s }) {
     const cx = contorno({ cheio: tc, oco: fc, texto: F.texto, x: F.x, y: F.y, size: F.tam, vertical: F.vertical !== false, corCheio: F.corCheio || '#0f1013',
       corLinha: F.corLinha || F.cor || '#ffffff', s, max: (F.vertical !== false ? H : W) * .94 });

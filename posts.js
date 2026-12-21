@@ -11,6 +11,7 @@ import { interpolate, snapshot, saveKeyframe, removeKeyframe, exportCanvasVideo,
 import { makeAnalysis, drawAnalysis, installFocusDrawing } from './posts-analysis.js';
 import { makeDiffuse, drawDiffuse } from './posts-diffuse.js';
 import { quadPoints, validQuad } from './posts-optics.js';
+import { materiaDoTexto } from './posts-materia.js';   // texto comum com a luz da cena (etapa Palavra, 21/12/2026)
 import { RECEITAS, receitaPorId, novaReceita, desenharReceita, ENTRADAS, aplicarEntrada } from './posts-recipes.js';
 import { LOOKS, CAMPOS_COR, AMBIENTES, FUNDOS, PLANOS, PADRAO as FUNDO_PADRAO, desenharFotoTratada } from './posts-fundo.js';
 import { fotoSemSangue } from './posts-sangue.js';   // Sangue e casquinhas do CO₂ na cor da pele ou em preto (Caio 20/12/2026)
@@ -98,7 +99,7 @@ const segmentos = l => l.split(/(\*[^*]+\*)/).filter(Boolean).map(p => ({ t: p.r
 
 // ---------- camadas ----------
 function texto(o) { return Object.assign({ tipo: 'texto', nome: 'Texto', texto: 'TEXTO', fonte: 'Montserrat', peso: 800, pesoDestaque: 800, tam: 120, esp: 0, entre: 1.05, caixa: true,
-  cor: GRAFITE, x: W() / 2, y: H() / 2, rot: 0, incl: 0, sx: 1, sy: 1, arco: 0, alinhar: 'center', opac: 1, atras: [], sombra: 0 }, o); }
+  cor: GRAFITE, x: W() / 2, y: H() / 2, rot: 0, incl: 0, sx: 1, sy: 1, arco: 0, alinhar: 'center', opac: 1, atras: [], sombra: 0, luz: true }, o); }   // luz: todo texto recebe a luz da cena, a não ser que se desligue em Aparência
 function forma(o) { return Object.assign({ tipo: 'forma', nome: o.forma, x: W() / 2, y: H() / 2, w: 300, h: 300, rot: 0, cor: GRAFITE, esp: 2, opac: 1, atras: [], legenda: '',
   preencher: false, contorno: true, corContorno: GRAFITE, traco: 'solida', raio: 0, sombra: 0 }, o); }
 
@@ -695,7 +696,8 @@ function render(c, { selecao = false, tempo = (st.motion.preview ? st.motion.tim
     let t; if (chave) { t = document.createElement('canvas'); t.width = W(); t.height = H(); }
     else { if (!RASCUNHO.c || RASCUNHO.c.width !== W() || RASCUNHO.c.height !== H()) { RASCUNHO.c = document.createElement('canvas'); RASCUNHO.c.width = W(); RASCUNHO.c.height = H(); } t = RASCUNHO.c; }
     const tc = t.getContext('2d'); tc.setTransform(1, 0, 0, 1, 0, 0); tc.clearRect(0, 0, W(), H()); tc.save();
-    if (A.tipo === 'molde') desenharMolde(tc, A); else if (A.tipo === 'texto') desenharTexto(tc, A); else desenharForma(tc, A, c.canvas);
+    if (A.tipo === 'molde') desenharMolde(tc, A); else if (A.tipo === 'texto') { desenharTexto(tc, A); if (A.luz !== false) {   // Caio 21/12/2026 00:58: a sombra de luz vale para todo texto, novo ou antigo; dá para desligar em Aparência
+       const fi = (A.atras || []).map(i => st.objetos[i]?.img).find(Boolean); tc.restore(); tc.save(); materiaDoTexto(tc, c.canvas, fi ? mascara(fi) : null, W(), H(), W() / 1080, A.cor); } } else desenharForma(tc, A, c.canvas);
     tc.restore(); tc.save();
     if (A !== L) { L._box = A._box; L._mascara = A._mascara; L._partes = A._partes; }
     // planos: apaga a camada onde os objetos marcados ficam na frente
@@ -1062,7 +1064,7 @@ function painel() {
     secao('Tipografia'); faixa('Tamanho', 'tam', 8, 600, 1); faixa('Peso', 'peso', 100, 900, 100); faixa('Peso das *palavras*', 'pesoDestaque', 100, 900, 100);
     faixa('Espaço entre letras', 'esp', -.15, 1.2, .01); faixa('Entrelinha', 'entre', .7, 2.6, .05);
     secao('Forma do texto', false); faixa('Abaular', 'arco', -100, 100, 1); faixa('Esticar na horizontal', 'sx', .2, 3, .01, 1); faixa('Esticar na vertical', 'sy', .2, 3, .01, 1); faixa('Inclinar', 'incl', -45, 45, 1);
-    secao('Aparência'); faixa('Girar', 'rot', -180, 180, 1); faixa('Opacidade', 'opac', .05, 1, .01, 1); faixa('Sombra', 'sombra', 0, .9, .01, 0);
+    secao('Aparência'); faixa('Girar', 'rot', -180, 180, 1); faixa('Opacidade', 'opac', .05, 1, .01, 1); marca('Luz da cena (sombra no sentido da luz)', 'luz', true); faixa('Sombra', 'sombra', 0, .9, .01, 0);
     secao('Entrada no vídeo', false); seletor('Animação de entrada (como no Video Studio)', 'entrada', ENTRADAS);
     if (L.entrada) { faixa('Começa em (s)', 'inicio', 0, 20, .1, 0); faixa('Duração da entrada (s)', 'durEntrada', .1, 3, .05, .6); }
     return;

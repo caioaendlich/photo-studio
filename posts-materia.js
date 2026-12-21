@@ -223,3 +223,23 @@ export function vidroLeitoso(g, cena, m, W, H, S, luz, { cor = '#eef1f4', leite 
   const [e, eg] = tela('vl-e', W, H); eg.drawImage(m, 0, 0); eg.globalCompositeOperation = 'destination-out'; eg.drawImage(m, -luz.x * 1.6 * S, -luz.y * 1.6 * S);
   eg.globalCompositeOperation = 'source-in'; eg.fillStyle = 'rgba(255,255,255,.85)'; eg.fillRect(0, 0, W, H); g.drawImage(e, 0, 0);
 }
+
+// Sombras de luz para uma camada já pintada (texto comum, Placar, Linha viva): sombra projetada larga e sombra de contato
+// justa, as duas no sentido contrário ao da luz da cena, e a face por cima uma vez só. face = tela com a camada.
+export function sombrasDeLuz(g, face, W, H, S, luz, { altura = 1, forca = 1 } = {}) {
+  const far = 3 * W, ox = -luz.x, oy = -luz.y;
+  g.save();
+  g.shadowColor = `rgba(6,8,14,${.3 * forca})`; g.shadowBlur = 18 * S * altura; g.shadowOffsetX = far + ox * 9 * S * altura; g.shadowOffsetY = oy * 9 * S * altura + 4 * S * altura; g.drawImage(face, -far, 0);
+  g.shadowColor = `rgba(6,8,14,${.42 * forca})`; g.shadowBlur = 2.4 * S; g.shadowOffsetX = far + ox * 1.2 * S; g.shadowOffsetY = oy * 1.2 * S + .9 * S; g.drawImage(face, -far, 0);
+  g.restore(); g.drawImage(face, 0, 0);
+}
+// Texto comum com a luz da cena (Composições e texto livre): recebe a luz, a sombra de quem está na frente dele, e
+// projeta sombra na direção certa. g = tela só com o texto; frente = máscara de quem passa na frente (ou null).
+export function materiaDoTexto(g, cena, frente, W, H, S, cor = '#ffffff') {
+  const luz = luzDaCena(cena, W, H); if (frente) integrarAtras(g, frente, W, H, S, luz);
+  const [f, fg] = tela('mt-f', W, H); fg.drawImage(g.canvas, 0, 0);
+  g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, W, H); g.restore();
+  // tinta escura pede sombra bem mais leve que tinta clara: senão a letra parece borrada
+  const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i.exec(String(cor)), lum = m ? (.299 * parseInt(m[1], 16) + .587 * parseInt(m[2], 16) + .114 * parseInt(m[3], 16)) / 255 : 1;
+  sombrasDeLuz(g, f, W, H, S, luz, { altura: frente ? .7 : 1, forca: .4 + .6 * lum });
+}
