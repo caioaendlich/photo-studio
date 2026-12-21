@@ -121,6 +121,13 @@ body.celular input,body.celular select,body.celular textarea{font-size:16px}
 body.celular .projetos-dlg{width:100vw;max-width:100vw;max-height:92dvh;margin:auto 0 0;border-radius:16px 16px 0 0}
 body.celular .pj-head{flex-wrap:wrap}body.celular .pj-lista{grid-template-columns:repeat(2,1fr);gap:10px;padding:12px}
 body.celular .toolbar.side{flex-wrap:wrap}
+/* Abas Foto, Objeto e Textura no celular (Caio 21/12/2026): todo botão do painel com pelo menos 44 px e letra legível. */
+.btn-wide.com-ic{display:flex;align-items:center;justify-content:center;gap:8px}.btn-wide.com-ic .mi{width:16px;height:16px}
+body.celular .drawer button{min-height:44px}body.celular .drawer .btn-wide,body.celular .drawer .fp-grid button{font-size:13px;border-radius:10px}body.celular .drawer .btn-wide.com-ic .mi{width:20px;height:20px}
+body.celular .drawer .seg{padding:4px;border-radius:12px}body.celular .drawer .seg button{min-height:40px;font-size:13px;border-radius:9px}body.celular .drawer .fp-grid{gap:8px}
+body.celular .drawer .tl-acts button,body.celular .drawer #motionPlay{min-height:0}body.celular .drawer .tl-col .tl-act{min-height:56px}body.celular .drawer #motionPlay{height:46px}
+/* "Detectar pessoa e objetos" fica só na aba Objeto no celular; na aba Ajustes ficam as outras duas formas de marcar. */
+body.celular .inspector #detectar{display:none}
 /* Aba Palavra no celular (Caio 21/12/2026): ícones desenhados, alvos de 44 px e o aviso sai de cima dos botões. */
 .assin-btns .mi{width:14px;height:14px;color:var(--acc);flex:none}.mini-tools button{display:inline-flex;align-items:center;gap:6px}.mini-tools .mi{width:14px;height:14px}
 body.celular .pstatus{top:calc(var(--ms-top,0px) + var(--ms-folga,10px) + 62px);bottom:auto}
@@ -151,7 +158,7 @@ body.celular .layer-actions{gap:8px}body.celular .layer-actions button{flex-dire
 <aside class="drawer">
 <section class="tab on" data-tab="foto">
     <h2>Foto</h2>
-    <button class="btn-wide" id="iaAbrir" style="margin-bottom:12px">✦ Montar com IA</button>
+    <button class="btn-wide com-ic" id="iaAbrir" style="margin-bottom:12px"><svg class="mi" viewBox="0 0 24 24"><path d="M12 3l1.9 5.6L19.5 10.5 13.9 12.4 12 18l-1.9-5.6L4.5 10.5l5.6-1.9z"/><path d="M19 16v4M17 18h4"/></svg><span>Montar com IA</span></button>
     <label class="drop"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg>Trocar a foto<small>ou arraste uma imagem para a tela</small><input type="file" id="arquivo" accept="image/*"></label>
     <label class="drop"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/></svg>Antes e depois<small>escolha as duas fotos juntas: antes primeiro</small><input type="file" id="antesDepoisFoto" accept="image/*" multiple></label>
     <h3>Conferência das regras</h3><button class="btn-wide" id="conferirFoto">Conferir esta peça</button><div id="conferenciaFoto"></div>
@@ -169,7 +176,7 @@ body.celular .layer-actions{gap:8px}body.celular .layer-actions button{flex-dire
   </section>
   <section class="tab" data-tab="objeto">
     <h2>Objeto</h2>
-    <button class="btn-wide" id="detectarObj">Detectar pessoa e objetos</button>
+    <button class="btn-wide com-ic" id="detectarObj"><svg class="mi" viewBox="0 0 24 24"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="10" r="2.5"/><path d="M7.5 17a4.5 4.5 0 0 1 9 0"/></svg><span>Detectar pessoa e objetos</span></button>
     <div class="hint">Toque aqui primeiro quando quiser apontar ou destacar algo da foto. O que for encontrado aparece em Planos da foto.</div>
     <h3>Apontar e destacar</h3>
     <div class="elems editorial-effects" id="objetoApontar"></div>
