@@ -149,3 +149,77 @@ export function aroDeVidro(g, S, luz, tracar, { cx, cy, lw = 4, alfa = 1, sombra
   g.strokeStyle = gr; g.lineWidth = w * .32; tracar(g, -w * .2); g.stroke();
   g.restore();
 }
+
+// ---- Palavra atrás da pessoa e peças chapadas (Caio 21/12/2026 00:44: etapa Palavra) ----
+// Palavra que passa atrás da pessoa: deixa de ser tinta lisa colada na parede. Recebe a luz da cena (mais clara do lado da
+// luz, mais escura do lado oposto) e recebe a sombra que o corpo projeta nela, que é o que diz ao olho que ela está atrás.
+// g = tela só com a palavra, antes de recortar a pessoa.
+export function integrarAtras(g, pessoa, W, H, S, luz) {
+  g.save(); g.globalCompositeOperation = 'source-atop';
+  const R = Math.hypot(W, H) / 2, gr = g.createLinearGradient(W / 2 + luz.x * R, H / 2 + luz.y * R, W / 2 - luz.x * R, H / 2 - luz.y * R);
+  gr.addColorStop(0, 'rgba(255,255,255,.10)'); gr.addColorStop(.45, 'rgba(10,12,18,0)'); gr.addColorStop(1, 'rgba(10,12,18,.24)'); g.fillStyle = gr; g.fillRect(0, 0, W, H);
+  if (pessoa) { const [t, tg] = tela('ia-s', W, H); tg.shadowColor = 'rgba(6,8,14,.95)'; tg.shadowBlur = 38 * S; tg.shadowOffsetX = -luz.x * 30 * S; tg.shadowOffsetY = -luz.y * 12 * S + 12 * S; tg.drawImage(pessoa.canvas, 0, 0);
+    g.globalAlpha = .55; g.drawImage(t, 0, 0); }
+  g.restore();
+}
+// Relevo de uma peça com recortes (a Janela): a luz da cena acende a face, e a espessura projeta sombra para fora da
+// borda e para dentro dos recortes, de modo que a foto pareça estar atrás da peça, e não a peça pintada sobre a foto.
+export function relevo(g, W, H, S, luz, { dist = 7, blur = 16, alfa = .5 } = {}) {
+  const [c, cg] = tela('rl-c', W, H); cg.drawImage(g.canvas, 0, 0);
+  g.save(); g.globalCompositeOperation = 'source-atop'; const R = Math.hypot(W, H) / 2, gr = g.createLinearGradient(W / 2 + luz.x * R, H / 2 + luz.y * R, W / 2 - luz.x * R, H / 2 - luz.y * R);
+  gr.addColorStop(0, 'rgba(255,255,255,.14)'); gr.addColorStop(.5, 'rgba(10,12,18,0)'); gr.addColorStop(1, 'rgba(10,12,18,.16)'); g.fillStyle = gr; g.fillRect(0, 0, W, H); g.restore();
+  const [t, tg] = tela('rl-s', W, H); tg.shadowColor = `rgba(6,8,14,${alfa})`; tg.shadowBlur = blur * S; tg.shadowOffsetX = -luz.x * dist * S; tg.shadowOffsetY = -luz.y * dist * S + dist * .5 * S; tg.drawImage(c, 0, 0);
+  tg.shadowColor = `rgba(6,8,14,${alfa * .9})`; tg.shadowBlur = 2.5 * S; tg.shadowOffsetX = -luz.x * 1.6 * S; tg.shadowOffsetY = -luz.y * 1.6 * S + .8 * S; tg.drawImage(c, 0, 0);
+  tg.shadowColor = 'transparent'; tg.globalCompositeOperation = 'destination-out'; tg.drawImage(c, 0, 0);
+  g.drawImage(t, 0, 0);
+}
+// Palavra de vidro: no lugar da cópia branca meio transparente, a letra mostra a cena desfocada e mais clara por dentro,
+// com um fio de luz na borda. desenhar(g) pinta o texto (fillText) com a fonte já posta.
+export function palavraDeVidro(g, cena, W, H, S, luz, desenhar, tracar) {
+  const [t, tg] = tela('pv', W, H); tg.fillStyle = '#fff'; desenhar(tg);
+  tg.globalCompositeOperation = 'source-in';
+  if (cena) { tg.imageSmoothingEnabled = true; tg.imageSmoothingQuality = 'high'; tg.drawImage(desfocada(cena, W, H, 7, 'pv'), 0, 0, W, H); }
+  tg.globalCompositeOperation = 'source-atop'; const R = Math.hypot(W, H) / 2, gr = tg.createLinearGradient(W / 2 + luz.x * R, H / 2 + luz.y * R, W / 2 - luz.x * R, H / 2 - luz.y * R);
+  gr.addColorStop(0, 'rgba(244,247,250,.62)'); gr.addColorStop(1, 'rgba(226,232,238,.34)'); tg.fillStyle = gr; tg.fillRect(0, 0, W, H);
+  g.save(); g.shadowColor = 'rgba(6,8,14,.32)'; g.shadowBlur = 12 * S; g.shadowOffsetX = -luz.x * 5 * S; g.shadowOffsetY = -luz.y * 5 * S + 3 * S; g.drawImage(t, 0, 0); g.restore();
+  if (tracar) { g.save(); g.strokeStyle = 'rgba(255,255,255,.7)'; g.lineWidth = 1.2 * S; g.lineJoin = 'round'; tracar(g); g.restore(); }
+}
+
+// ---- Constituição nova de três famílias de palavra (Caio 20/12 22:53: "repensar toda a constituição do efeito") ----
+// Letra sólida: a palavra grande atrás da pessoa deixa de ser tinta na parede e vira letra-caixa, com espessura (a lateral
+// aparece do lado oposto ao da luz) e sombra projetada na parede. face = tela com a palavra já pintada na cor final.
+export function solido(g, face, W, H, S, luz, { prof = 9 } = {}) {
+  let ox = -luz.x, oy = -luz.y * .55 + .45; const n0 = Math.hypot(ox, oy) || 1; ox /= n0; oy /= n0;
+  const lado = (k, cor) => { const [t, tg] = tela(k, W, H); tg.drawImage(face, 0, 0); tg.globalCompositeOperation = 'source-in'; tg.fillStyle = cor; tg.fillRect(0, 0, W, H); return t; };
+  const esc = lado('so-e', 'rgb(84,92,104)'), cla = lado('so-c', 'rgb(150,158,170)'), n = Math.max(2, Math.round(prof * S));
+  g.save(); g.shadowColor = 'rgba(6,8,14,.46)'; g.shadowBlur = 30 * S; g.shadowOffsetX = ox * (prof * 2 + 10) * S; g.shadowOffsetY = oy * (prof * 2 + 10) * S; g.drawImage(esc, ox * n, oy * n); g.restore();
+  for (let i = n; i >= 1; i--) g.drawImage(i > n * .45 ? esc : cla, ox * i, oy * i);
+  g.drawImage(face, 0, 0);
+}
+// Entalhe: a palavra repetida deixa de ser tinta meio transparente por cima da foto e passa a ser um baixo-relevo na
+// própria superfície (parede, roupa, mesa): borda em sombra do lado da luz, borda acesa do lado oposto, fundo um nada mais
+// escuro. A textura da foto continua aparecendo dentro da letra. m = tela com as palavras em branco opaco.
+export function entalhe(g, m, W, H, S, luz, { w = 2.4, forca = 1 } = {}) {
+  const dx = luz.x * w * S, dy = luz.y * w * S;
+  const banda = (k, sx, sy, cor) => { const [t, tg] = tela(k, W, H); tg.drawImage(m, 0, 0); tg.globalCompositeOperation = 'destination-out'; tg.drawImage(m, sx, sy); tg.globalCompositeOperation = 'source-in'; tg.fillStyle = cor; tg.fillRect(0, 0, W, H); g.drawImage(t, 0, 0); };
+  { const [t, tg] = tela('en-f', W, H); tg.drawImage(m, 0, 0); tg.globalCompositeOperation = 'source-in'; tg.fillStyle = `rgba(10,12,18,${.13 * forca})`; tg.fillRect(0, 0, W, H); g.drawImage(t, 0, 0); }
+  banda('en-s', -dx, -dy, `rgba(8,10,16,${.5 * forca})`); banda('en-l', dx, dy, `rgba(255,255,255,${.6 * forca})`);
+}
+// Vidro leitoso com recortes (a Janela): o painel deixa de ser um bloco cinza chapado. É uma lâmina de vidro fosco claro:
+// a foto continua existindo atrás dela, desfocada e clareada, e as letras são o vidro limpo, onde a foto aparece nítida.
+// m = tela com o painel opaco e as letras vazadas.
+export function vidroLeitoso(g, cena, m, W, H, S, luz, { cor = '#eef1f4', leite = .56 } = {}) {
+  const [t, tg] = tela('vl', W, H); tg.drawImage(m, 0, 0); tg.globalCompositeOperation = 'source-in';
+  if (cena) { tg.imageSmoothingEnabled = true; tg.imageSmoothingQuality = 'high'; tg.drawImage(desfocada(cena, W, H, 12, 'vl'), 0, 0, W, H); tg.globalCompositeOperation = 'source-atop'; tg.globalAlpha = leite; }
+  tg.fillStyle = cor; tg.fillRect(0, 0, W, H); tg.globalAlpha = 1; tg.globalCompositeOperation = 'source-atop';
+  const R = Math.hypot(W, H) / 2, gr = tg.createLinearGradient(W / 2 + luz.x * R, H / 2 + luz.y * R, W / 2 - luz.x * R, H / 2 - luz.y * R);
+  gr.addColorStop(0, 'rgba(255,255,255,.22)'); gr.addColorStop(.5, 'rgba(255,255,255,0)'); gr.addColorStop(1, 'rgba(10,12,18,.12)'); tg.fillStyle = gr; tg.fillRect(0, 0, W, H);
+  // espessura: sombra para fora da borda e para dentro das letras
+  const [s2, sg] = tela('vl-s', W, H); sg.shadowColor = 'rgba(6,8,14,.5)'; sg.shadowBlur = 18 * S; sg.shadowOffsetX = -luz.x * 8 * S; sg.shadowOffsetY = -luz.y * 8 * S + 4 * S; sg.drawImage(m, 0, 0);
+  sg.shadowColor = 'rgba(6,8,14,.5)'; sg.shadowBlur = 2.5 * S; sg.shadowOffsetX = -luz.x * 1.8 * S; sg.shadowOffsetY = -luz.y * 1.8 * S + .8 * S; sg.drawImage(m, 0, 0);
+  sg.shadowColor = 'transparent'; sg.globalCompositeOperation = 'destination-out'; sg.drawImage(m, 0, 0);
+  g.drawImage(s2, 0, 0); g.drawImage(t, 0, 0);
+  // fio de luz na aresta do vidro (borda do painel e das letras), do lado da luz
+  const [e, eg] = tela('vl-e', W, H); eg.drawImage(m, 0, 0); eg.globalCompositeOperation = 'destination-out'; eg.drawImage(m, -luz.x * 1.6 * S, -luz.y * 1.6 * S);
+  eg.globalCompositeOperation = 'source-in'; eg.fillStyle = 'rgba(255,255,255,.85)'; eg.fillRect(0, 0, W, H); g.drawImage(e, 0, 0);
+}

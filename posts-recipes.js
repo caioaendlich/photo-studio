@@ -5,10 +5,11 @@ import { contorno, janela, placar, linhaViva, FONTE_TITULO } from './titulos-mot
 // Parte de trás das receitas passa atrás da pessoa (recorte); a da frente fica por cima.
 const ease = q => { q = Math.max(0, Math.min(1, q)); return 1 - (1 - q) ** 3; };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-import { PAPEL, luzDaCena, comVolume, fioDeVidro, vidroFume, desfocada, hasteDeVidro, contaDeVidro, aroDeVidro, tela as telaM } from './posts-materia.js';   // matéria e luz (Caio 20/12/2026 22:43)
+import { PAPEL, luzDaCena, comVolume, fioDeVidro, vidroFume, desfocada, hasteDeVidro, contaDeVidro, aroDeVidro, integrarAtras, relevo, palavraDeVidro, solido, entalhe, vidroLeitoso, tela as telaM } from './posts-materia.js';   // matéria e luz (Caio 20/12/2026 22:43)
 const suave = u => { u = Math.max(0, Math.min(1, u)); return u * u * u * (10 + u * (-15 + 6 * u)); };   // entrada macia da linha Editorial
 // Estilos refeitos com matéria e luz em 20/12/2026 (os demais seguem como estavam, um a um)
-const COM_MATERIA = new Set(['anel', 'anelCabeca', 'cordinha', 'aba']);   // os estilos de objeto (rótulo, área tratada, destaque) ficam como estavam: Caio 20/12 22:49
+const ATRAS_COM_LUZ = new Set(['letreiro', 'fantasma', 'papel', 'palavras', 'palco']);
+const COM_MATERIA = new Set(['anel', 'anelCabeca', 'cordinha', 'aba', 'letreiro', 'fantasma', 'pisca', 'papel', 'palavras', 'palco', 'janela']);   // os estilos de objeto (rótulo, área tratada, destaque) ficam como estavam: Caio 20/12 22:49
 function espacado(g, txt, x, y, esp, modo = 'fill') {   // texto centrado com espaço entre letras (ctx.letterSpacing não existe em todo iPhone)
   const ch = [...txt], ws = ch.map(c => g.measureText(c).width), total = ws.reduce((a, b) => a + b + esp, -esp); let px = x - total / 2; const al = g.textAlign; g.textAlign = 'left';
   ch.forEach((c, i) => { g.fillText(c, px, y); px += ws[i] + esp; }); g.textAlign = al; return total;
@@ -117,63 +118,75 @@ export function desenharReceita(c, F, env) {
   const txt = String(F.texto || '').trim(), TXT = txt.toUpperCase();
   F._box = { x: F.x, y: F.y, w: F.w, h: F.h, rot: 0 };
   const fn = DESENHOS[F.receita]; if (fn) fn({ c, tc, fc, F, env, W, H, S, q, s, dur, cor, txt, TXT, luz });
+  if (ATRAS_COM_LUZ.has(F.receita) && F.atrasPessoa !== false && env.pessoa) integrarAtras(tc, env.pessoa, W, H, S, luz);   // etapa Palavra, 21/12/2026
   if (F.atrasPessoa !== false) semPessoa(tc, env);
   c.save(); c.globalAlpha = F.opac ?? 1; c.drawImage(tt, 0, 0); c.drawImage(ft, 0, 0); c.restore();
 }
 
 const DESENHOS = {
-  letreiro({ tc, F, S, q, cor, TXT }) {
+  // Refeito em 21/12/2026: letra-caixa. A palavra tem espessura e projeta sombra na parede; depois recebe a luz da cena e a
+  // sombra do corpo (integrarAtras). Fonte, tamanho e entrada letra a letra continuam iguais.
+  letreiro({ tc, F, W, H, S, q, cor, TXT, luz }) {
     if (!TXT) return; const h = Math.max(40, F.h), base = F.y + F.h / 2; let size = h / .87; const ls = .035;
-    const larg = sz => { tc.font = `${sz}px SixCaps`; return [...TXT].reduce((a, ch) => a + tc.measureText(ch).width, 0) + ls * sz * (TXT.length - 1); };
+    const [fa, fg] = telaM('lt-f', W, H);
+    const larg = sz => { fg.font = `${sz}px SixCaps`; return [...TXT].reduce((a, ch) => a + fg.measureText(ch).width, 0) + ls * sz * (TXT.length - 1); };
     let w = larg(size); if (w > F.w) { size *= F.w / w; w = larg(size); }
-    tc.font = `${size}px SixCaps`; tc.textBaseline = 'alphabetic'; tc.fillStyle = cor; sombra(tc, S, 10, .27, 2);
+    fg.font = `${size}px SixCaps`; fg.textBaseline = 'alphabetic'; fg.fillStyle = cor;
     const dy = -18 * S * (q - .5); let x = F.x - w / 2; const n = TXT.length;
-    [...TXT].forEach((ch, i) => { const k = clamp((q - .18 * i / Math.max(1, n - 1)) / .08, 0, 1); tc.globalAlpha = .98 * ease(k);
-      if (k > 0) tc.fillText(ch, x, base + 28 * S * (1 - ease(k)) + dy); x += tc.measureText(ch).width + ls * size; });
+    [...TXT].forEach((ch, i) => { const k = clamp((q - .18 * i / Math.max(1, n - 1)) / .08, 0, 1); fg.globalAlpha = ease(k);
+      if (k > 0) fg.fillText(ch, x, base + 28 * S * (1 - ease(k)) + dy); x += fg.measureText(ch).width + ls * size; });
+    solido(tc, fa, W, H, S, luz, { prof: 7 });
     F._box = { x: F.x, y: F.y + dy, w: Math.max(w, 40), h: F.h, rot: 0 };
   },
-  fantasma({ tc, fc, F, W, S, q, cor, TXT }) {
+  fantasma({ tc, fc, F, env, W, H, S, q, cor, TXT, luz }) {
     if (!TXT) return; const kmax = Math.max(120 * S, W * .08), k = kmax * ease(Math.min(1, q * 1.6)), d = F.h / 2;
     const fonte = t => `${t}px AntonF`; const size = caberLargura(tc, TXT, fonte, F.tam, W * .94 - 2 * kmax);
     for (const g of [tc, fc]) { g.font = fonte(size); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = cor; }
     tc.font = fonte(size); const tw = tc.measureText(TXT).width;   // as duas cópias cabem inteiras na tela, contando o afastamento
     const cx = tw + 2 * kmax < W * .94 ? clamp(F.x, tw / 2 + kmax + W * .03, W - tw / 2 - kmax - W * .03) : W / 2;
     sombra(tc, S); tc.fillText(TXT, cx - k, F.y - d);
-    fc.globalAlpha = .42; fc.fillText(TXT, cx + k, F.y + d);
+    palavraDeVidro(fc, env.cena, W, H, S, luz, g => { g.font = fonte(size); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(TXT, cx + k, F.y + d); }, g => { g.font = fonte(size); g.textAlign = 'center'; g.textBaseline = 'middle'; g.strokeText(TXT, cx + k, F.y + d); });
     tc.font = fonte(size); F._box = { x: F.x, y: F.y, w: tc.measureText(TXT).width + 2 * kmax, h: 2 * d + size, rot: 0 };
   },
-  pisca({ fc, F, W, s, cor, TXT }) {
+  pisca({ fc, F, W, S, s, cor, TXT, luz }) {
     if (!TXT) return; if (s != null) { const u = ((s % 1.02) + 1.02) % 1.02; if (u < .08 || (u >= .16 && u < .24)) return; }
     const fonte = t => `700 ${t}px Neue, GenSans, sans-serif`, size = caberLargura(fc, TXT, fonte, F.tam, W * .86);
-    fc.font = fonte(size); fc.textAlign = 'center'; fc.textBaseline = 'middle'; fc.fillStyle = cor; fc.fillText(TXT, F.x, F.y);
+    fc.font = fonte(size); fc.textAlign = 'center'; fc.textBaseline = 'middle'; comVolume(fc, S, luz, g => g.fillText(TXT, F.x, F.y), { cor, altura: 1.3 });
     F._box = { x: F.x, y: F.y, w: fc.measureText(TXT).width, h: size, rot: 0 };
   },
   anel(o) { anelDesenho(o); },
   anelCabeca(o) { anelDesenho(o); },
-  papel({ tc, F, W, H, S, q, cor, TXT }) {
+  // Refeito em 21/12/2026: as cópias viram baixo-relevo na superfície da foto (entalhe) e a palavra acesa é a única em
+  // papel, com sombra. Antes eram cópias brancas a 16% por cima de tudo. Posição e deslize iguais.
+  papel({ tc, F, W, H, S, q, cor, TXT, luz }) {
     if (!TXT) return; const size = F.tam, gap = 40 * S; tc.font = `${size}px SpaceG`;
     const m = tc.measureText(TXT), wPal = m.width * .72, hPal = (m.actualBoundingBoxAscent + m.actualBoundingBoxDescent) || size * .72;
     const step = wPal + gap, lh = hPal / .92 * .98, drift = (q - .5) * step * .3;
-    const linhaDe = r => r * step / 2 % step;
-    tc.fillStyle = cor; tc.textBaseline = 'middle'; tc.textAlign = 'center';
+    const linhaDe = r => r * step / 2 % step, [mk, mg] = telaM('pp-m', W, H); let aceso = null;
+    mg.font = tc.font; mg.fillStyle = '#fff'; mg.textBaseline = 'middle'; mg.textAlign = 'center'; tc.textBaseline = 'middle'; tc.textAlign = 'center';
     const r0 = -Math.ceil(F.y / lh) - 1, r1 = Math.ceil((H - F.y) / lh) + 1;
     for (let r = r0; r <= r1; r++) {
       const desl = linhaDe(r) - linhaDe(0) + (r % 2 ? drift : -drift), y = F.y + r * lh;
       const k0 = Math.floor((-F.x + desl - step) / step) - 1, k1 = Math.ceil((W - F.x + desl + step) / step) + 1;
-      for (let k = k0; k <= k1; k++) { const x = F.x + k * step - desl, aceso = r === 0 && k === 0;
-        tc.globalAlpha = aceso ? 1 : 40 / 255; tc.save(); tc.translate(x, y); tc.scale(.72, 1); tc.fillText(TXT, 0, 0); tc.restore(); }
+      for (let k = k0; k <= k1; k++) { const x = F.x + k * step - desl; if (r === 0 && k === 0) { aceso = [x, y]; continue; }
+        mg.save(); mg.translate(x, y); mg.scale(.72, 1); mg.fillText(TXT, 0, 0); mg.restore(); }
     }
+    entalhe(tc, mk, W, H, S, luz);
+    if (aceso) comVolume(tc, S, luz, g => { g.save(); g.translate(aceso[0], aceso[1]); g.scale(.72, 1); g.fillText(TXT, 0, 0); g.restore(); }, { cor, altura: 1.2 });
     F._box = { x: F.x + drift, y: F.y, w: wPal, h: hPal, rot: 0 };
   },
-  palavras({ tc, F, W, H, S, q, cor, TXT }) {
+  // Refeito em 21/12/2026: as linhas de palavras viram baixo-relevo na superfície (entalhe); uma linha a cada três fica
+  // mais funda, que é o ritmo que antes vinha de duas transparências. Deslize igual.
+  palavras({ tc, F, W, H, S, q, cor, TXT, luz }) {
     const extra = String(F.sub || '').split(/[\s,;·|]+/).filter(x => x.length > 2).map(x => x.toUpperCase());
     const ws = [TXT, ...extra].filter(Boolean); if (!ws.length) return;
-    const size = F.tam, lh = size * 118 / 104, drift = q * 180 * S;
-    tc.font = `700 ${size}px Neue, GenSans, sans-serif`; tc.textBaseline = 'top'; tc.fillStyle = cor;
+    const size = F.tam, lh = size * 118 / 104, drift = q * 180 * S, [m1, g1] = telaM('pl-1', W, H), [m2, g2] = telaM('pl-2', W, H);
+    for (const g of [g1, g2]) { g.font = `700 ${size}px Neue, GenSans, sans-serif`; g.textBaseline = 'top'; g.fillStyle = '#fff'; }
     for (let r = 0; r * lh < H + lh; r++) {
       const x = -((r * 260 * S) % (900 * S)) + (r % 2 ? drift : -drift) - 300 * S, linha = Array.from({ length: 14 }, (_, i) => ws[(r + i) % ws.length]).join('  ');
-      tc.globalAlpha = (r % 3 ? 70 : 150) / 255; tc.fillText(linha, x, r * lh);
+      (r % 3 ? g1 : g2).fillText(linha, x, r * lh);
     }
+    entalhe(tc, m1, W, H, S, luz, { w: 2, forca: .8 }); entalhe(tc, m2, W, H, S, luz, { w: 3.2, forca: 1.25 });
     F._box = { x: W / 2, y: H / 2, w: W * .9, h: H * .9, rot: 0 };
   },
   // Refeito em 20/12/2026: a base é vidro fumê (a cena perde foco e escurece em degradê contínuo, sem faixa preta), a
@@ -212,13 +225,15 @@ const DESENHOS = {
     }
   },
   // Palco (Video Studio): palavra enorme em duas linhas atrás da pessoa, letras virando como placar
-  palco({ tc, F, W, s }) {
+  // Refeito em 21/12/2026: letra-caixa, como o Letreiro (espessura, sombra na parede, luz da cena e sombra do corpo).
+  palco({ tc, F, W, H, S, s, luz }) {
     const ls = String(F.texto || '').toUpperCase().trim().split(/\s+/).filter(Boolean); if (!ls.length) return;
     const linhas = ls.length > 2 ? [ls.slice(0, Math.ceil(ls.length / 2)).join(' '), ls.slice(Math.ceil(ls.length / 2)).join(' ')] : ls;
-    const fonte = sz => `900 ${sz}px -apple-system, "SF Pro Display", "Helvetica Neue", Arial, sans-serif`;
+    const fonte = sz => `900 ${sz}px -apple-system, "SF Pro Display", "Helvetica Neue", Arial, sans-serif`, [fa, fg] = telaM('pc-f', W, H);
     let y = F.y + F.tam * .72, larg = 0;
-    linhas.forEach((l, k) => { const b = placar(tc, { texto: l, x: F.x, y, size: F.tam, fonte, cor: F.cor || '#e7e8ea', s: s == null ? null : s - k * .22, max: W * .94 });
+    linhas.forEach((l, k) => { const b = placar(fg, { texto: l, x: F.x, y, size: F.tam, fonte, cor: F.cor && F.cor.toLowerCase() !== '#ffffff' ? F.cor : PAPEL, s: s == null ? null : s - k * .22, max: W * .94 });
       if (b) larg = Math.max(larg, b.w); y += F.tam * .86; });
+    solido(tc, fa, W, H, S, luz, { prof: 6 });
     F._box = { x: F.x, y: F.y + F.tam * .86 * linhas.length / 2, w: larg, h: F.tam * .86 * linhas.length, rot: 0 };
   },
   placar({ fc, F, W, s }) { const b = placar(fc, { texto: String(F.texto || '').toUpperCase(), x: F.x, y: F.y + F.tam * .36, size: F.tam, cor: F.cor || '#e7e8ea', s, max: W * .92 }); if (b) F._box = { ...b, rot: 0 }; },
@@ -229,9 +244,12 @@ const DESENHOS = {
     if (env.pessoa) { fc.save(); fc.globalCompositeOperation = 'destination-in'; fc.drawImage(env.pessoa.canvas, 0, 0); fc.restore(); }
     if (cx) F._box = { ...cx, rot: 0 };
   },
-  janela({ fc, F, W, H, s }) {
-    const lado = F.x > W / 2 ? 'direita' : 'esquerda';
-    const cx = janela(fc, { W, H, texto: String(F.texto || '').toUpperCase(), cor: F.cor && F.cor !== '#ffffff' ? F.cor : '#e7e8ea', lado, frac: F.frac ?? .4, s, escala: (F.tam || 100) / (100 * W / 1080) });
+  // Refeito em 21/12/2026: vidro leitoso. O painel não é mais um bloco cinza: é vidro fosco claro, a foto continua atrás
+  // dele, e as letras são o vidro limpo, onde a foto aparece nítida. Entrada e posição iguais.
+  janela({ fc, F, env, W, H, S, s, luz }) {
+    const lado = F.x > W / 2 ? 'direita' : 'esquerda', [pm, pg] = telaM('jn-m', W, H);
+    const cx = janela(pg, { W, H, texto: String(F.texto || '').toUpperCase(), cor: '#ffffff', lado, frac: F.frac ?? .4, s, escala: (F.tam || 100) / (100 * W / 1080) });
+    vidroLeitoso(fc, env.cena, pm, W, H, S, luz, { cor: F.cor && F.cor.toLowerCase() !== '#ffffff' ? F.cor : '#eef1f4' });
     F._box = { ...cx, rot: 0 };
   },
   // Refeito em 20/12/2026: a aba é vidro fumê (a cena por baixo perde foco e escurece menos), sem bloco preto;
