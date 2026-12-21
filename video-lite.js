@@ -16,7 +16,7 @@ const $ = id => document.getElementById(id);
 /* ================= registro de diagnóstico (pedido de Caio, 02/12/2026) =================
    Cada etapa vai, na hora, para um canal reservado (ntfy.sh) que o Claude lê pelo Mac, e fica também no aparelho.
    Só dado técnico: etapa, tempo, memória, tamanho e formato do vídeo, erro. Nunca o vídeo, o nome do arquivo ou o texto da fala. */
-const VERSAO = '202612131229', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
+const VERSAO = '202612211136', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
 function reg(msg) {
   const l = '[' + VERSAO + ' ' + SESSAO + ' +' + ((Date.now() - T0) / 1000).toFixed(1) + 's] ' + msg; console.log(l);
   try { const a = JSON.parse(localStorage.getItem('ms-video-log') || '[]'); a.push(new Date().toISOString().slice(11, 19) + ' ' + l); localStorage.setItem('ms-video-log', JSON.stringify(a.slice(-80))); } catch {}
@@ -2381,6 +2381,23 @@ $('pjLista').addEventListener('click', async e => {
     return mostrarProjetos(); }
   const card = e.target.closest('[data-pj]'); if (card) abrirProjeto(card.dataset.pj);
 });
+// O Prisma roda na mesma origem. Só o arquivo escolhido pelo usuário volta ao editor.
+{
+ const dialog=$('discoDialog'), frame=$('discoFrame');
+ $('abrirDisco').onclick=()=>{
+   dialog.showModal(); dialog.style.display='flex'; dialog.style.flexDirection='column';
+   frame.src='/antes-depois/?studio=disco';
+ };
+ $('sairDisco').onclick=()=>dialog.close();
+ dialog.onclose=()=>{dialog.style.display='none';frame.removeAttribute('src')};
+ window.addEventListener('message',async e=>{
+   if(!dialog.open || e.source!==frame.contentWindow || e.origin!==location.origin || e.data?.type!=='prisma:disco')return;
+   const f=e.data.file;
+   if(!(f instanceof File)||!f.size||!['video/mp4','video/webm'].includes(f.type))return;
+   try{await criarProjeto([f],false);if(P.clipes.length)dialog.close();else alert('Não consegui importar. Salve o arquivo no Prisma antes de fechar.')}
+   catch{alert('Falha na importação. Salve a animação no Prisma antes de fechar.')}
+ });
+}
 $('arqNovo').onchange = e => { const f = [...e.target.files]; e.target.value = ''; criarProjeto(f, false); };
 $('arqNovoStory').onchange = e => { const f = [...e.target.files]; e.target.value = ''; criarProjeto(f, true); };
 if ($('arqNovoRapido')) $('arqNovoRapido').onchange = e => { const f = [...e.target.files]; e.target.value = ''; criarProjetoRapido(f); };
