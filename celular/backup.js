@@ -60,6 +60,49 @@ export async function restaurarCopia(arquivo, aoProgredir = () => {}) {
   const inicio = []; let p = base + n; for (const t of cab.blobs) { inicio.push(p); p += t; }
   const pegar = m => { const b = arquivo.slice(inicio[m.__blob], inicio[m.__blob] + cab.blobs[m.__blob], m.type || '');
     return m.name ? new File([b], m.name, { type: m.type || '', lastModified: m.mod || Date.now() }) : b; };
+  if (cab.tipo === 'projeto') {
+    const loja = cab.bancos?.[0]?.lojas?.[0], regs = loja?.registros || [];
+    const registro = regs.find(r => r.k?.startsWith('proj:'));
+    if (!registro || loja.nome !== 'kv' || cab.bancos[0].nome !== 'media-studio-video' || p !== arquivo.size)
+      throw Error('Pacote de projeto incompleto.');
+    const projeto = JSON.parse(registro.v), id = 'p'+crypto.randomUUID(), mapa = new Map(), midias = [];
+    const refs = [...projeto.clipes, ...(projeto.camadas || []), projeto.musica].filter(Boolean);
+    for (const obj of refs) for (const chave of ['media','depois']) {
+      const antigo = obj[chave]; if (!antigo) continue;
+      if (!mapa.has(antigo)) {
+        const r = regs.find(x => x.k === 'midia:'+antigo);
+        if (!r) throw Error('Falta uma mídia no projeto. Nenhum projeto foi alterado.');
+        const valor = await materializar(devolver(r.v, pegar));
+        if (!valor.file?.size) throw Error('Mídia vazia no projeto.');
+        const novo = 'm'+crypto.randomUUID(); mapa.set(antigo, novo); midias.push([novo,valor]);
+      }
+      obj[chave] = mapa.get(antigo);
+    }
+    const db = await new Promise((ok,no) => {
+      const r = indexedDB.open('media-studio-video',1);
+      r.onupgradeneeded = () => r.result.createObjectStore('kv');
+      r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
+    });
+    try {
+      await new Promise((ok,no) => {
+        const t = db.transaction('kv','readwrite'), s = t.objectStore('kv'), lista = s.get('projs');
+        t.oncomplete = ok; t.onabort = () => no(t.error || Error('Falha ao importar o projeto.'));
+        lista.onsuccess = () => {
+          if (lista.result && !Array.isArray(lista.result)) return t.abort();
+          for (const [k,v] of midias) s.add(v,'midia:'+k);
+          s.add(JSON.stringify(projeto),'proj:'+id);
+          let dur = 0, anterior = 0;
+          for (const c of projeto.clipes) {
+            const d = Math.max(.05,(c.fim-c.ini)/(c.vel || 1));
+            dur += d-Math.min(anterior,d/2);
+            anterior = c.tr && c.tr.tipo !== 'nenhuma' ? Math.min(c.tr.d,d/2) : 0;
+          }
+          s.put([{id,nome:projeto.nome || 'Projeto',dur,n:projeto.clipes.length,story:!!projeto.story,atualizado:Date.now(),capa:''},...(lista.result || [])],'projs');
+        };
+      });
+    } finally { db.close(); }
+    return {registros:midias.length+1, criado:cab.criado, projeto:id};
+  }
   let total = 0;
   for (const b of cab.bancos) {
     const db = await new Promise((ok, no) => { const r = indexedDB.open(b.nome, b.versao);
