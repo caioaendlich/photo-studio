@@ -92,12 +92,12 @@ body.image-drag-over::after{content:"Solte a imagem para usar como fundo";positi
 .fp-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:6px 0 4px}.fp-grid button{padding:8px 6px;font-size:11px;border-radius:8px;border:1px solid var(--line2);background:var(--panel2);color:var(--txt);cursor:pointer}.fp-grid button.on{border-color:var(--acc);color:var(--acc);background:var(--acc2)}.fp-row{display:flex;align-items:center;gap:8px;font-size:11.5px;color:#cfd6c9;margin:7px 0}.fp-row span{flex:0 0 92px}.fp-row input[type=range]{flex:1}.fp-row output{flex:0 0 30px;text-align:right;color:var(--mute);font-size:11px}#fundoPainel h4{font-size:10.5px;letter-spacing:1.5px;color:var(--mute);font-weight:500;text-transform:uppercase;margin:16px 0 4px}
 /* ---------- celular (Photo Studio no iPhone, 24/11/2026): foto em cima, painel embaixo, abas numa barra no rodapé ---------- */
 body.celular{padding:0;height:100dvh;overflow:hidden;-webkit-user-select:none;user-select:none}
-body.celular header{height:50px;padding:0 10px;padding-top:calc(env(safe-area-inset-top,0px) + 10px);box-sizing:content-box;background:#101112;position:relative;z-index:40}
+body.celular header{height:50px;padding:0 10px;padding-top:calc(var(--ms-top,0px) + var(--ms-folga,10px));box-sizing:content-box;background:#101112;position:relative;z-index:40}
 body.celular header nav,body.celular #salvarProjeto,body.celular .brand span{display:none}
 
 body.celular .head-actions{gap:6px;margin-left:auto}body.celular .head-actions button{padding:7px 10px;font-size:12px;white-space:nowrap}body.celular .salvo-em{display:none}
-body.celular .app{display:flex;flex-direction:column;height:calc(100dvh - 60px - env(safe-area-inset-top));grid-template-columns:none}
-body.celular .stagecol{order:1;flex:0 0 56dvh;min-height:0;display:flex;overflow:hidden}body.celular .drawer{order:2}body.celular .inspector{order:3}body.celular .brand{font-size:0}body.celular .brand b{font-size:16px}
+body.celular .app{display:flex;flex-direction:column;height:calc(100dvh - 51px - var(--ms-top,0px) - var(--ms-folga,10px));grid-template-columns:none}
+body.celular .stagecol{order:1;flex:0 0 min(56dvh, max(36dvh, calc(100% - 206px - env(safe-area-inset-bottom,0px))));min-height:0;display:flex;overflow:hidden}body.celular .drawer{order:2}body.celular .inspector{order:3}body.celular .brand{font-size:0}body.celular .brand b{font-size:16px}
 body.celular .pstage{padding:6px}
 .acoes-tela{display:none}
 body.celular .acoes-tela{display:flex;position:absolute;left:8px;right:8px;bottom:8px;justify-content:space-between;align-items:flex-end;pointer-events:none;z-index:6}

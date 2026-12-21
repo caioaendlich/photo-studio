@@ -1,4 +1,4 @@
-<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black"><meta name="apple-mobile-web-app-title" content="Media Studio"><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png"><meta name="theme-color" content="#0b0c0c"><title>Media Studio · Vídeo</title><style>header{padding-top:max(10px,env(safe-area-inset-top))!important}</style>
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black"><meta name="apple-mobile-web-app-title" content="Media Studio"><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png"><meta name="theme-color" content="#0b0c0c"><title>Media Studio · Vídeo</title>
 <link rel="stylesheet" href="style.css">
 <style>
 @font-face{font-family:"Anton";src:url(fonts/Anton-Regular.ttf)}
@@ -22,7 +22,7 @@ html,body{height:100%;overflow:hidden;overscroll-behavior:none}
 body{display:flex;flex-direction:column}
 body{background:var(--bg);-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
 textarea,input{-webkit-user-select:text;user-select:text}
-header{height:auto;min-height:52px;flex:0 0 auto;padding:max(6px,env(safe-area-inset-top)) 14px 6px;gap:10px}
+header{height:auto;min-height:52px;flex:0 0 auto;padding:calc(var(--ms-top,0px) + var(--ms-folga,10px)) 14px 6px;gap:10px;background:var(--bg)}
 .switch{display:inline-flex;border:1px solid #383b3b;border-radius:999px;padding:3px;gap:3px}
 .switch a,.switch span{padding:6px 14px;border-radius:999px;text-decoration:none;color:#9aa296;font-size:13px}
 .switch .on{background:var(--ac);color:#1a2312;font-weight:bold}

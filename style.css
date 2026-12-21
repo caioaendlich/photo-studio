@@ -2,3 +2,9 @@
 
 body.dropping:after{content:"Solte o vídeo para importar";position:fixed;inset:20px;z-index:100;background:#192313ed;border:3px dashed #c6f578;border-radius:18px;display:grid;place-items:center;color:#c6f578;font-size:30px;pointer-events:none}
 .inspector details{border:1px solid #3d4737;border-radius:8px;margin-top:12px;padding:10px}.inspector summary{cursor:pointer;color:#c6f578;font-size:12px}.caption-anchor.selected{outline-offset:0}#captionLayer{isolation:auto}.caption-anchor{transform:none}#captionForm{padding-bottom:10px}
+
+/* A faixa translúcida do iPhone se estende abaixo da área reservada ao relógio. */
+:root{--ms-top:env(safe-area-inset-top,0px);--ms-folga:clamp(10px,var(--ms-top),36px)}
+@media (display-mode:standalone) and (orientation:portrait) and (pointer:coarse){
+  :root{--ms-folga:36px}
+}
