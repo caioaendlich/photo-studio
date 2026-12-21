@@ -1011,7 +1011,21 @@ async function aplicarEstilo(E) {
 }
 
 // ---------- inspetor ----------
-const ICONE = L => L.tipo === 'molde' ? 'Aa' : L.tipo === 'texto' ? 'T' : L.forma === 'imagem' ? '▣' : isEditorialEffect(L.forma) ? '✦' : '◇';
+// Ícones desenhados da lista de camadas e do menu do toque, no traço do editor de Vídeo (Caio 21/12/2026: sem símbolo de texto no lugar de ícone).
+const mi = d => `<svg class="mi" viewBox="0 0 24 24">${d}</svg>`;
+const IC_FOTO = {
+  texto: mi('<path d="M5 7V4h14v3"/><path d="M12 4v16"/><path d="M9 20h6"/>'), molde: mi('<path d="M4 20L10 4h1l6 16M6.5 14h8"/>'),
+  imagem: mi('<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-8 8"/>'),
+  efeito: mi('<path d="M12 3l1.9 5.6L19.5 10.5 13.9 12.4 12 18l-1.9-5.6L4.5 10.5l5.6-1.9z"/><path d="M19 16v4M17 18h4"/>'),
+  forma: mi('<circle cx="8" cy="8" r="4.5"/><rect x="11" y="11" width="9" height="9" rx="1.5"/>'),
+  ponto: mi('<path d="M12 3.5l8.5 8.5-8.5 8.5L3.5 12z"/>'), atras: mi('<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 0 0 17z" fill="currentColor"/>'),
+  editar: mi('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>'), duplicar: mi('<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>'),
+  frente: mi('<rect x="8" y="3" width="13" height="13" rx="2" fill="currentColor" opacity=".25"/><rect x="3" y="8" width="13" height="13" rx="2"/>'),
+  tras: mi('<rect x="3" y="8" width="13" height="13" rx="2" fill="currentColor" opacity=".25"/><rect x="8" y="3" width="13" height="13" rx="2"/>'),
+  olho: mi('<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'),
+  desfazer: mi('<path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>'), refazer: mi('<path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/>')
+};
+const ICONE = L => L.tipo === 'molde' ? IC_FOTO.molde : L.tipo === 'texto' ? IC_FOTO.texto : L.forma === 'imagem' ? IC_FOTO.imagem : isEditorialEffect(L.forma) ? IC_FOTO.efeito : IC_FOTO.forma;
 const OLHO = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
 const OLHO_OFF = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 3l18 18M10.6 5.1A10 10 0 0122 12s-1.3 2.3-3.7 4.3M6.3 6.3C3.6 8.2 2 12 2 12s4 7 10 7c1.6 0 3-.4 4.3-1"/></svg>';
 let alvo = null;
@@ -1021,8 +1035,8 @@ function painel() {
   $('layers').innerHTML = '';
   st.camadas.forEach((L, i) => {
     const d = document.createElement('div'); d.className = 'layer' + (i === st.sel ? ' on' : '') + (L.oculto ? ' off' : '');
-    d.innerHTML = `<span class="ic">${ICONE(L)}</span><span class="nm"></span>${L.keyframes?.length ? `<span class="bd">◆${L.keyframes.length}</span>` : ''}<button class="eye" title="Mostrar ou ocultar">${L.oculto ? OLHO_OFF : OLHO}</button>`;
-    d.querySelector('.nm').textContent = (L.atras?.length ? '◐ ' : '') + L.nome; d.title = 'Dois cliques para renomear';
+    d.innerHTML = `<span class="ic">${ICONE(L)}</span><span class="nm"></span>${L.atras?.length ? `<span class="bd" title="Passa atrás da pessoa ou de um objeto">${IC_FOTO.atras}</span>` : ''}${L.keyframes?.length ? `<span class="bd" title="Pontos de movimento gravados">${IC_FOTO.ponto}${L.keyframes.length}</span>` : ''}<button class="eye" title="Mostrar ou ocultar">${L.oculto ? OLHO_OFF : OLHO}</button>`;
+    d.querySelector('.nm').textContent = L.nome; d.title = 'Dois cliques para renomear';
     d.onclick = () => { st.sel = i; desenhar(); };
     d.querySelector('.nm').ondblclick = e => { e.stopPropagation(); const n = e.target; n.contentEditable = 'true'; n.focus(); document.getSelection().selectAllChildren(n);
       n.onblur = () => { L.nome = n.textContent.trim() || L.nome; n.contentEditable = 'false'; registrar(); painel(); }; n.onkeydown = ev => { if (ev.key === 'Enter') { ev.preventDefault(); n.blur(); } }; };
@@ -2077,11 +2091,11 @@ function menuDoToque(e, p) {
   if (L) { st.sel = i; desenhar(); }
   const pi = typeof pessoaIdx === 'function' ? pessoaIdx() : -1, atrasPessoa = L && Array.isArray(L.atras) && pi >= 0 && L.atras.includes(pi);
   const itens = [];
-  if (L && (L.tipo === 'texto' || L.tipo === 'molde' || L.forma === 'caixa' || L.forma === 'receita')) itens.push(['✎', 'Editar texto', () => abrirEdicao(L)]);
-  if (L) itens.push(['⧉', 'Duplicar', duplicar], ['↑', 'Trazer para frente', () => reordenar(1)], ['↓', 'Enviar para trás', () => reordenar(-1)]);
-  if (L && Array.isArray(L.atras) && pi >= 0) itens.push(['◐', atrasPessoa ? 'Passar na frente da pessoa' : 'Passar atrás da pessoa', () => { L.atras = atrasPessoa ? L.atras.filter(x => x !== pi) : [...L.atras, pi]; registrar(); redesenhar(); }]);
-  if (L) itens.push(['◌', L.oculto ? 'Mostrar' : 'Esconder', () => { L.oculto = !L.oculto; registrar(); desenhar(); }]);
-  itens.push(['↶', 'Desfazer', () => voltar(-1)], ['↷', 'Refazer', () => voltar(1)]);
+  if (L && (L.tipo === 'texto' || L.tipo === 'molde' || L.forma === 'caixa' || L.forma === 'receita')) itens.push([IC_FOTO.editar, 'Editar texto', () => abrirEdicao(L)]);
+  if (L) itens.push([IC_FOTO.duplicar, 'Duplicar', duplicar], [IC_FOTO.frente, 'Trazer para frente', () => reordenar(1)], [IC_FOTO.tras, 'Enviar para trás', () => reordenar(-1)]);
+  if (L && Array.isArray(L.atras) && pi >= 0) itens.push([IC_FOTO.atras, atrasPessoa ? 'Passar na frente da pessoa' : 'Passar atrás da pessoa', () => { L.atras = atrasPessoa ? L.atras.filter(x => x !== pi) : [...L.atras, pi]; registrar(); redesenhar(); }]);
+  if (L) itens.push([IC_FOTO.olho, L.oculto ? 'Mostrar' : 'Esconder', () => { L.oculto = !L.oculto; registrar(); desenhar(); }]);
+  itens.push([IC_FOTO.desfazer, 'Desfazer', () => voltar(-1)], [IC_FOTO.refazer, 'Refazer', () => voltar(1)]);
   const m = document.createElement('div'); m.id = 'menuToque';
   m.innerHTML = (L ? `<p>${String(L.nome || L.texto || 'Objeto').replace(/[&<>"']/g, '').slice(0, 28)}</p>` : '<p>Foto</p>') + itens.map((it, k) => `<button data-k="${k}" class="${it[3] || ''}"><span>${it[0]}</span>${it[1]}</button>`).join('');
   document.body.appendChild(m);
