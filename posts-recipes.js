@@ -159,7 +159,7 @@ const DESENHOS = {
     fc.beginPath(); fc.arc(x, y + F.tam * .96, 6 * S, 0, 7); fc.stroke();
     fc.font = `700 ${F.tam}px Neue, GenSans, sans-serif`; F._box = { x, y: y - F.tam * .2, w: Math.max(fc.measureText(TXT).width, 80 * S), h: F.tam * 1.6, rot: 0 };
   },
-  contorno({ fc, F, env, W, H, S, q, cor, TXT }) {
+  contorno({ fc, F, env, W, H, S, q, s: seg, cor, TXT }) {
     const m = env.pessoa; if (!m) return; const a = m.alfa, x0 = Math.max(0, F.x - F.w / 2), x1 = Math.min(W - 1, F.x + F.w / 2), pts = [];
     for (let x = x0; x <= x1; x += 4) { const xi = Math.round(x); let yy = -1; for (let y = 0; y < H; y += 2) if (a[(y * W + xi) * 4 + 3] > 100) { yy = y; break; } if (yy >= 0 && yy < H * .97) pts.push([xi, yy - (F.margem ?? 40 * S)]); }
     if (pts.length < 4) return;
@@ -169,7 +169,8 @@ const DESENHOS = {
     const cum = [0]; for (let i = 1; i < sm.length; i++) cum.push(cum[i - 1] + Math.hypot(sm[i][0] - sm[i - 1][0], sm[i][1] - sm[i - 1][1]));
     const total = cum[cum.length - 1], texto = unid.repeat(Math.ceil(total / Math.max(1, one)) + 3);
     const larg = [...texto].reduce((acc, ch) => acc + fc.measureText(ch).width + esp, 0);
-    let acc = (total - larg) / 2 - (q * one * (F.vel || 1)) % one;
+    // Caio 20/12/2026 22:08: a velocidade não depende da duração do clipe; parte da posição da foto parada e anda uma volta do texto a cada 5 s em Velocidade 1
+    let acc = (total - larg) / 2 - ((seg == null ? q : (F.qParado ?? .7) + seg / 5) * one * (F.vel || 1)) % one;
     sombra(fc, S, 5, .55, 2); fc.fillStyle = cor; fc.globalAlpha = .94; fc.textAlign = 'center'; fc.textBaseline = 'middle';
     let k = 0;
     for (const ch of texto) {
@@ -283,7 +284,9 @@ function rotuloDesenho(c, pt, end, side, word, sub, wsize, S, cor, e) {
 // ao chegar na ponta as letras estreitam, dobram e alargam do outro lado. Metade de cima atrás da pessoa.
 function anelDesenho({ tc, fc, F, S, q, cor, TXT }) {
   const cx = F.x, cy = F.y, rx = Math.max(20, F.w / 2), ry = Math.max(8, F.h / 2), fs = F.tam, sp = 8 * S, two = 2 * Math.PI;
-  const run = (q - .5) * .12 * Math.PI * clamp(+F.vel || 1, 0, 20) * (F._t == null ? 1 : 6);
+  // Caio 20/12/2026 22:08: a velocidade do giro não depende da duração do clipe. O vídeo começa na mesma posição da foto
+  // parada e gira a 26° por segundo em Velocidade 1 (o que se via num clipe de 5 s), seja o clipe curto ou longo.
+  const vel = clamp(+F.vel || 1, 0, 20), run = ((F.qParado ?? .7) - .5) * .12 * Math.PI * vel + (F._t == null ? 0 : Math.max(0, F._t - (+F.inicio || 0)) * .144 * Math.PI * vel);
   for (const [g, a0] of [[tc, Math.PI], [fc, 0]]) { g.save(); g.strokeStyle = 'rgba(255,255,255,.78)'; g.lineWidth = 4 * S; g.beginPath(); g.ellipse(cx, cy, rx, ry, 0, a0, a0 + Math.PI); g.stroke(); g.restore(); }
   const frente = String(F.sub || F.texto || '');
   const palavras = [[TXT, `${fs}px SpaceG`, fs, sp, 1.5 * Math.PI], [frente, `italic ${fs * .8}px InstrSI`, fs * .8, 2 * S, .5 * Math.PI]];
@@ -294,13 +297,14 @@ function anelDesenho({ tc, fc, F, S, q, cor, TXT }) {
     [...txt].forEach((ch, i) => { const o = acc + ws[i] / 2; acc += ws[i] + spc; const th = ((thc + d * o / rx) % two + two) % two; lets.push([ch, o, th, (Math.sin(th) < 0) !== homeBack]); });
     for (const sign of [1, -1]) { const grp = lets.filter(x => x[3] && (x[1] > 0) === (sign > 0)), pos = grp.map(x => x[2]).reverse(); grp.forEach((x, i) => { x[2] = pos[i]; }); }
     for (const [ch, , th] of lets) {
-      const sn = Math.sin(th), back = sn < 0, g = back ? tc : fc; if (!ch.trim()) continue;
-      const squeeze = Math.max(.06, Math.abs(sn)), depth = 1 + .1 * sn;
-      let tang = Math.atan2(ry * Math.cos(th), -rx * sn) * 180 / Math.PI; if (!back) tang += 180;
-      tang = ((tang + 90) % 180 + 180) % 180 - 90; tang = clamp(tang, -40, 40) * Math.min(1, Math.abs(sn) * 1.6);
+      const sn = Math.sin(th), cs = Math.cos(th), back = sn < 0, g = back ? tc : fc; if (!ch.trim()) continue;
+      // Caio 20/12/2026 22:08 ("a letra não segue o disco"): a letra fica em pé presa ao disco. A base dela segue a curva da
+      // elipse naquele ponto (a mesma inclinação da linha), ela estreita sozinha quando vira de lado na ponta e o traço vertical
+      // continua vertical. Antes a letra inteira girava, com o ângulo limitado a 40° e quase zerado perto das pontas.
+      const depth = 1 + .1 * sn, k = ry / rx, dir = back ? -1 : 1, vx = dir * sn, vy = -dir * k * cs;
       const lift = (back ? -fs * .66 : tam * .7) * Math.abs(sn);
       g.save(); sombra(g, S); g.font = fonte; g.fillStyle = cor; g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.translate(cx + rx * Math.cos(th), cy + ry * sn + lift); g.rotate(tang * Math.PI / 180); g.scale(squeeze * depth, depth); g.fillText(ch, 0, 0); g.restore();
+      g.translate(cx + rx * cs, cy + ry * sn + lift); g.transform(vx * depth, vy * depth, 0, depth, 0, 0); g.fillText(ch, 0, 0); g.restore();
     }
   }
   F._box = { x: cx, y: cy, w: 2 * rx + fs, h: 2 * ry + fs * 1.6, rot: 0 };

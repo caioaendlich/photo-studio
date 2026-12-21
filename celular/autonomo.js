@@ -86,33 +86,44 @@ async function quadros(url, init) {
   if (url.pathname === '/api/posts/quadros/iniciar') {
     if (typeof VideoEncoder === 'undefined') return erro('Este aparelho não grava vídeo pelo navegador. Atualize o iOS (17 ou mais novo).');
     const { fps, total } = JSON.parse(init.body), sid = novoId();
-    sessoes.set(sid, { fps, total, enc: null, mux: null, falha: null, w: 0, h: 0 });
+    sessoes.set(sid, { fps, total, enc: null, mux: null, falha: null, w: 0, h: 0, fila: Promise.resolve() });
     return json({ id: sid });
   }
   const sid = partes[4], S = sessoes.get(sid); if (!S) return erro('Exportação não encontrada.', 404);
   if (partes[5] === 'cancelar') { try { S.enc?.close(); } catch {} sessoes.delete(sid); return json({ ok: true }); }
   if (partes[5] === 'fim') {
-    try { await S.enc.flush(); S.mux.finalize(); const buf = S.mux.target.buffer; sessoes.delete(sid); return new Response(new Blob([buf], { type: 'video/mp4' }), { headers: { 'Content-Type': 'video/mp4' } }); }
+    try { await S.fila; if (S.falha) throw new Error(S.falha); await S.enc.flush(); S.mux.finalize(); const buf = S.mux.target.buffer; sessoes.delete(sid); return new Response(new Blob([buf], { type: 'video/mp4' }), { headers: { 'Content-Type': 'video/mp4' } }); }
     catch (e) { sessoes.delete(sid); return erro('O MP4 não foi criado: ' + (S.falha || e.message)); }
   }
-  const n = +partes[5], bmp = await createImageBitmap(init.body);
+  // Caio 20/12/2026 22:08 ("tentei salvar o vídeo e deu erro"): até 4 quadros chegam ao mesmo tempo. Antes cada um ia direto
+  // ao codificador: enquanto o primeiro ainda configurava o H.264, os seguintes chegavam num codificador sem configuração, e
+  // quadros que decodificavam mais rápido passavam na frente (o MP4 recusa tempo fora de ordem). Agora entram numa fila,
+  // um por vez e na ordem de envio.
+  const n = +partes[5], corpo = init.body, passo = S.fila.then(() => quadro(S, n, corpo));
+  S.fila = passo.catch(e => { S.falha = S.falha || (e && e.message) || String(e); });
+  try { await passo; } catch (e) { return erro('Quadro ' + n + ': ' + ((e && e.message) || e)); }
+  return json({ ok: true });
+}
+async function quadro(S, n, corpo) {
+  if (S.falha) throw new Error(S.falha);
+  const bmp = await createImageBitmap(corpo);
   if (!S.enc) {
-    S.w = bmp.width - bmp.width % 2; S.h = bmp.height - bmp.height % 2;
-    S.mux = new Muxer({ target: new ArrayBufferTarget(), video: { codec: 'avc', width: S.w, height: S.h, frameRate: S.fps }, fastStart: 'in-memory' });
-    S.enc = new VideoEncoder({ output: (chunk, meta) => S.mux.addVideoChunk(chunk, meta), error: e => { S.falha = e.message; } });
+    const w = bmp.width - bmp.width % 2, h = bmp.height - bmp.height % 2;
     let cfg = null;
     for (const codec of ['avc1.640033', 'avc1.640028', 'avc1.4d0033', 'avc1.42003e']) {
-      const c = { codec, width: S.w, height: S.h, bitrate: 20_000_000, framerate: S.fps, avc: { format: 'avc' } };
+      const c = { codec, width: w, height: h, bitrate: 20_000_000, framerate: S.fps, avc: { format: 'avc' } };
       try { if ((await VideoEncoder.isConfigSupported(c)).supported) { cfg = c; break; } } catch {}
     }
-    if (!cfg) return erro('Este aparelho não grava H.264 nesse tamanho.');
+    if (!cfg) { bmp.close(); throw new Error('Este aparelho não grava H.264 nesse tamanho.'); }
+    S.w = w; S.h = h;
+    S.mux = new Muxer({ target: new ArrayBufferTarget(), video: { codec: 'avc', width: w, height: h, frameRate: S.fps }, fastStart: 'in-memory' });
+    S.enc = new VideoEncoder({ output: (chunk, meta) => { try { S.mux.addVideoChunk(chunk, meta); } catch (e) { S.falha = S.falha || 'MP4: ' + e.message; } }, error: e => { S.falha = S.falha || e.message; } });
     S.enc.configure(cfg);
   }
-  if (S.falha) return erro(S.falha);
+  if (S.falha) { bmp.close(); throw new Error(S.falha); }
   const ts = Math.round(n * 1e6 / S.fps), frame = new VideoFrame(bmp, { timestamp: ts, duration: Math.round(1e6 / S.fps) });
-  S.enc.encode(frame, { keyFrame: n % (S.fps * 2) === 0 }); frame.close(); bmp.close();
+  try { S.enc.encode(frame, { keyFrame: n % (S.fps * 2) === 0 }); } finally { frame.close(); bmp.close(); }
   while (S.enc.encodeQueueSize > 6) await new Promise(r => setTimeout(r, 5));
-  return json({ ok: true });
 }
 
 // ---------- ponte: intercepta as chamadas ao servidor ----------
