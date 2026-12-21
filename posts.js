@@ -1670,7 +1670,8 @@ function painelFundo() {
   const P = $('fundoPainel'); if (!P) return; const f = st.fundo;
   const grade = (itens, chave, val) => `<div class="fp-grid">${itens.map(([id, nome]) => `<button data-${chave}="${id}" class="${val === id ? 'on' : ''}">${nome}</button>`).join('')}</div>`;
   const faixa = (k, rot, min, max, passo = 1) => `<label class="fp-row"><span>${rot}</span><input type="range" data-k="${k}" min="${min}" max="${max}" step="${passo}" value="${f[k] ?? 0}"><output>${f[k] ?? 0}</output></label>`;
-  P.innerHTML = `<h4>Composição (encaixe automático)</h4>${grade(REGRAS_COMP, 'comp', '')}
+  P.innerHTML = `<h4>Cor e filtros (foto toda)</h4>${grade(LOOKS.map(l => [l[0], l[1]]), 'look', f.look)}
+    ${CAMPOS_COR.map(([k, n, min]) => faixa(k, n, min, 100)).join('')}
     <h4>Planos prontos</h4>${grade(PLANOS.map(p => [p[0], p[1]]), 'plano', '')}
     <h4>Fundo (3º plano)</h4>${grade(FUNDOS, 'fundo', f.fundo)}
     ${f.fundo === 'desfoque' ? faixa('desfoqueFundo', 'Desfoque', 2, 60) : ''}
@@ -1682,21 +1683,21 @@ function painelFundo() {
     ${faixa('luzPessoa', 'Luz na pessoa', 0, 100)}
     <h4>Frente (1º plano)</h4><label class="chk"><input type="checkbox" data-k="escurecerFrente" ${f.escurecerFrente ? 'checked' : ''}> Escurecer a frente (mesa, colo)</label>
     ${f.escurecerFrente ? faixa('frenteDe', 'Começa em %', 40, 98) + faixa('frenteFaixa', 'Transição %', 2, 50) : ''}
-    <h4>Cor e filtros (foto toda)</h4>${grade(LOOKS.map(l => [l[0], l[1]]), 'look', f.look)}
-    ${CAMPOS_COR.map(([k, n, min]) => faixa(k, n, min, 100)).join('')}
-    <h4>Sangue e casquinhas</h4><div class="fp-grid" style="grid-template-columns:1fr 1fr 1fr">${[['', 'Normal'], ['pele', 'Cor da pele'], ['preto', 'Preto']].map(([id, nome]) => `<button data-sangue="${id}" class="${(f.sangue || '') === id ? 'on' : ''}">${nome}</button>`).join('')}</div>
-    ${f.sangue ? faixa('sangueAlcance', 'Alcance', 0, 100) + faixa('sangueForca', 'Força', 0, 100) : ''}
     <button class="btn-wide" id="fpZerar" style="margin-top:12px">Voltar à foto original</button>`;
-  P.querySelectorAll('[data-comp]').forEach(b => b.onclick = () => aplicarComposicao(b.dataset.comp));
-  P.querySelectorAll('[data-plano]').forEach(b => b.onclick = () => { const p = PLANOS.find(x => x[0] === b.dataset.plano); mudarFundo({ ...FUNDO_PADRAO, ...p[2], look: st.fundo.look }); });
-  P.querySelectorAll('[data-fundo]').forEach(b => b.onclick = () => mudarFundo({ fundo: b.dataset.fundo }));
-  P.querySelectorAll('[data-amb]').forEach(b => b.onclick = () => mudarFundo({ ambiente: b.dataset.amb }));
-  P.querySelectorAll('[data-sangue]').forEach(b => b.onclick = () => mudarFundo({ sangue: b.dataset.sangue, sangueAlcance: st.fundo.sangueAlcance ?? 50, sangueForca: st.fundo.sangueForca ?? 100 }));
-  P.querySelectorAll('[data-dir]').forEach(b => b.onclick = () => mudarFundo({ direcaoGradiente: b.dataset.dir }));
-  P.querySelectorAll('[data-look]').forEach(b => b.onclick = () => { const L = LOOKS.find(x => x[0] === b.dataset.look); const z = Object.fromEntries(CAMPOS_COR.map(c => [c[0], 0])); mudarFundo({ ...z, ...L[2], look: L[0] }); });
-  P.querySelectorAll('input[type=range][data-k]').forEach(i => { i.oninput = () => { st.fundo[i.dataset.k] = +i.value; i.nextElementSibling.textContent = i.value; desenhar(); }; i.onchange = () => mudarFundo({}); });
-  P.querySelectorAll('input[type=color][data-k]').forEach(i => i.oninput = () => { st.fundo[i.dataset.k] = i.value; desenhar(); });
-  P.querySelectorAll('input[type=checkbox][data-k]').forEach(i => i.onchange = () => mudarFundo({ [i.dataset.k]: i.checked }));
+  const SP = $('sanguePainel'); if (SP) SP.innerHTML = `<div class="fp-grid" style="grid-template-columns:1fr 1fr 1fr">${[['', 'Normal'], ['pele', 'Cor da pele'], ['preto', 'Preto']].map(([id, nome]) => `<button data-sangue="${id}" class="${(f.sangue || '') === id ? 'on' : ''}">${nome}</button>`).join('')}</div>
+    ${f.sangue ? faixa('sangueAlcance', 'Alcance', 0, 100) + faixa('sangueForca', 'Força', 0, 100) : ''}`;   // etapa Foto (C66, Caio 21/12/2026)
+  const CP = $('compPainel'); if (CP) CP.innerHTML = grade(REGRAS_COMP, 'comp', '');   // encaixe automático fica com o enquadramento, na etapa Foto
+  const Q = sel => [...P.querySelectorAll(sel), ...(SP ? SP.querySelectorAll(sel) : []), ...(CP ? CP.querySelectorAll(sel) : [])];
+  Q('[data-comp]').forEach(b => b.onclick = () => aplicarComposicao(b.dataset.comp));
+  Q('[data-plano]').forEach(b => b.onclick = () => { const p = PLANOS.find(x => x[0] === b.dataset.plano); mudarFundo({ ...FUNDO_PADRAO, ...p[2], look: st.fundo.look }); });
+  Q('[data-fundo]').forEach(b => b.onclick = () => mudarFundo({ fundo: b.dataset.fundo }));
+  Q('[data-amb]').forEach(b => b.onclick = () => mudarFundo({ ambiente: b.dataset.amb }));
+  Q('[data-sangue]').forEach(b => b.onclick = () => mudarFundo({ sangue: b.dataset.sangue, sangueAlcance: st.fundo.sangueAlcance ?? 50, sangueForca: st.fundo.sangueForca ?? 100 }));
+  Q('[data-dir]').forEach(b => b.onclick = () => mudarFundo({ direcaoGradiente: b.dataset.dir }));
+  Q('[data-look]').forEach(b => b.onclick = () => { const L = LOOKS.find(x => x[0] === b.dataset.look); const z = Object.fromEntries(CAMPOS_COR.map(c => [c[0], 0])); mudarFundo({ ...z, ...L[2], look: L[0] }); });
+  Q('input[type=range][data-k]').forEach(i => { i.oninput = () => { st.fundo[i.dataset.k] = +i.value; i.nextElementSibling.textContent = i.value; desenhar(); }; i.onchange = () => mudarFundo({}); });
+  Q('input[type=color][data-k]').forEach(i => i.oninput = () => { st.fundo[i.dataset.k] = i.value; desenhar(); });
+  Q('input[type=checkbox][data-k]').forEach(i => i.onchange = () => mudarFundo({ [i.dataset.k]: i.checked }));
   const fi = $('fpImagem'); if (fi) fi.onchange = async () => { const file = fi.files?.[0]; if (!file) return; try { st.imgFundoSrc = await arquivoDados(file); st.imgFundo = await imagem(st.imgFundoSrc); desenhar(); } catch { status('Não consegui abrir essa imagem.', true); } };
   $('fpZerar').onclick = () => { st.fundo = { ...FUNDO_PADRAO }; st.imgFundo = null; st.imgFundoSrc = null; painelFundo(); desenhar(); };
 }
@@ -1828,7 +1829,19 @@ const DESFOQUES = ['vidroTexturizado', 'desfoqueDifuso', 'janelaRealidade', 'fro
 for (const k of DESFOQUES) { const b = $('editoriais').querySelector(`button[data-k="${k}"]`); if (b) $('desfoques').append(b); }
 $('desfoques').insertAdjacentHTML('afterbegin', '<button type="button" data-k="textoFoco">Palavra que recorta o foco</button>');
 $('desfoques').onclick = e => $('editoriais').onclick(e);
-$('receitas').innerHTML = RECEITAS.map(r => '<button type="button" data-r="' + r.id + '">' + r.nome + '</button>').join('');
+// C66 (Caio 21/12/2026 00:09 e 00:31): o app segue a ordem de quem monta um story: Foto, Objeto, Palavra, Textura, Movimento.
+// Cada item mora numa etapa só. O que era a aba Efeitos foi distribuído; o que não for de objeto nem de palavra fica em Textura.
+{ const levar = (destino, ks) => { for (const k of ks) { const b = $('editoriais').querySelector(`button[data-k="${k}"]`) || $('desfoques').querySelector(`button[data-k="${k}"]`); if (b) $(destino).append(b); } };
+  levar('objetoApontar', ['mapaFacial', 'painelAnalise', 'ampliacaoSuperficie']);
+  levar('objetoPecas', ['recorteOval', 'retratoInterno', 'papelRecortado', 'gota', 'serum']);
+  levar('palavraEfeitos', ['textoProfundidade', 'textoFoco']);
+  $('editoriais').querySelector('button[data-k="anelTexto"]')?.remove();   // fica um anel só: o estilo "Anel em volta" da etapa Palavra
+  for (const id of ['objetoApontar', 'objetoPecas', 'palavraEfeitos']) $(id).onclick = e => $('editoriais').onclick(e);
+  $('objetoApontar').onclick = e => e.target.closest('button[data-r]') ? $('receitas').onclick(e) : $('editoriais').onclick(e);
+  $('detectarObj').onclick = () => $('detectar').click();
+  $('iaAbrir').onclick = () => abrirAba('ia'); }
+$('receitas').innerHTML = RECEITAS.filter(r => !r.objeto).map(r => '<button type="button" data-r="' + r.id + '">' + r.nome + '</button>').join('');
+$('objetoApontar').insertAdjacentHTML('afterbegin', RECEITAS.filter(r => r.objeto).map(r => '<button type="button" data-r="' + r.id + '">' + r.nome + '</button>').join(''));
 $('receitas').onclick = async e => {
   const b = e.target.closest('button[data-r]'); if (!b) return; if (!st.img) return status('Escolha uma foto primeiro.', true);
   const id = b.dataset.r, R = receitaPorId(id);
@@ -1909,9 +1922,9 @@ if (ehCelular()) {
   $('exportarVideo').textContent = $('exportarVideo').dataset.rotulo = 'Vídeo'; $('exportar').textContent = 'Salvar';
   // Celular (Caio 03/12/2026, "botões sem sentido"): Projetos sai do topo (fica no Início); abas na ordem de uso, Texto logo depois da Foto
   $('projetosBtn').style.display = 'none';
-  const ordem = ['foto', 'texto', 'efeitos', 'fundo', 'desfoques', 'elementos', 'animar', 'ia', 'ajustes'];
+  const ordem = ['foto', 'objeto', 'texto', 'fundo', 'animar', 'ajustes'];   // C66: ordem de quem monta um story
   [...$('rail').children].sort((a, b) => ordem.indexOf(a.dataset.tab) - ordem.indexOf(b.dataset.tab)).forEach(b => $('rail').appendChild(b));
-  if (window.PHOTO_STUDIO_AUTONOMO) { $('rail').querySelector('[data-tab="ia"]')?.remove(); const t = $('projetosDlg').querySelector('.pj-sub'); if (t) t.textContent = 'Salvos neste celular, com salvamento automático.'; }
+  if (window.PHOTO_STUDIO_AUTONOMO) { $('iaAbrir')?.remove(); const t = $('projetosDlg').querySelector('.pj-sub'); if (t) t.textContent = 'Salvos neste celular, com salvamento automático.'; }
 }
 // toque duplo no celular (Caio 24/11/2026 19:17): menu do que dá para fazer com o objeto tocado, direto na tela
 function fecharMenuToque() { $('menuToque')?.remove(); }

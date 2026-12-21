@@ -121,18 +121,16 @@ body.celular .toolbar.side{flex-wrap:wrap}
 <div class="app">
 <nav class="rail" id="rail">
   <button data-tab="foto" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-8 8"/></svg>Foto</button>
-  <button data-tab="fundo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 15l5-5 4 4 3-3 6 6"/><circle cx="12" cy="8.5" r="2.2" fill="currentColor" opacity=".35"/></svg>Fundo</button>
-  <button data-tab="ia"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M18 15l.8 2.2L21 18l-2.2.8L18 21l-.8-2.2L15 18l2.2-.8z"/></svg>IA</button>
-  <button data-tab="texto"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M5 6V4h14v2M12 4v16M9 20h6"/></svg>Texto</button>
-  <button data-tab="efeitos"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="7"/><path d="M12 5a7 7 0 000 14z" fill="currentColor" opacity=".35"/></svg>Efeitos</button>
-  <button data-tab="desfoques"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="8" stroke-dasharray="2 2.5"/><circle cx="12" cy="12" r="3.5"/></svg>Desfoques</button>
-  <button data-tab="animar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="9"/><path d="M10 8l6 4-6 4z" fill="currentColor"/></svg>Animar</button>
-  <button data-tab="elementos"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="8" r="4"/><rect x="13" y="13" width="7" height="7" rx="1"/><path d="M4 20l6-6"/></svg>Elementos</button>
+  <button data-tab="objeto"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="8" r="4"/><rect x="13" y="13" width="7" height="7" rx="1"/><path d="M4 20l6-6"/></svg>Objeto</button>
+  <button data-tab="texto"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M5 6V4h14v2M12 4v16M9 20h6"/></svg>Palavra</button>
+  <button data-tab="fundo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="7"/><path d="M12 5a7 7 0 000 14z" fill="currentColor" opacity=".35"/></svg>Textura</button>
+  <button data-tab="animar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="9"/><path d="M10 8l6 4-6 4z" fill="currentColor"/></svg>Movimento</button>
 </nav>
 
 <aside class="drawer">
-  <section class="tab on" data-tab="foto">
-    <h2>Foto e formato</h2>
+<section class="tab on" data-tab="foto">
+    <h2>Foto</h2>
+    <button class="btn-wide" id="iaAbrir" style="margin-bottom:12px">✦ Montar com IA</button>
     <label class="drop"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg>Trocar a foto<small>ou arraste uma imagem para a tela</small><input type="file" id="arquivo" accept="image/*"></label>
     <label class="drop"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/></svg>Antes e depois<small>escolha as duas fotos juntas: antes primeiro</small><input type="file" id="antesDepoisFoto" accept="image/*" multiple></label>
     <h3>Conferência das regras</h3><button class="btn-wide" id="conferirFoto">Conferir esta peça</button><div id="conferenciaFoto"></div>
@@ -142,61 +140,57 @@ body.celular .toolbar.side{flex-wrap:wrap}
     <div class="hint">Arraste a foto num ponto sem camada: ela pode sair da tela e volta encaixando no centro e nas bordas (linhas rosa). Dois dedos na trackpad (ou ⌥ + roda) aproximam ou afastam a foto a partir do cursor. Segure ⌥ ao arrastar para soltar sem ímã.</div>
     <input type="hidden" id="fx" value="0.5"><input type="hidden" id="fy" value="0.5"><input type="hidden" id="fz" value="1"><input type="hidden" id="ox" value="0"><input type="hidden" id="oy" value="0">
     <button class="btn-wide" id="enquadrarReset">Centralizar a foto</button>
-    <h3>Assinatura</h3>
-    <input type="hidden" id="assinatura" value="">
-    <div class="assin-btns" id="assinBtns"><button data-a="nome">+ CAIO ENDLICH</button><button data-a="arroba">+ @caioendlich.md</button><button data-a="dr">+ Dr. Caio Endlich</button><button data-a="crm">+ Dr. Caio Endlich · CRM</button></div>
-    <div class="hint">Entra como um texto comum: dá para mover, mudar a fonte e apagar.</div>
+    <h3>Encaixe automático</h3>
+    <div id="compPainel"></div>
+    <h3>Pele</h3>
+    <div class="hint">Sangue e casquinhas do pós-laser na cor da pele ou em preto.</div>
+    <div id="sanguePainel"></div>
   </section>
-
-  <section class="tab" data-tab="fundo">
-    <h3>Fundo e ambiente</h3>
-    <div class="hint">Os tratamentos da Montagem, na foto: o fundo, a pessoa e a frente são tratados separados, criando planos. Os textos podem passar entre eles.</div>
-    <div id="fundoPainel"></div>
+  <section class="tab" data-tab="objeto">
+    <h2>Objeto</h2>
+    <button class="btn-wide" id="detectarObj">Detectar pessoa e objetos</button>
+    <div class="hint">Toque aqui primeiro quando quiser apontar ou destacar algo da foto. O que for encontrado aparece em Planos da foto.</div>
+    <h3>Apontar e destacar</h3>
+    <div class="elems editorial-effects" id="objetoApontar"></div>
+    <h3>Peças sobre a foto</h3>
+    <div class="elems editorial-effects" id="objetoPecas"></div>
+    <h3>Formas</h3>
+    <div class="elems" id="elems"></div>
+    <h3>Recorte fotográfico</h3>
+    <label class="drop"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 5v14M5 12h14"/></svg>Adicionar PNG recortado<input type="file" id="objetoPng" accept="image/png,image/webp,image/*"></label>
   </section>
-  <section class="tab" data-tab="ia">
-    <h3>Montar com IA</h3>
-    <div class="hint">Escreva o que você quer. A IA olha a foto e monta enquadramento, textos, efeitos e elementos como camadas editáveis, seguindo a tipografia e a linguagem do consultório.</div>
-    <textarea id="iaPedido" rows="7" placeholder="Ex.: post sério sobre laser de CO₂, título curto em cima com General Sans e uma frase menor embaixo dizendo que a recuperação é acompanhada de perto. Nada sobre o rosto."></textarea>
-    <label class="chk"><input type="checkbox" id="iaManter"> Manter as camadas que já estão na arte</label>
-    <button class="btn-wide primary-wide" id="iaMontar">Montar com IA</button>
-    <div class="ia-resumo" id="iaResumo"></div>
-    <div class="hint">Leva uns segundos e usa a mesma chave de API da Montagem. Desfazer (⌘Z) volta as camadas de antes.</div>
-  </section>
-  <section class="tab" data-tab="texto">
-    <h2>Texto</h2>
+<section class="tab" data-tab="texto">
+    <h2>Palavra</h2>
     <button class="add-big" id="addTexto"><b>+</b> Adicionar texto livre</button>
     <h3>Conteúdo dos estilos</h3>
     <label>Frase<textarea id="frase" placeholder="Frase usada pelas miniaturas abaixo (opcional)"></textarea></label>
     <div class="mini-tools"><button id="fraseNegrito" title="Selecione palavras na frase e toque aqui"><b>N</b> Negrito na seleção</button><button id="fraseQuebra">↵ Quebrar linha</button></div>
     <label>Palavra grande<input id="palavra" value="" placeholder="Palavra usada pelas miniaturas abaixo"></label>
-    <h3>Estilos</h3>
+    <h3>Composições</h3>
     <div class="thumbs" id="thumbs"></div>
     <div class="hint">Os estilos marcados "planos" detectam a pessoa e os objetos e passam a palavra por trás deles.</div>
-    <h3>Estilos de palavra em movimento</h3>
+    <h3>Palavra com movimento</h3>
     <div class="elems editorial-effects" id="receitas"></div>
     <div class="hint">Com um texto selecionado, o estilo vai para ele. Sem nada selecionado, cria um texto novo. As palavras se editam no painel à direita ou com dois toques na arte. No clipe (aba Animar) se movem como no Video Studio.</div>
+    <h3>Palavra e foco</h3>
+    <div class="elems editorial-effects" id="palavraEfeitos"></div>
+    <h3>Assinatura</h3>
+    <input type="hidden" id="assinatura" value="">
+    <div class="assin-btns" id="assinBtns"><button data-a="nome">+ CAIO ENDLICH</button><button data-a="arroba">+ @caioendlich.md</button><button data-a="dr">+ Dr. Caio Endlich</button><button data-a="crm">+ Dr. Caio Endlich · CRM</button></div>
+    <div class="hint">Entra como um texto comum: dá para mover, mudar a fonte e apagar.</div>
   </section>
-
-  <section class="tab" data-tab="efeitos">
-    <h2>Intervenções na foto</h2>
-    <div class="elems editorial-effects" id="editoriais"></div>
-    <div class="hint">O efeito entra abaixo dos textos. Arraste na arte para posicionar e ajuste à direita.</div>
-  </section>
-
-  <section class="tab" data-tab="desfoques">
-    <h2>Desfoques e vidros</h2>
+<section class="tab" data-tab="fundo">
+    <h2>Textura</h2>
+    <div class="hint">Os tratamentos da Montagem, na foto: o fundo, a pessoa e a frente são tratados separados, criando planos. Os textos podem passar entre eles.</div>
+    <div id="fundoPainel"></div>
+    <h3>Desfoques e vidros</h3>
     <div class="elems editorial-effects" id="desfoques"></div>
     <div class="hint">Cada desfoque é uma camada: arraste, redimensione e ajuste à direita. Dá para combinar mais de um.</div>
+    <h3>Luz e superfície</h3>
+    <div class="elems editorial-effects" id="editoriais"></div>
   </section>
-
-  <section class="tab" data-tab="elementos">
-    <h2>Elementos gráficos</h2>
-    <div class="elems" id="elems"></div>
-    <h3>Recorte fotográfico</h3>
-    <label class="drop"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 5v14M5 12h14"/></svg>Adicionar PNG recortado<input type="file" id="objetoPng" accept="image/png,image/webp,image/*"></label>
-  </section>
-    <section class="tab" data-tab="animar">
-    <h2>Animação</h2>
+<section class="tab" data-tab="animar">
+    <h2>Movimento</h2>
     <div class="tl-col">
       <div class="tl-play"><button id="motionPlay" title="Prévia da animação">▶</button><span id="motionClock">0.00 s</span><label class="tl-dur" style="margin-left:auto">Duração <input id="motionDuration" type="number" min="2" max="20" step="1" value="6"> s</label></div>
       <div class="tl-track" id="tlTrack"><input id="motionTime" type="range" min="0" max="6" value="0" step=".033333"></div>
@@ -204,6 +198,15 @@ body.celular .toolbar.side{flex-wrap:wrap}
       <div style="display:flex;gap:6px"><button id="motionDelete" style="flex:1">Excluir ponto</button><button id="motionEdit" style="flex:1" title="Traz a camada para o estado deste instante, para editar">Editar aqui</button></div>
     </div>
     <div class="hint" id="motionHint">Selecione uma camada, grave um ponto, avance o tempo, mova a camada e grave outro ponto. Os losangos na barra são os pontos gravados.</div>
+  </section>
+<section class="tab" data-tab="ia">
+    <h2>Montar com IA</h2>
+    <div class="hint">Escreva o que você quer. A IA olha a foto e monta enquadramento, textos, efeitos e elementos como camadas editáveis, seguindo a tipografia e a linguagem do consultório.</div>
+    <textarea id="iaPedido" rows="7" placeholder="Ex.: post sério sobre laser de CO₂, título curto em cima com General Sans e uma frase menor embaixo dizendo que a recuperação é acompanhada de perto. Nada sobre o rosto."></textarea>
+    <label class="chk"><input type="checkbox" id="iaManter"> Manter as camadas que já estão na arte</label>
+    <button class="btn-wide primary-wide" id="iaMontar">Montar com IA</button>
+    <div class="ia-resumo" id="iaResumo"></div>
+    <div class="hint">Leva uns segundos e usa a mesma chave de API da Montagem. Desfazer (⌘Z) volta as camadas de antes.</div>
   </section>
 </aside>
 
