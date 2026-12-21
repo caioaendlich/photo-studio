@@ -253,7 +253,7 @@ function desenharForma(c, F, base) {
   if (F.forma === 'fantasma') { desenharFantasma(c, F, base); return; }
   if (F.forma === 'discoFosco') { desenharDiscoFosco(c, F, base); return; }
   if (F.forma === 'anelTexto') { desenharAnel(c, F); return; }
-  if (F.forma === 'receita') { desenharReceita(c, F, envReceita()); return; }
+  if (F.forma === 'receita') { desenharReceita(c, F, { ...envReceita(), cena: base }); return; }   // cena = a arte por baixo: os estilos leem a luz e a imagem dela (Caio 20/12/2026)
   if (F.forma === 'desfoqueDifuso') { drawDiffuse(c, base, F); return; }
   if (F.forma === 'painelAnalise') { drawAnalysis(c, base, F); return; }
   if (isEditorialEffect(F.forma)) { drawEditorialEffect(c, base, F); return; }
@@ -1840,7 +1840,7 @@ $('receitas').onclick = async e => {
   // sem nada selecionado, cria um texto novo com a palavra padrão TEXTO.
   const S = st.camadas[st.sel], w = TEXTUAL(S) ? palavrasDe(S) : null;
   const obj = R.objeto ? (S?.forma === 'receita' && S.obj >= 0 ? S.obj : Math.max(-1, st.objetos.findIndex(o => o.kind !== 'person'))) : -1;
-  const L = novaReceita(id, { W: W(), H: H(), bx, palavra: w?.palavra || 'TEXTO', frase: S?.forma === 'receita' ? S.sub || '' : '', obj });
+  const L = novaReceita(id, { W: W(), H: H(), bx, pessoa: envReceita().pessoa, palavra: w?.palavra || 'TEXTO', frase: S?.forma === 'receita' ? S.sub || '' : '', obj });
   if (S?.forma === 'receita') { L.cor = S.cor || L.cor; L.vel = S.vel ?? L.vel; L.inicio = S.inicio || 0; L.dur = S.dur || 0; }
   trocarSelecao([L]); registrar(); desenhar();
 };
