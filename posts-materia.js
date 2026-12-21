@@ -243,3 +243,196 @@ export function materiaDoTexto(g, cena, frente, W, H, S, cor = '#ffffff') {
   const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i.exec(String(cor)), lum = m ? (.299 * parseInt(m[1], 16) + .587 * parseInt(m[2], 16) + .114 * parseInt(m[3], 16)) / 255 : 1;
   sombrasDeLuz(g, f, W, H, S, luz, { altura: frente ? .7 : 1, forca: .4 + .6 * lum });
 }
+
+// ---- Etapa Palavra, lote 3 (Caio 21/12/2026 01:38: "olhe a foto, a luz e o que passa na frente de quê, e repense o que
+// cada efeito é"): Contorno no objeto, Texto em profundidade e Palavra que recorta o foco ----
+
+// Lugar da palavra lido na foto. Procura o maior tamanho em que a palavra fica com a fração visível pedida (alvo), com as
+// duas pontas legíveis e sem passar pela cabeça, deitada ou em pé. m = máscara de quem fica na frente ({ alfa }).
+// prop = comprimento ÷ altura da palavra; cortes = onde cada letra começa e acaba (0 a 1); cena = a arte, para exigir que a
+// parte visível caia sobre um fundo de um tom só (parede) e não sobre mesa, cadeira e parede misturadas.
+// Devolve { x, y, longo, curto, vertical, vis } ou null.
+export function lugarDaPalavra(m, W, H, { prop = 4, letras = 6, cortes = null, cena = null, alvo = [.6, .9], ideal = .78, cabeca = null, orient = ['h', 'v'], seguro = null, pontas = .45, ocultas = 1, preferH = 1.5, uniforme = .15, uniformeCorpo = 9, pesoCorpo = 0, pesoCruzes = 0 } = {}) {
+  if (!m) return null;
+  const GW = 54, GH = Math.max(8, Math.round(GW * H / W)), cx = W / GW, cy = H / GH, N = GW + 1, novo = () => new Float32Array(N * (GH + 1));
+  const I = novo(), IL = novo(), IL2 = novo(), JL = novo(), JL2 = novo(), G = new Uint8Array(GW * GH); let lum = null;
+  if (cena) { try { const [, g] = tela('lg-c', GW, GH); g.imageSmoothingEnabled = true; g.drawImage(cena, 0, 0, GW, GH); const d = g.getImageData(0, 0, GW, GH).data; lum = new Float32Array(GW * GH); for (let i = 0; i < GW * GH; i++) lum[i] = (.299 * d[i * 4] + .587 * d[i * 4 + 1] + .114 * d[i * 4 + 2]) / 255; } catch (e) { lum = null; } }
+  for (let y = 0; y < GH; y++) { let a = 0, b = 0, c = 0, d = 0, e = 0; for (let x = 0; x < GW; x++) { const px = Math.min(W - 1, Math.round((x + .5) * cx)), py = Math.min(H - 1, Math.round((y + .5) * cy)), co = m.alfa[(py * W + px) * 4 + 3] > 127 ? 1 : 0, l = lum ? lum[y * GW + x] : 0;
+    G[y * GW + x] = co; a += co; if (co) { d += l; e += l * l; } else { b += l; c += l * l; } const k = (y + 1) * N + x + 1, up = y * N + x + 1; I[k] = I[up] + a; IL[k] = IL[up] + b; IL2[k] = IL2[up] + c; JL[k] = JL[up] + d; JL2[k] = JL2[up] + e; } }
+  const cel = (x0, y0, x1, y1) => [clamp(Math.round(x0 / cx), 0, GW), clamp(Math.round(y0 / cy), 0, GH), clamp(Math.round(x1 / cx), 0, GW), clamp(Math.round(y1 / cy), 0, GH)];
+  const som = (T, [x0, y0, x1, y1]) => T[y1 * N + x1] - T[y0 * N + x1] - T[y1 * N + x0] + T[y0 * N + x0];
+  const cob = (x0, y0, x1, y1) => { const r = cel(x0, y0, x1, y1); return r[2] <= r[0] || r[3] <= r[1] ? 0 : som(I, r) / ((r[2] - r[0]) * (r[3] - r[1])); };
+  const desvio = (r, S1, S2, n) => { if (n < 2) return 0; const mu = som(S1, r) / n; return Math.sqrt(Math.max(0, som(S2, r) / n - mu * mu)); };
+  // quantas vezes a palavra entra e sai do corpo ao longo do comprimento (média de três linhas): 1 = atravessa a borda uma vez só
+  const cruzes = (r, v) => { let t = 0; for (const f of [.25, .5, .75]) { let ant = -1; if (v) { const x = clamp(Math.round(r[0] + (r[2] - r[0]) * f), 0, GW - 1); for (let y = r[1]; y < r[3]; y++) { const c = G[y * GW + x]; if (ant >= 0 && c !== ant) t++; ant = c; } } else { const y = clamp(Math.round(r[1] + (r[3] - r[1]) * f), 0, GH - 1); for (let x = r[0]; x < r[2]; x++) { const c = G[y * GW + x]; if (ant >= 0 && c !== ant) t++; ant = c; } } } return t / 3; };
+  const Z = seguro || { x0: W * .05, x1: W * .95, y0: H * .05, y1: H * .95 }, C = cortes && cortes.length === letras + 1 ? cortes : Array.from({ length: letras + 1 }, (_, k) => k / letras); let melhor = null;
+  for (const ori of orient) {
+    const v = ori === 'v', longoMax = v ? Z.y1 - Z.y0 : Z.x1 - Z.x0;
+    for (let i = 0; i < 12; i++) {
+      const longo = longoMax * (1 - i * .065), curto = longo / prop, w = v ? curto : longo, h = v ? longo : curto; let achou = null;
+      for (let y = Z.y0; y + h <= Z.y1 + 1; y += cy) for (let x = Z.x0; x + w <= Z.x1 + 1; x += cx) {
+        if (cabeca && x < cabeca.x1 && x + w > cabeca.x0 && y < cabeca.y1 && y + h > cabeca.y0) continue;
+        const r = cel(x, y, x + w, y + h), area = (r[2] - r[0]) * (r[3] - r[1]); if (area <= 0) continue; const nc = som(I, r), vis = 1 - nc / area; if (vis < alvo[0] || vis > alvo[1]) continue;
+        const dFundo = lum ? desvio(r, IL, IL2, area - nc) : 0, dCorpo = lum ? desvio(r, JL, JL2, nc) : 0; if (dFundo > uniforme || dCorpo > uniformeCorpo) continue;   // a parte que aparece precisa de um fundo de um tom só
+        let oc = 0, p0 = 1, p1 = 1;
+        for (let k = 0; k < letras; k++) { const a0 = C[k], a1 = C[k + 1], vk = 1 - (v ? cob(x, y + h * (1 - a1), x + w, y + h * (1 - a0)) : cob(x + w * a0, y, x + w * a1, y + h));
+          if (vk < .4) oc++; if (k === 0) p0 = vk; if (k === letras - 1) p1 = vk; }
+        if (oc > ocultas || Math.min(p0, p1) < pontas) continue;
+        const nota = -Math.abs(vis - ideal) - .08 * Math.abs((y + h / 2) / H - .42) - .6 * dFundo - pesoCorpo * dCorpo - (pesoCruzes ? pesoCruzes * Math.max(0, cruzes(r, v) - 1) : 0);
+        if (!achou || nota > achou.nota) achou = { x: x + w / 2, y: y + h / 2, longo, curto, vertical: v, vis, nota };
+      }
+      if (achou) { if (!melhor || achou.curto > melhor.curto * (v ? preferH : 1 / preferH)) melhor = achou; break; }
+    }
+  }
+  return melhor;
+}
+// Caixa da cabeça tirada da máscara da pessoa quando não há pontos do rosto: o terço de cima do corpo.
+export function cabecaDaMascara(m, W, H) {
+  if (!m) return null; const a = m.alfa; let y0 = -1, y1 = 0;
+  for (let y = 0; y < H; y += 4) { let tem = false; for (let x = 0; x < W; x += 6) if (a[(y * W + x) * 4 + 3] > 127) { tem = true; break; } if (tem) { if (y0 < 0) y0 = y; y1 = y; } }
+  if (y0 < 0) return null; const yb = y0 + (y1 - y0) * (y1 >= H * .96 ? .42 : .3); let x0 = W, x1 = 0;   // corpo cortado pelo quadro (close): a cabeça ocupa mais da altura visível
+  for (let y = y0; y <= yb; y += 4) for (let x = 0; x < W; x += 4) if (a[(y * W + x) * 4 + 3] > 127) { if (x < x0) x0 = x; if (x > x1) x1 = x; }
+  return x1 > x0 ? { x0, x1, y0, y1: yb } : null;
+}
+// Cor média da cena debaixo de uma máscara (tela), podendo exigir que seja fora ou dentro de outra tela.
+export function corMedia(cena, masc, W, H, { fora = null, dentro = null } = {}) {
+  const w = 54, h = Math.max(8, Math.round(54 * H / W)), pega = (k, src) => { const [, g] = tela(k, w, h); g.imageSmoothingEnabled = true; g.drawImage(src, 0, 0, w, h); return g.getImageData(0, 0, w, h).data; };
+  try {
+    const c = pega('cm-c', cena), m = pega('cm-m', masc), f = fora ? pega('cm-f', fora) : null, d = dentro ? pega('cm-d', dentro) : null; let r = 0, g = 0, b = 0, n = 0;
+    for (let i = 0; i < c.length; i += 4) { const p = m[i + 3] / 255 * (f ? 1 - f[i + 3] / 255 : 1) * (d ? d[i + 3] / 255 : 1); if (p <= 0) continue; r += c[i] * p; g += c[i + 1] * p; b += c[i + 2] * p; n += p; }
+    if (n < .5) return { r: 128, g: 128, b: 128, L: .5, n: 0 }; r /= n; g /= n; b /= n; return { r, g, b, L: (.299 * r + .587 * g + .114 * b) / 255, n };
+  } catch (e) { return { r: 128, g: 128, b: 128, L: .5, n: 0 }; }
+}
+const lumHex = c => { const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i.exec(String(c || '')); return m ? (.299 * parseInt(m[1], 16) + .587 * parseInt(m[2], 16) + .114 * parseInt(m[3], 16)) / 255 : 0; };
+
+// Palavra na parede (Texto em profundidade e a parte de trás do Contorno): a palavra deixa de ser tinta por cima da foto.
+// Ela é feita da própria parede: sombra onde a parede é clara, luz onde a parede é escura. A textura e o degradê da parede
+// continuam dentro da letra, a borda tem a penumbra de uma sombra de verdade (abre no sentido contrário ao da luz) e o
+// corpo de quem está na frente projeta a sombra dele por cima. Sem sombra própria: ela está na parede, não flutua.
+// g = tela só com a palavra (qualquer cor); frente = máscara de quem passa na frente; cor = tom escolhido à mão (ou null).
+export function naParede(g, cena, frente, W, H, S, luz, { cor = null, tom = null, penumbra = 1, forca = 1 } = {}) {
+  const [m, mg] = tela('np-m', W, H); mg.drawImage(g.canvas, 0, 0); mg.globalCompositeOperation = 'source-in'; mg.fillStyle = '#fff'; mg.fillRect(0, 0, W, H);
+  g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; g.clearRect(0, 0, W, H);
+  if (!cena) { g.drawImage(m, 0, 0); g.globalCompositeOperation = 'source-in'; g.fillStyle = cor || '#141518'; g.fillRect(0, 0, W, H); g.restore(); return; }
+  const amb = corMedia(cena, m, W, H, { fora: frente ? frente.canvas : null }), escurecer = cor ? lumHex(cor) < .5 : amb.L > .42;
+  // máscara da sombra: miolo justo, borda macia e penumbra que abre para o lado oposto ao da luz
+  const [sf, sg] = tela('np-s', W, H); sg.globalAlpha = .86; sg.drawImage(m, 0, 0);
+  sg.globalAlpha = .5; sg.drawImage(desfocada(m, W, H, 1.4, 'np1'), 0, 0, W, H);
+  sg.globalAlpha = .3 * penumbra; sg.drawImage(desfocada(m, W, H, 5, 'np2'), -luz.x * 4 * S * penumbra, -luz.y * 4 * S * penumbra + 1.5 * S, W, H); sg.globalAlpha = 1;
+  const [t, tg] = tela('np-t', W, H); tg.drawImage(cena, 0, 0);
+  if (escurecer) { tg.globalCompositeOperation = 'multiply'; tg.fillStyle = cor || tom || 'rgb(92,86,92)'; }
+  else { tg.globalCompositeOperation = 'screen'; tg.fillStyle = cor || 'rgb(232,222,206)'; }
+  tg.globalAlpha = forca; tg.fillRect(0, 0, W, H); tg.globalAlpha = 1;
+  tg.globalCompositeOperation = 'destination-in'; tg.drawImage(sf, 0, 0);
+  g.drawImage(t, 0, 0); g.restore();
+  if (frente) { g.save(); g.setTransform(1, 0, 0, 1, 0, 0); integrarAtras(g, frente, W, H, S, luz); g.restore(); }
+}
+
+// Contorno sobre o corpo: o traço branco chapado vira um fio de vidro. Ele recebe a luz da cena (acende onde o corpo está
+// iluminado, apaga nas dobras em sombra), fica mais claro do lado da luz, projeta sombra de contato na roupa e na pele,
+// e o miolo da letra ganha um véu quase invisível, como uma lâmina de vidro. linha = tela com o contorno; miolo = a
+// palavra cheia; claro = corpo escuro pede fio claro (e corpo claro, fio escuro).
+export function fioSobreCorpo(g, cena, linha, miolo, W, H, S, luz, { claro = true, cor = null } = {}) {
+  { const [t, tg] = tela('fc-l', W, H); tg.drawImage(miolo, 0, 0); tg.globalCompositeOperation = 'source-in'; tg.fillStyle = claro ? 'rgba(255,255,255,.075)' : 'rgba(10,12,18,.07)'; tg.fillRect(0, 0, W, H); g.drawImage(t, 0, 0); }
+  const [f, fg] = tela('fc-f', W, H); fg.drawImage(linha, 0, 0); fg.globalCompositeOperation = 'source-in';
+  const R = Math.hypot(W, H) / 2, gr = fg.createLinearGradient(W / 2 + luz.x * R, H / 2 + luz.y * R, W / 2 - luz.x * R, H / 2 - luz.y * R);
+  if (cor) { gr.addColorStop(0, cor); gr.addColorStop(1, cor); }
+  else if (claro) { gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(.5, 'rgba(232,237,242,.92)'); gr.addColorStop(1, 'rgba(206,214,224,.74)'); }
+  else { gr.addColorStop(0, 'rgba(34,37,46,.9)'); gr.addColorStop(1, 'rgba(14,16,22,.96)'); }
+  fg.fillStyle = gr; fg.fillRect(0, 0, W, H);
+  if (cena && claro && !cor) { fg.globalCompositeOperation = 'source-atop'; fg.globalAlpha = .5; fg.globalCompositeOperation = 'soft-light'; const [u, ug] = tela('fc-u', W, H); ug.drawImage(desfocada(cena, W, H, 5, 'fc'), 0, 0, W, H); ug.globalCompositeOperation = 'destination-in'; ug.drawImage(linha, 0, 0); fg.drawImage(u, 0, 0); fg.globalAlpha = 1; fg.globalCompositeOperation = 'source-over'; }
+  const far = 3 * W; g.save(); g.shadowColor = 'rgba(6,8,14,.55)'; g.shadowBlur = 5 * S; g.shadowOffsetX = far - luz.x * 3 * S; g.shadowOffsetY = -luz.y * 3 * S + 1.5 * S; g.drawImage(f, -far, 0); g.restore();
+  g.drawImage(f, 0, 0);
+}
+
+// Faixa da foto com mais desenho e claridade (onde a palavra que recorta o foco tem o que mostrar), fora da cabeça.
+// alt = altura da faixa. Devolve o y do centro.
+export function faixaComDetalhe(cena, W, H, alt, { y0 = H * .06, y1 = H * .94, cabeca = null } = {}) {
+  const w = 54, h = Math.max(8, Math.round(54 * H / W));
+  try {
+    const [, g] = tela('fd', w, h); g.imageSmoothingEnabled = true; g.drawImage(cena, 0, 0, w, h); const d = g.getImageData(0, 0, w, h).data, L = (x, y) => { const i = (y * w + x) * 4; return (.299 * d[i] + .587 * d[i + 1] + .114 * d[i + 2]) / 255; };
+    const E = new Float32Array(h + 1); for (let y = 0; y < h; y++) { let e = 0; for (let x = 0; x < w; x++) { const l = L(x, y); e += (x + 1 < w ? Math.abs(L(x + 1, y) - l) : 0) + (y + 1 < h ? Math.abs(L(x, y + 1) - l) : 0) + .22 * l; } E[y + 1] = E[y] + e; }
+    let by = null, be = -1; const cy = H / h;
+    for (let y = y0; y + alt <= y1; y += cy) { if (cabeca && y < cabeca.y1 && y + alt > cabeca.y0) continue; const a = clamp(Math.round(y / cy), 0, h), b = clamp(Math.round((y + alt) / cy), 0, h), e = (E[b] - E[a]) / Math.max(1, b - a); if (e > be) { be = e; by = y + alt / 2; } }
+    return by ?? H * .62;
+  } catch (e) { return H * .62; }
+}
+
+// Palavra que recorta o foco, refeita: uma lâmina de vidro fumê na frente da foto com a palavra recortada nela.
+// Pelo vidro a cena perde foco e luz; pelo recorte das letras ela aparece nítida e na luz cheia. O vidro tem espessura:
+// a borda dele faz sombra para dentro das letras do lado da luz, e a face do corte acende do lado oposto. A lâmina é uma
+// faixa em torno da palavra e se desfaz com a distância, de modo que o resto da foto (o rosto) continua limpo.
+// g = tela com a cena; m = tela com a palavra em branco; box = caixa da palavra { x, y, w, h } (centro).
+export function vidroRecortado(g, m, W, H, S, luz, { box, desfoque = 28, escuro = .5, opac = 1, frente = null } = {}) {
+  const [n, ng] = tela('vr-n', W, H); ng.drawImage(g.canvas, 0, 0);
+  const b = box || { x: W / 2, y: H / 2, w: W * .8, h: H * .2 }, faixa = b.w > W * .6, ang = (b.rot || 0) * Math.PI / 180;
+  // força da lâmina: cheia em volta da palavra, some com a distância
+  const q = 8, [z, zg] = tela('vr-z', W / q, H / q); zg.save(); zg.translate(b.x / q, b.y / q); zg.rotate(ang);
+  const hw = (faixa ? W * 3 : b.w / 2 + b.h * .3) / q, hh = (b.h / 2 + b.h * .16) / q;
+  zg.shadowColor = '#fff'; zg.shadowBlur = Math.max(4, b.h * .5 / q); zg.fillStyle = '#fff'; for (let i = 0; i < 2; i++) zg.fillRect(-hw, -hh, 2 * hw, 2 * hh); zg.restore();
+  if (frente) { zg.shadowColor = 'transparent'; zg.fillRect(0, 0, z.width, z.height); }   // com a pessoa na frente, o fundo inteiro sai de foco (lente aberta)
+  const [t, tg] = tela('vr-t', W, H); tg.imageSmoothingEnabled = true; tg.imageSmoothingQuality = 'high';
+  // o fundo é desfocado sem a pessoa: senão o escuro do cabelo e da roupa vaza para a parede e vira uma aura em volta dela
+  if (frente) { const [f, fg] = tela('vr-f', W, H); fg.drawImage(n, 0, 0); fg.globalCompositeOperation = 'destination-out'; fg.shadowColor = '#000'; fg.shadowBlur = 10 * S; fg.drawImage(frente.canvas, 0, 0); fg.drawImage(frente.canvas, 0, 0); fg.shadowColor = 'transparent';
+    const bd = desfocada(f, W, H, clamp(desfoque / 2.3, 3, 26), 'vr'); for (let i = 0; i < 7; i++) tg.drawImage(bd, 0, 0, W, H); tg.globalCompositeOperation = 'destination-over'; tg.drawImage(desfocada(n, W, H, 26, 'vr2'), 0, 0, W, H); tg.globalCompositeOperation = 'source-over'; }
+  else tg.drawImage(desfocada(n, W, H, clamp(desfoque / 2.3, 3, 26), 'vr'), 0, 0, W, H);
+  tg.fillStyle = `rgba(9,11,16,${clamp(escuro, 0, .9)})`; tg.fillRect(0, 0, W, H);
+  { const R = Math.hypot(W, H) / 2, gr = tg.createLinearGradient(b.x + luz.x * R, b.y + luz.y * R, b.x - luz.x * R, b.y - luz.y * R); gr.addColorStop(0, 'rgba(255,255,255,.07)'); gr.addColorStop(.5, 'rgba(255,255,255,0)'); gr.addColorStop(1, 'rgba(6,8,14,.10)'); tg.fillStyle = gr; tg.fillRect(0, 0, W, H); }
+  tg.globalCompositeOperation = 'destination-in'; tg.drawImage(z, 0, 0, W, H);
+  tg.globalCompositeOperation = 'destination-out'; tg.drawImage(m, 0, 0); if (frente) tg.drawImage(frente.canvas, 0, 0); tg.globalCompositeOperation = 'source-over';
+  g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = opac; g.drawImage(t, 0, 0);
+  // fundo escuro: escurecer em volta não basta para ler a palavra, então ela acende um pouco
+  { const amb = corMedia(n, m, W, H, { fora: frente ? frente.canvas : null }), acende = amb.L < .34 ? .26 : .07; const [x, xg] = tela('vr-x', W, H); xg.drawImage(m, 0, 0); if (frente) { xg.globalCompositeOperation = 'destination-out'; xg.drawImage(frente.canvas, 0, 0); }
+    xg.globalCompositeOperation = 'source-in'; xg.fillStyle = `rgba(255,246,232,${acende})`; xg.fillRect(0, 0, W, H); g.save(); g.globalCompositeOperation = 'screen'; g.drawImage(x, 0, 0); g.restore(); }
+  // sombra da borda do vidro para dentro das letras
+  { const [e, eg] = tela('vr-e', W, H), far = 3 * W; eg.shadowColor = 'rgba(4,6,10,.62)'; eg.shadowBlur = 9 * S; eg.shadowOffsetX = far - luz.x * 6 * S; eg.shadowOffsetY = -luz.y * 6 * S + 2 * S; eg.drawImage(t, -far, 0);
+    eg.shadowColor = 'rgba(4,6,10,.5)'; eg.shadowBlur = 2 * S; eg.shadowOffsetX = far - luz.x * 1.4 * S; eg.shadowOffsetY = -luz.y * 1.4 * S + .6 * S; eg.drawImage(t, -far, 0); eg.shadowColor = 'transparent';
+    eg.globalCompositeOperation = 'destination-in'; eg.drawImage(m, 0, 0); if (frente) { eg.globalCompositeOperation = 'destination-out'; eg.drawImage(frente.canvas, 0, 0); } g.drawImage(e, 0, 0); }
+  // face do corte acesa do lado oposto ao da luz
+  { const [e, eg] = tela('vr-l', W, H), w = 1.5 * S; eg.drawImage(m, 0, 0); eg.globalCompositeOperation = 'destination-out'; eg.drawImage(m, luz.x * w, luz.y * w);
+    eg.globalCompositeOperation = 'source-in'; eg.fillStyle = 'rgba(255,255,255,.62)'; eg.fillRect(0, 0, W, H); eg.globalCompositeOperation = 'destination-in'; eg.drawImage(z, 0, 0, W, H); if (frente) { eg.globalCompositeOperation = 'destination-out'; eg.drawImage(frente.canvas, 0, 0); } g.drawImage(e, 0, 0); }
+  g.restore();
+}
+
+// ---- Etapa Objeto (Caio 21/12/2026 02:12): Triangulação refeita como lapidação ----
+// Antes: pontos brancos sorteados ligados por linhas, com brilho em volta (cara de constelação pronta). Agora o objeto é
+// lido em poucos planos grandes, como uma pedra lapidada: cada plano clareia ou escurece um nada conforme fica virado para
+// a luz da cena ou contra ela, e as arestas são fios finos. A foto continua inteira por baixo; nada de cor de fora.
+// m = máscara do objeto; e = quanto dos planos já apareceu (0..1); fios = quanto das arestas (0..1).
+function delaunay(P) {
+  const n = P.length; let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const [x, y] of P) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  const d = Math.max(x1 - x0, y1 - y0) * 10 + 10, Q = P.concat([[x0 - d, y0 - d], [x0 + d * 2, y0 - d], [x0, y0 + d * 2]]); let T = [[n, n + 1, n + 2]];
+  const circ = ([a, b, c]) => { const [ax, ay] = Q[a], [bx, by] = Q[b], [cx, cy] = Q[c], D = 2 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by)) || 1e-9;
+    const ux = ((ax * ax + ay * ay) * (by - cy) + (bx * bx + by * by) * (cy - ay) + (cx * cx + cy * cy) * (ay - by)) / D, uy = ((ax * ax + ay * ay) * (cx - bx) + (bx * bx + by * by) * (ax - cx) + (cx * cx + cy * cy) * (bx - ax)) / D; return [ux, uy, (ax - ux) ** 2 + (ay - uy) ** 2]; };
+  for (let i = 0; i < n; i++) { const [px, py] = Q[i], ruins = [], bons = [], arestas = new Map();
+    for (const t of T) { const c = t.c || (t.c = circ(t)); ((px - c[0]) ** 2 + (py - c[1]) ** 2 < c[2] ? ruins : bons).push(t); }
+    for (const t of ruins) for (const [a, b] of [[t[0], t[1]], [t[1], t[2]], [t[2], t[0]]]) { const k = a < b ? a + '_' + b : b + '_' + a; arestas.set(k, arestas.has(k) ? null : [a, b]); }
+    T = bons; for (const ab of arestas.values()) if (ab) T.push([ab[0], ab[1], i]); }
+  return T.filter(t => t[0] < n && t[1] < n && t[2] < n);
+}
+export function lapidar(g, m, W, H, S, luz, { e = 1, fios = 1, alfa = 1, evitar = null } = {}) {
+  const a = m.alfa, den = (x, y) => x >= 0 && y >= 0 && x < W && y < H && a[((y | 0) * W + (x | 0)) * 4 + 3] > 127;
+  let geo = m._lap && m._lap.W === W ? m._lap : null;
+  if (!geo) { let n = 0, sx = 0, sy = 0, x0 = W, x1 = 0, y0 = H, y1 = 0; for (let y = 0; y < H; y += 4) for (let x = 0; x < W; x += 4) if (a[(y * W + x) * 4 + 3] > 127) { n++; sx += x; sy += y; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    if (!n) return null; const d = clamp(Math.sqrt(n * 16) / 3.6, 90 * S, 280 * S), P = []; let sem = 11; const rnd = () => (sem = (sem * 16807) % 2147483647) / 2147483647;
+    for (let y = y0 + d * .5, r = 0; y < y1; y += d * .87, r++) for (let x = x0 + d * (r % 2 ? .75 : .25); x < x1; x += d) { const px = x + (rnd() - .5) * d * .5, py = y + (rnd() - .5) * d * .5; if (den(px, py) && den(px - d * .2, py) && den(px + d * .2, py) && den(px, py - d * .2) && den(px, py + d * .2)) P.push([px, py]); }
+    const B = []; for (let y = 0; y < H; y += 6) for (let x = 0; x < W; x += 6) if (den(x, y) && (!den(x - 6, y) || !den(x + 6, y) || !den(x, y - 6) || !den(x, y + 6))) B.push([x, y]);
+    for (const b of B) { let ok = true; for (const p of P) if ((p[0] - b[0]) ** 2 + (p[1] - b[1]) ** 2 < (d * .62) ** 2) { ok = false; break; } if (ok) P.push([b[0], b[1], 1]); }
+    if (P.length < 3) return null; const T = delaunay(P).filter(t => den((P[t[0]][0] + P[t[1]][0] + P[t[2]][0]) / 3, (P[t[0]][1] + P[t[1]][1] + P[t[2]][1]) / 3)).map((t, i) => ({ t, cx: (P[t[0]][0] + P[t[1]][0] + P[t[2]][0]) / 3, cy: (P[t[0]][1] + P[t[1]][1] + P[t[2]][1]) / 3, h: ((i * 2654435761) % 1000) / 1000 }));
+    geo = m._lap = { W, P, T, c: { x: sx / n, y: sy / n }, R: Math.max(x1 - x0, y1 - y0) / 2, box: { x: (x0 + x1) / 2, y: (y0 + y1) / 2, w: x1 - x0, h: y1 - y0 } }; }
+  const fora = t => evitar && t.cx > evitar.x0 && t.cx < evitar.x1 && t.cy > evitar.y0 && t.cy < evitar.y1;   // nada de plano nem fio sobre a cabeça
+  const { P, c, R } = geo, T = evitar ? geo.T.filter(t => !fora(t)) : geo.T, ordem = t => ((t.cx - c.x) * -luz.x + (t.cy - c.y) * -luz.y) / (R || 1);   // os planos nascem do lado da luz para o lado oposto
+  const [f, fg] = tela('lp-f', W, H);
+  for (const t of T) { const k = clamp((e * 2.4 - (ordem(t) + 1) * .7) / .5, 0, 1); if (k <= 0) continue; const s = clamp(((t.cx - c.x) * luz.x + (t.cy - c.y) * luz.y) / (R || 1) * 1.3 + (t.h - .5) * .7, -1, 1);
+    fg.fillStyle = s >= 0 ? `rgba(255,255,255,${.13 * s * k})` : `rgba(8,10,16,${.17 * -s * k})`; fg.beginPath(); fg.moveTo(P[t.t[0]][0], P[t.t[0]][1]); fg.lineTo(P[t.t[1]][0], P[t.t[1]][1]); fg.lineTo(P[t.t[2]][0], P[t.t[2]][1]); fg.closePath(); fg.fill(); }
+  fg.globalCompositeOperation = 'destination-in'; fg.drawImage(m.canvas, 0, 0); g.save(); g.globalAlpha = alfa; g.drawImage(f, 0, 0); g.restore();
+  if (fios > 0) { const [l, lg] = tela('lp-l', W, H), vistas = new Set(); lg.lineCap = 'round'; lg.lineWidth = 1.15 * S;
+    for (const t of T) { const k = clamp((fios * 2.4 - (ordem(t) + 1) * .7) / .5, 0, 1); if (k <= 0) continue;
+      for (const [i, j] of [[t.t[0], t.t[1]], [t.t[1], t.t[2]], [t.t[2], t.t[0]]]) { const id = i < j ? i * 4096 + j : j * 4096 + i; if (vistas.has(id)) continue; vistas.add(id); if (P[i][2] && P[j][2]) continue;   // a borda do objeto fica sem fio: quem desenha a borda é o próprio objeto
+        const nx = -(P[j][1] - P[i][1]), ny = P[j][0] - P[i][0], nn = Math.hypot(nx, ny) || 1, lit = Math.abs((nx * luz.x + ny * luz.y) / nn);
+        lg.strokeStyle = `rgba(238,242,246,${(.2 + .42 * lit) * k})`; lg.beginPath(); lg.moveTo(P[i][0], P[i][1]); lg.lineTo(P[j][0], P[j][1]); lg.stroke(); } }
+    lg.globalCompositeOperation = 'destination-in'; lg.drawImage(m.canvas, 0, 0);
+    const far = 3 * W; g.save(); g.globalAlpha = alfa; g.shadowColor = 'rgba(6,8,14,.4)'; g.shadowBlur = 2.5 * S; g.shadowOffsetX = far - luz.x * 1.2 * S; g.shadowOffsetY = -luz.y * 1.2 * S + .6 * S; g.drawImage(l, -far, 0); g.restore();
+    g.save(); g.globalAlpha = alfa; g.drawImage(l, 0, 0); g.restore(); }
+  return geo.box;
+}

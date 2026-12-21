@@ -5,7 +5,7 @@ import { contorno, janela, placar, linhaViva, FONTE_TITULO } from './titulos-mot
 // Parte de trás das receitas passa atrás da pessoa (recorte); a da frente fica por cima.
 const ease = q => { q = Math.max(0, Math.min(1, q)); return 1 - (1 - q) ** 3; };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-import { PAPEL, luzDaCena, comVolume, fioDeVidro, vidroFume, desfocada, hasteDeVidro, contaDeVidro, aroDeVidro, integrarAtras, relevo, palavraDeVidro, solido, entalhe, vidroLeitoso, sombrasDeLuz, tela as telaM } from './posts-materia.js';   // matéria e luz (Caio 20/12/2026 22:43)
+import { PAPEL, luzDaCena, comVolume, fioDeVidro, vidroFume, desfocada, hasteDeVidro, contaDeVidro, aroDeVidro, integrarAtras, relevo, palavraDeVidro, solido, entalhe, vidroLeitoso, sombrasDeLuz, naParede, fioSobreCorpo, corMedia, lugarDaPalavra, cabecaDaMascara, lapidar, tela as telaM } from './posts-materia.js';   // matéria e luz (Caio 20/12/2026 22:43)
 const suave = u => { u = Math.max(0, Math.min(1, u)); return u * u * u * (10 + u * (-15 + 6 * u)); };   // entrada macia da linha Editorial
 // Estilos refeitos com matéria e luz em 20/12/2026 (os demais seguem como estavam, um a um)
 const ATRAS_COM_LUZ = new Set(['letreiro', 'fantasma', 'papel', 'palavras', 'palco']);
@@ -55,7 +55,7 @@ export const RECEITAS = [
 export const receitaPorId = id => RECEITAS.find(r => r.id === id);
 
 // Camada nova com a geometria tirada da caixa da pessoa (bx) ou do objeto escolhido.
-export function novaReceita(id, { W, H, bx, palavra = 'NATURAL', frase = '', obj = -1, pessoa = null }) {
+export function novaReceita(id, { W, H, bx, palavra = 'NATURAL', frase = '', obj = -1, pessoa = null, cabeca = null, cena = null }) {
   const S = W / 1080, R = receitaPorId(id), base = { tipo: 'forma', forma: 'receita', receita: id, nome: R?.nome || id, texto: palavra, sub: frase, rot: 0, opac: 1, atras: [],
     cor: '#ffffff', vel: 1, qParado: .7, inicio: 0, dur: 0, atrasPessoa: !!R?.atras, contorno: false, obj };
   const topo = bx.y - bx.h / 2, ombro = topo + bx.h * .28;
@@ -86,6 +86,14 @@ export function novaReceita(id, { W, H, bx, palavra = 'NATURAL', frase = '', obj
   if ((id === 'anel' || id === 'anelCabeca') && pessoa) { const prop = g.h / g.w; let w = g.w;
     for (let i = 0; i < 4; i++) { const e = larguraDoCorpo(pessoa, W, H, g.y - w * prop * .16, g.y + w * prop * .16); if (!e) break; const need = 2 * Math.max(g.x - e.x0, e.x1 - g.x) + 110 * S; if (need <= w) break; w = Math.min(need, W * 1.5); }
     g.w = w; g.h = w * prop; }
+  // Contorno no objeto (Caio 21/12/2026 01:38): o lugar é lido na foto. A palavra nasce atravessando a borda do corpo, com
+  // perto de metade na parede e metade sobre a pessoa, no maior tamanho que couber, deitada ou em pé, e fora da cabeça.
+  if (id === 'contornoOco' && pessoa) { try {
+    const mc = document.createElement('canvas').getContext('2d'); mc.font = FONTE_TITULO(100); const T = [...String(palavra || '').trim()], ws = T.map(ch => mc.measureText(ch).width - 3), w100 = ws.reduce((a, b) => a + b, 0), cortes = [0]; ws.forEach(w => cortes.push(cortes[cortes.length - 1] + w / (w100 || 1)));
+    const story = H / W > 1.6, seguro = { x0: W * .06, x1: W * .94, y0: H * (story ? .13 : .06), y1: H * (story ? .82 : .94) };
+    const lg = w100 > 0 && lugarDaPalavra(pessoa, W, H, { prop: w100 / 72, letras: T.length, cortes, cena, uniforme: .2, pesoCruzes: .25, alvo: [.15, .7], ideal: .4, cabeca: cabeca || cabecaDaMascara(pessoa, W, H), pontas: 0, ocultas: 99, seguro, preferH: 2.2 });
+    if (lg) { g.x = lg.x; g.y = lg.y; g.vertical = lg.vertical; g.tam = lg.longo / w100 * 100; g.w = lg.vertical ? g.tam * 1.05 : lg.longo; g.h = lg.vertical ? lg.longo : g.tam * 1.05; }
+  } catch (e) { } }
   return { ...base, ...g, tam: g.tam || 100 * S };
 }
 
@@ -259,10 +267,23 @@ const DESENHOS = {
     sombrasDeLuz(fc, fa, W, H, S, luz, { altura: 1.3 }); if (b) F._box = { ...b, rot: 0 }; },
   linhaViva({ fc, F, W, H, S, s, luz }) { const [fa, fg] = telaM('lv-f', W, H), b = linhaViva(fg, { texto: F.sub || F.texto, x: F.x, y: F.y, size: F.tam, cor: F.cor && F.cor.toLowerCase() !== '#ffffff' ? F.cor : PAPEL, s, max: W * .92 });
     sombrasDeLuz(fc, fa, W, H, S, luz, { altura: .9 }); if (b) F._box = { ...b, rot: 0 }; },
-  contornoOco({ tc, fc, F, env, W, H, s }) {
-    const cx = contorno({ cheio: tc, oco: fc, texto: F.texto, x: F.x, y: F.y, size: F.tam, vertical: F.vertical !== false, corCheio: F.corCheio || '#0f1013',
-      corLinha: F.corLinha || F.cor || '#ffffff', s, max: (F.vertical !== false ? H : W) * .94 });
-    if (env.pessoa) { fc.save(); fc.globalCompositeOperation = 'destination-in'; fc.drawImage(env.pessoa.canvas, 0, 0); fc.restore(); }
+  // Refeito em 21/12/2026 (lote 3). Uma palavra só, que muda de estado na borda do corpo: na parede ela é sombra (ou luz, se
+  // a parede for escura), com a textura e a penumbra da parede; sobre o corpo ela vira um fio de vidro que recebe a luz
+  // da cena e faz sombra de contato. Os tons saem da foto: parede clara pede sombra, corpo escuro pede fio claro.
+  // Fonte, entrada letra a letra e caixa continuam as do Video Studio (titulos-motion.js não mudou).
+  contornoOco({ tc, fc, F, env, W, H, S, s, luz }) {
+    luz = luz || luzDaCena(env.cena, W, H);
+    const vert = F.vertical !== false, base = { texto: F.texto, x: F.x, y: F.y, size: F.tam, vertical: vert, s, max: (vert ? H : W) * .94 };
+    const [mk, mg] = telaM('co-m', W, H), [ok, og] = telaM('co-o', W, H), proprio = c => c && !['#0f1013', '#ffffff'].includes(String(c).toLowerCase()) ? c : null;
+    const cx = contorno({ ...base, cheio: mg, oco: null, corCheio: '#ffffff' });
+    // o contorno sai da borda da própria palavra cheia (e não do traço da fonte, que deixava riscos por dentro do M)
+    { const lw = Math.max(1.7 * S, (cx ? Math.min(cx.w, cx.h) / 1.05 : F.tam) * .0095); for (let i = 0; i < 12; i++) { const a = i * Math.PI / 6; og.drawImage(mk, Math.cos(a) * lw, Math.sin(a) * lw); } og.globalCompositeOperation = 'destination-out'; for (let i = 0; i < (s == null ? 2 : 24); i++) og.drawImage(mk, 0, 0); og.globalCompositeOperation = 'source-over'; }   // na entrada as letras ainda estão meio transparentes: tira o miolo várias vezes para não sobrar um bloco cinza
+    tc.drawImage(mk, 0, 0); naParede(tc, env.cena, F.atrasPessoa !== false ? env.pessoa : null, W, H, S, luz, { cor: proprio(F.corCheio), tom: 'rgb(20,20,24)', penumbra: .5 });   // Caio 21/12 02:12: preenchimento preto, não marrom
+    if (env.pessoa) {
+      const corpo = env.cena ? corMedia(env.cena, mk, W, H, { dentro: env.pessoa.canvas }) : { L: .2 };
+      fioSobreCorpo(fc, env.cena, ok, mk, W, H, S, luz, { claro: corpo.L < .55, cor: proprio(F.corLinha || F.cor) });
+      fc.save(); fc.globalCompositeOperation = 'destination-in'; fc.drawImage(env.pessoa.canvas, 0, 0); fc.restore();
+    }
     if (cx) F._box = { ...cx, rot: 0 };
   },
   // Refeito em 21/12/2026: vidro leitoso. O painel não é mais um bloco cinza: é vidro fosco claro, a foto continua atrás
@@ -295,22 +316,11 @@ const DESENHOS = {
     fc.font = `700 ${F.tam}px Neue, GenSans, sans-serif`; const tw = fc.measureText(TXT).width;
     F._box = { x: F.x - side * 160 * S + side * tw / 2, y: F.y - F.tam * .3, w: tw + 20 * S, h: F.tam * 2.2, rot: 0 };
   },
-  malha(o) {
-    const { fc, F, env, W, H, S, q } = o; const m = env.objeto(F.obj); if (!m) return;
-    const a = m.alfa, den = (x, y) => a[(Math.round(clamp(y, 0, H - 1)) * W + Math.round(clamp(x, 0, W - 1))) * 4 + 3] > 127;
-    let bx0 = W, by0 = H, bx1 = 0, by1 = 0; for (let y = 0; y < H; y += 4) for (let x = 0; x < W; x += 4) if (a[(y * W + x) * 4 + 3] > 127) { bx0 = Math.min(bx0, x); bx1 = Math.max(bx1, x); by0 = Math.min(by0, y); by1 = Math.max(by1, y); }
-    if (bx1 <= bx0) return; let sem = 5; const rnd = () => (sem = (sem * 16807) % 2147483647) / 2147483647;
-    const pts = []; for (let i = 0; i < 90 && pts.length < 34; i++) { const x = bx0 + rnd() * (bx1 - bx0), y = by0 + rnd() * (by1 - by0); if (den(x, y)) pts.push([x, y]); }
-    const borda = bordaPontos(m, W, H, 20); pts.push(...borda);
-    const appear = Math.min(1, q / .25), link = clamp((q - .2) / .3, 0, 1), sel = clamp((q - .45) / .15, 0, 1) * (1 - Math.max(0, (q - .9) / .1)), fade = 1 - Math.max(0, (q - .82) / .18);
-    if (sel > 0) foco(fc, m, W, H, sel, 4 * S);
-    fc.strokeStyle = `rgba(255,255,255,${.59 * fade})`; fc.lineWidth = 2 * S;
-    const nLig = Math.floor(pts.length * link);
-    for (let i = 0; i < nLig; i++) { const viz = pts.map((p, j) => [j, Math.hypot(p[0] - pts[i][0], p[1] - pts[i][1])]).filter(v => v[0] !== i).sort((u, v) => u[1] - v[1]).slice(0, 3);
-      for (const [j] of viz) { const mx = (pts[i][0] + pts[j][0]) / 2, my = (pts[i][1] + pts[j][1]) / 2; if (!den(mx, my)) continue; fc.beginPath(); fc.moveTo(...pts[i]); fc.lineTo(...pts[j]); fc.stroke(); } }
-    fc.fillStyle = `rgba(255,255,255,${.92 * fade})`; for (const [x, y] of pts.slice(0, Math.max(1, Math.floor(pts.length * appear)))) { fc.beginPath(); fc.arc(x, y, 5 * S, 0, 7); fc.fill(); }
-    if (link > 0) contornoSuave(fc, m, W, H, .82 * fade * link, 3 * S);
-    F._box = { x: (bx0 + bx1) / 2, y: (by0 + by1) / 2, w: bx1 - bx0, h: by1 - by0, rot: 0 };
+  // Refeita em 21/12/2026 (etapa Objeto): lapidação. Poucos planos grandes com a luz da cena e arestas em fio fino, no lugar
+  // dos pontos sorteados ligados por linhas brancas com brilho. A foto em volta não escurece mais.
+  malha({ fc, F, env, W, H, S, q }) {
+    const m = env.objeto(F.obj); if (!m) return; const luz = luzDaCena(env.cena, W, H), some = 1 - Math.max(0, (q - .86) / .14);
+    const b = lapidar(fc, m, W, H, S, luz, { e: clamp(q / .3, 0, 1), fios: clamp((q - .15) / .35, 0, 1), alfa: some, evitar: env.ehPessoa && env.ehPessoa(F.obj) ? (env.cabeca || cabecaDaMascara(m, W, H)) : null }); if (b) F._box = { ...b, rot: 0 };
   },
   cristal(o) { realce(o, false); },
   destaque(o) { realce(o, true); },

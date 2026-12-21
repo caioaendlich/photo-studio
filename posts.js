@@ -11,7 +11,7 @@ import { interpolate, snapshot, saveKeyframe, removeKeyframe, exportCanvasVideo,
 import { makeAnalysis, drawAnalysis, installFocusDrawing } from './posts-analysis.js';
 import { makeDiffuse, drawDiffuse } from './posts-diffuse.js';
 import { quadPoints, validQuad } from './posts-optics.js';
-import { materiaDoTexto } from './posts-materia.js';   // texto comum com a luz da cena (etapa Palavra, 21/12/2026)
+import { materiaDoTexto, naParede, vidroRecortado, luzDaCena, lugarDaPalavra, faixaComDetalhe, cabecaDaMascara } from './posts-materia.js';   // texto comum com a luz da cena (etapa Palavra, 21/12/2026)
 import { RECEITAS, receitaPorId, novaReceita, desenharReceita, ENTRADAS, aplicarEntrada } from './posts-recipes.js';
 import { LOOKS, CAMPOS_COR, AMBIENTES, FUNDOS, PLANOS, PADRAO as FUNDO_PADRAO, desenharFotoTratada } from './posts-fundo.js';
 import { fotoSemSangue } from './posts-sangue.js';   // Sangue e casquinhas do CO₂ na cor da pele ou em preto (Caio 20/12/2026)
@@ -307,6 +307,17 @@ function desenharForma(c, F, base) {
 // por um ajuste afim mais a diferença local dos pontos vizinhos, então curva junto com bochecha, nariz e queixo.
 const OVAL = [10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377, 152, 148, 176, 149, 150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109];
 const PONTOS_ANALISE = [116, 345, 206, 136, 199];
+// Caixa da cabeça na arte (pontos do rosto com folga para o cabelo; sem eles, o terço de cima da máscara da pessoa).
+function caixaCabeca() {
+  const P = rostoNaArte();
+  if (P && P.length) { let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (const [x, y] of P) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    const w = x1 - x0, h = y1 - y0; return { x0: x0 - w * .22, x1: x1 + w * .22, y0: y0 - h * .45, y1: y1 + h * .1 }; }
+  const mp = st.pessoa || st.objetos[pessoaIdx()]?.img; return mp ? cabecaDaMascara(mascara(mp), W(), H()) : null;
+}
+// Largura da palavra a 100 px e onde cada letra começa e acaba (0 a 1), para procurar o lugar dela na foto.
+function medidaDaPalavra(L) { const sc = document.createElement('canvas').getContext('2d'); sc.font = `${L.peso} 100px ${familia(L.fonte)}`; const T = [...(L.caixa ? L.texto.toUpperCase() : L.texto).split('\n')[0]];
+  const ws = T.map(ch => Math.max(1, sc.measureText(ch).width + (L.esp || 0) * 100)), w100 = ws.reduce((a, b) => a + b, 0), cortes = [0]; ws.forEach(w => cortes.push(cortes[cortes.length - 1] + w / w100)); return { w100, cortes, letras: T.length }; }
+const zonaSeguraPalavra = () => { const s = st.formato === 'story'; return { x0: W() * .06, x1: W() * .94, y0: H() * (s ? .13 : .06), y1: H() * (s ? .82 : .94) }; };
 function rostoNaArte() {
   if (!st.rosto || !st.img) return null;
   const E = enquadramento(), dw = E.dw, dh = E.dh, ox = E.x, oy = E.y;
@@ -389,7 +400,7 @@ async function obterRosto() {
 // Estilos de palavra do Video Studio (posts-recipes.js): máscara da pessoa e dos objetos enquadradas no formato atual.
 function envReceita() {
   const mp = st.pessoa || st.objetos[pessoaIdx()]?.img;
-  return { W: W(), H: H(), dur: st.motion.duration, pessoa: mp ? mascara(mp) : null,
+  return { W: W(), H: H(), dur: st.motion.duration, pessoa: mp ? mascara(mp) : null, ehPessoa: i => st.objetos[i]?.kind === 'person', cabeca: caixaCabeca(),
     objeto: i => { const o = st.objetos[i] || st.objetos.find(x => x.kind !== 'person') || st.objetos[pessoaIdx()]; const img = o?.img || mp; return img ? mascara(img) : null; } };
 }
 function caixaPessoa(m) {
@@ -634,6 +645,9 @@ function desenharMolde(c, M) {   // medidas de posts/molde_corte.py; v3: fonte, 
 function focoPorTexto(c, A) {
   const w = W(), h = H(), m = document.createElement('canvas'); m.width = w; m.height = h; const mc = m.getContext('2d');
   const mold = { ...A, cor: '#ffffff', opac: 1, sombra: 0 }; desenharTexto(mc, mold); A._box = mold._box;   // a caixa vem da cópia desenhada
+  // Lote 3 da etapa Palavra (21/12/2026): vidro fumê com a palavra recortada. Os dois modos antigos seguem iguais abaixo.
+  if (A.modoFoco === 'fume') { const fi = (A.atras || []).map(i => st.objetos[i]?.img).find(Boolean);
+    vidroRecortado(c, m, w, h, w / 1080, luzDaCena(c.canvas, w, h), { box: A._box, desfoque: A.desfoqueFoco ?? 22, escuro: A.escuroFoco ?? .42, opac: A.opac ?? 1, frente: fi ? mascara(fi) : null }); return; }
   const nitida = document.createElement('canvas'); nitida.width = w; nitida.height = h; nitida.getContext('2d').drawImage(c.canvas, 0, 0);
   const borrada = document.createElement('canvas'); borrada.width = w; borrada.height = h; const bc = borrada.getContext('2d');
   bc.filter = `blur(${A.desfoqueFoco ?? 28}px)`; bc.drawImage(nitida, -2, -2, w + 4, h + 4); bc.filter = 'none';
@@ -696,7 +710,9 @@ function render(c, { selecao = false, tempo = (st.motion.preview ? st.motion.tim
     let t; if (chave) { t = document.createElement('canvas'); t.width = W(); t.height = H(); }
     else { if (!RASCUNHO.c || RASCUNHO.c.width !== W() || RASCUNHO.c.height !== H()) { RASCUNHO.c = document.createElement('canvas'); RASCUNHO.c.width = W(); RASCUNHO.c.height = H(); } t = RASCUNHO.c; }
     const tc = t.getContext('2d'); tc.setTransform(1, 0, 0, 1, 0, 0); tc.clearRect(0, 0, W(), H()); tc.save();
-    if (A.tipo === 'molde') desenharMolde(tc, A); else if (A.tipo === 'texto') { desenharTexto(tc, A); if (A.luz !== false) {   // Caio 21/12/2026 00:58: a sombra de luz vale para todo texto, novo ou antigo; dá para desligar em Aparência
+    if (A.tipo === 'molde') desenharMolde(tc, A); else if (A.tipo === 'texto') { desenharTexto(tc, A); if (A.profundidade) {   // lote 3 (21/12/2026): a palavra é sombra ou luz na parede
+       const fi = (A.atras || []).map(i => st.objetos[i]?.img).find(Boolean); tc.restore(); tc.save(); naParede(tc, c.canvas, fi ? mascara(fi) : null, W(), H(), W() / 1080, luzDaCena(c.canvas, W(), H()), { cor: A.cor && A.cor.toLowerCase() !== GRAFITE ? A.cor : null }); }
+     else if (A.luz !== false) {   // Caio 21/12/2026 00:58: a sombra de luz vale para todo texto, novo ou antigo; dá para desligar em Aparência
        const fi = (A.atras || []).map(i => st.objetos[i]?.img).find(Boolean); tc.restore(); tc.save(); materiaDoTexto(tc, c.canvas, fi ? mascara(fi) : null, W(), H(), W() / 1080, A.cor); } } else desenharForma(tc, A, c.canvas);
     tc.restore(); tc.save();
     if (A !== L) { L._box = A._box; L._mascara = A._mascara; L._partes = A._partes; }
@@ -1057,8 +1073,10 @@ function painel() {
   }
   if (L.tipo === 'texto') {
     secao('Texto'); campo('Conteúdo (*palavra* em negrito)', 'texto', '<textarea></textarea>');
-    seletor('Efeito do texto', 'modoFoco', [['', 'Texto normal'], ['nitido', 'Foto nítida dentro das letras'], ['desfocado', 'Foto desfocada dentro das letras']]);
-    if (L.modoFoco) { faixa('Desfoque', 'desfoqueFoco', 2, 80, 1, 28); faixa('Véu claro no desfoque', 'veuFoco', 0, .6, .01, .18); faixa('Escurecer dentro das letras', 'escurecerFoco', 0, .6, .01, 0); }
+    seletor('Efeito do texto', 'modoFoco', [['', 'Texto normal'], ['nitido', 'Foto nítida dentro das letras'], ['desfocado', 'Foto desfocada dentro das letras'], ['fume', 'Fundo fora de foco, palavra nítida']]);
+    if (!L.modoFoco) marca('Palavra na parede (sombra e luz da cena)', 'profundidade', false);
+    if (L.modoFoco === 'fume') { faixa('Desfoque do fundo', 'desfoqueFoco', 2, 80, 1, 22); faixa('Escurecer o fundo', 'escuroFoco', 0, .85, .01, .42); }
+    else if (L.modoFoco) { faixa('Desfoque', 'desfoqueFoco', 2, 80, 1, 28); faixa('Véu claro no desfoque', 'veuFoco', 0, .6, .01, .18); faixa('Escurecer dentro das letras', 'escurecerFoco', 0, .6, .01, 0); }
     seletor('Fonte', 'fonte', fontes); seletor('Alinhar', 'alinhar', [['left', 'Esquerda'], ['center', 'Centro'], ['right', 'Direita']]); marca('Caixa alta', 'caixa', true);
     cor('Cor', 'cor', GRAFITE);
     secao('Tipografia'); faixa('Tamanho', 'tam', 8, 600, 1); faixa('Peso', 'peso', 100, 900, 100); faixa('Peso das *palavras*', 'pesoDestaque', 100, 900, 100);
@@ -1829,14 +1847,14 @@ $('editoriais').insertAdjacentHTML('beforeend','<button type="button" data-k="de
 // Aba Desfoques (Caio 24/11 02:18): os desfoques e vidros saem de Efeitos e ficam juntos numa aba própria.
 const DESFOQUES = ['vidroTexturizado', 'desfoqueDifuso', 'janelaRealidade', 'fronteiraFoco', 'fantasma', 'peliculaOptica', 'aguaLente'];
 for (const k of DESFOQUES) { const b = $('editoriais').querySelector(`button[data-k="${k}"]`); if (b) $('desfoques').append(b); }
-$('desfoques').insertAdjacentHTML('afterbegin', '<button type="button" data-k="textoFoco">Palavra que recorta o foco</button>');
+$('desfoques').insertAdjacentHTML('afterbegin', '<button type="button" data-k="textoFoco">Palavra que recorta o foco</button><button type="button" data-k="textoFocoFundo">Fundo fora de foco, palavra nítida</button>');
 $('desfoques').onclick = e => $('editoriais').onclick(e);
 // C66 (Caio 21/12/2026 00:09 e 00:31): o app segue a ordem de quem monta um story: Foto, Objeto, Palavra, Textura, Movimento.
 // Cada item mora numa etapa só. O que era a aba Efeitos foi distribuído; o que não for de objeto nem de palavra fica em Textura.
 { const levar = (destino, ks) => { for (const k of ks) { const b = $('editoriais').querySelector(`button[data-k="${k}"]`) || $('desfoques').querySelector(`button[data-k="${k}"]`); if (b) $(destino).append(b); } };
   levar('objetoApontar', ['mapaFacial', 'painelAnalise', 'ampliacaoSuperficie']);
   levar('objetoPecas', ['recorteOval', 'retratoInterno', 'papelRecortado', 'gota', 'serum']);
-  levar('palavraEfeitos', ['textoProfundidade', 'textoFoco']);
+  levar('palavraEfeitos', ['textoProfundidade', 'textoFoco', 'textoFocoFundo']);
   $('editoriais').querySelector('button[data-k="anelTexto"]')?.remove();   // fica um anel só: o estilo "Anel em volta" da etapa Palavra
   for (const id of ['objetoApontar', 'objetoPecas', 'palavraEfeitos']) $(id).onclick = e => $('editoriais').onclick(e);
   $('objetoApontar').onclick = e => e.target.closest('button[data-r]') ? $('receitas').onclick(e) : $('editoriais').onclick(e);
@@ -1855,7 +1873,7 @@ $('receitas').onclick = async e => {
   // sem nada selecionado, cria um texto novo com a palavra padrão TEXTO.
   const S = st.camadas[st.sel], w = TEXTUAL(S) ? palavrasDe(S) : null;
   const obj = R.objeto ? (S?.forma === 'receita' && S.obj >= 0 ? S.obj : Math.max(-1, st.objetos.findIndex(o => o.kind !== 'person'))) : -1;
-  const L = novaReceita(id, { W: W(), H: H(), bx, pessoa: envReceita().pessoa, palavra: w?.palavra || 'TEXTO', frase: S?.forma === 'receita' ? S.sub || '' : '', obj });
+  const L = novaReceita(id, { W: W(), H: H(), bx, pessoa: envReceita().pessoa, palavra: w?.palavra || 'TEXTO', frase: S?.forma === 'receita' ? S.sub || '' : '', obj, cabeca: id === 'contornoOco' ? caixaCabeca() : null, cena: cv });
   if (S?.forma === 'receita') { L.cor = S.cor || L.cor; L.vel = S.vel ?? L.vel; L.inicio = S.inicio || 0; L.dur = S.dur || 0; }
   trocarSelecao([L]); registrar(); desenhar();
 };
@@ -1867,12 +1885,39 @@ $('editoriais').onclick = async e => {
   if (button.dataset.k === 'textoProfundidade') {
     if (!st.objetos.length && st.img && !st.pessoa) await detectar();
     const pessoa = garantirPessoa();
-    st.camadas.push(caber(texto({ nome: 'Texto em profundidade', texto: palavra(), y: H() * .37, tam: 260, esp: -.04, atras: pessoa >= 0 ? [pessoa] : [] }), LIV()));
+    // Lote 3 (Caio 21/12/2026 02:12). A tinta escura de antes fica. O que muda é o lugar, lido na foto: a palavra vai atrás da
+    // pessoa quando sobra parede para ela aparecer grande e inteira; quando não sobra (close, corpo ocupando o quadro), ela
+    // vem para a frente, deitada, na área calma do corpo entre a cabeça e as mãos, com a cor tirada da roupa.
+    const Lp = texto({ nome: 'Texto em profundidade', texto: palavra(), y: H() * .37, tam: 260, esp: -.04, atras: pessoa >= 0 ? [pessoa] : [] });
+    const mp = pessoa >= 0 && st.objetos[pessoa]?.img ? mascara(st.objetos[pessoa].img) : envReceita().pessoa; let lg = null;   // a mesma máscara que esconde a palavra
+    if (mp) { const { w100, cortes, letras } = medidaDaPalavra(Lp), z = zonaSeguraPalavra(), base = { prop: w100 / 75, letras, cortes, cena: cv, orient: ['h'], seguro: z };
+      lg = lugarDaPalavra(mp, W(), H(), { ...base, alvo: [.6, .97], ideal: .86, ocultas: 0 });
+      if (lg && lg.curto < W() * .09) lg = null;
+      const tinta = r => { try { const d = ctx.getImageData(Math.round(r.x - r.longo / 2), Math.round(r.y - r.curto / 2), Math.round(r.longo), Math.round(r.curto)).data; let s = 0, n = 0; for (let k = 0; k < d.length; k += 4 * 37) { s += .299 * d[k] + .587 * d[k + 1] + .114 * d[k + 2]; n++; } return s / n / 255 < .5 ? '#edf0f2' : GRAFITE; } catch (e) { return '#edf0f2'; } };
+      if (!lg) { lg = lugarDaPalavra(mp, W(), H(), { ...base, alvo: [0, .08], ideal: 0, pontas: 0, ocultas: 99, uniforme: 9, uniformeCorpo: .07, cabeca: caixaCabeca() });
+        if (lg) { Lp.atras = []; Lp.cor = tinta(lg); } }
+      if (lg) Object.assign(Lp, { x: lg.x, y: lg.y, tam: Math.round(lg.curto / .75), rot: 0 }); }
+    st.camadas.push(lg ? Lp : caber(Lp, LIV()));
     st.sel = st.camadas.length - 1; registrar(); desenhar(); return;
   }
   if (button.dataset.k === 'textoFoco') {
     const t = ($('palavra').value || 'FOCO').trim().toUpperCase();
     const L = caber(texto({ nome: 'Palavra que recorta o foco', texto: [t, t, t].join('\n'), fonte: 'Montserrat', peso: 900, pesoDestaque: 900, tam: 420, esp: -.02, entre: .92, cor: '#ffffff', modoFoco: 'nitido', desfoqueFoco: 28, veuFoco: .18, escurecerFoco: 0 }), W() * .9);
+    st.camadas.push(L); st.sel = st.camadas.length - 1; registrar(); desenhar(); return;
+  }
+  if (button.dataset.k === 'textoFocoFundo') {
+    const t = ($('palavra').value || 'FOCO').trim().toUpperCase();
+    // Lote 3 (21/12/2026): o fundo atrás da pessoa perde foco e luz; a palavra é onde a parede continua nítida e iluminada.
+    await document.fonts.load('40px AntonF').catch(() => null);
+    if (!st.objetos.length && st.img && !st.pessoa) await detectar();
+    const pi = garantirPessoa(), mf = pi >= 0 && st.objetos[pi]?.img ? mascara(st.objetos[pi].img) : null;
+    const L = texto({ nome: 'Fundo fora de foco, palavra nítida', texto: t, fonte: 'Anton', peso: 400, pesoDestaque: 400, tam: 520, esp: .01, entre: .92, cor: '#ffffff', luz: false, modoFoco: 'fume', desfoqueFoco: 22, escuroFoco: .42, atras: pi >= 0 ? [pi] : [] });
+    let lf = null;
+    if (mf) { const { w100, cortes, letras } = medidaDaPalavra(L);
+      lf = lugarDaPalavra(mf, W(), H(), { prop: w100 / 75, letras, cortes, cena: cv, alvo: [.6, .97], ideal: .86, ocultas: 0, uniforme: .2, seguro: zonaSeguraPalavra() });
+      if (lf) Object.assign(L, { x: lf.x, y: lf.y, tam: Math.round(lf.curto / .75), rot: lf.vertical ? -90 : 0 }); }
+    if (!lf) { caber(L, W() * .9); const z = zonaSeguraPalavra(), alt = L.tam * .78, sc = document.createElement('canvas'); sc.width = W(); sc.height = H(); render(sc.getContext('2d'));
+      L.y = faixaComDetalhe(sc, W(), H(), alt, { y0: z.y0, y1: z.y1, cabeca: caixaCabeca() }); }
     st.camadas.push(L); st.sel = st.camadas.length - 1; registrar(); desenhar(); return;
   }
   if (button.dataset.k === 'fantasma') {
@@ -1896,6 +1941,17 @@ $('editoriais').onclick = async e => {
   }
   if (!isEditorialEffect(button.dataset.k)) return;
   st.camadas.unshift(forma(makeEditorialEffect(button.dataset.k, W(), H())));   // intervenção fica abaixo dos textos
+  // Lupa (etapa Objeto, 21/12/2026): nasce olhando para o ponto com mais desenho do corpo fora da cabeça (a mão, o que ela
+  // segura, a pele) e pousa na maior área livre do fundo, em vez de ampliar o meio da roupa por cima do pescoço.
+  if (button.dataset.k === 'ampliacaoSuperficie') { try { const F = st.camadas[0], mp = envReceita().pessoa;
+    if (mp) { const cab = caixaCabeca(), GW = 54, GH = Math.round(54 * H() / W()), cx = W() / GW, cy = H() / GH, t = document.createElement('canvas'); t.width = GW; t.height = GH; const g = t.getContext('2d'); g.drawImage(cv, 0, 0, GW, GH);
+      const d = g.getImageData(0, 0, GW, GH).data, Lm = i => (.299 * d[i * 4] + .587 * d[i * 4 + 1] + .114 * d[i * 4 + 2]) / 255, E = new Float32Array(GW * GH);
+      const dentro = (x, y) => { const px = Math.min(W() - 1, Math.round((x + .5) * cx)), py = Math.min(H() - 1, Math.round((y + .5) * cy)); return mp.alfa[(py * W() + px) * 4 + 3] > 127 && !(cab && px > cab.x0 && px < cab.x1 && py > cab.y0 && py < cab.y1); };
+      for (let y = 1; y < GH - 1; y++) for (let x = 1; x < GW - 1; x++) if (dentro(x, y) && dentro(x + 1, y) && dentro(x, y + 1) && dentro(x - 1, y) && dentro(x, y - 1)) E[y * GW + x] = Math.abs(Lm(y * GW + x + 1) - Lm(y * GW + x - 1)) + Math.abs(Lm((y + 1) * GW + x) - Lm((y - 1) * GW + x));
+      let bx = -1, by = -1, be = 0; for (let y = 3; y < GH - 3; y++) for (let x = 3; x < GW - 3; x++) { let s = 0; for (let v = -2; v <= 2; v++) for (let u = -2; u <= 2; u++) s += E[(y + v) * GW + x + u]; if (s > be) { be = s; bx = x; by = y; } }
+      if (bx >= 0) { F.origemX = (bx + .5) * cx; F.origemY = (by + .5) * cy; }
+      const lg = lugarDaPalavra(mp, W(), H(), { prop: 1, letras: 1, alvo: [.9, 1], ideal: 1, cabeca: cab, orient: ['h'], pontas: 0, ocultas: 99, uniforme: 9, seguro: zonaSeguraPalavra() });
+      if (lg) { const lado = Math.min(lg.curto, W() * .38); F.x = lg.x; F.y = lg.y; F.w = F.h = lado; } } } catch (err) { } }
   st.sel = 0; registrar(); desenhar();
 };
 $('elems').innerHTML = ELEMENTOS.map(([k, n, svg]) => `<button data-k="${k}" title="${n}"><svg viewBox="0 0 30 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${svg}</svg>${n}</button>`).join('');

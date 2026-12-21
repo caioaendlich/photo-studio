@@ -1,5 +1,6 @@
 import { opticsPixels, planePixels } from './posts-optics.js';
 import { liquidPixels, glassPixels, paperRelief } from './posts-materials.js';
+import { luzDaCena } from './posts-materia.js';
 // Intervenções editoriais sobre a fotografia. Sem assets gerados por IA.
 // A mesma função desenha a prévia e o PNG exportado na aba Posts e stories.
 export const EDITORIAL_EFFECTS = [
@@ -24,7 +25,7 @@ export function makeEditorialEffect(id, width, height) {
   if (!IDS.has(id)) throw new Error('Intervenção desconhecida: ' + id);
   const comum = { forma: id, tipo: 'forma', atras: [], cor: '#141518', esp: 1, opac: 1, rot: 0 };
   if (id === 'janelaRealidade') return { ...comum, nome: 'Janela de realidade', x: width * .50, y: height * .46, w: width * .55, h: height * .40, desfoque: 15, suavidade: 4, raio: 0 };
-  if (id === 'ampliacaoSuperficie') return { ...comum, nome: 'Ampliação de superfície', x: width * .68, y: height * .38, w: width * .34, h: width * .34, origemX: width * .50, origemY: height * .48, zoom: 2.2, borda: 1.5, sombra: .35, seguir: false };
+  if (id === 'ampliacaoSuperficie') return { ...comum, nome: 'Ampliação de superfície', x: width * .68, y: height * .38, w: width * .34, h: width * .34, origemX: width * .50, origemY: height * .48, zoom: 2.2, borda: 1.5, sombra: .35, seguir: false, elo: true };
   if (id === 'fronteiraFoco') return { ...comum, nome: 'Fronteira de foco', x: width * .50, y: height * .50, w: 50, h: height * 1.5, desfoque: 15, suavidade: 12, lado: 'direita' };
   if (id === 'retratoInterno') return { ...comum, nome: 'Retrato no retrato', x: width * .66, y: height * .49, w: width * .32, h: height * .36, origemX: width * .50, origemY: height * .45, zoom: 1.4, materialRetrato: 'papel', espessuraOptica: 3, borda: 3, sombra: .20, espelhar: false };
   if (id === 'papelRecortado') return { ...comum, nome: 'Papel recortado', x: width * .47, y: height * .48, w: width * .58, h: height * .42, cor: '#f1eee8', tom: 'osso', irregularidade: .08, sombra: .42, textura: .35, fibras: .6 };
@@ -310,7 +311,36 @@ function desenharSombra(c, base, F) {
   caixa(F);
 }
 // Lupa: lente de vidro que amplia um ponto escolhido (origemX/origemY) ou o que está embaixo dela (seguir).
+// Lupa refeita (etapa Objeto, Caio 21/12/2026 02:12). A lente antiga ampliava um ponto que ninguém via qual era e tinha
+// um brilho redondo pintado no canto. Agora ela conta de onde vem: um aro fino marca o ponto ampliado e um fio liga esse
+// ponto à lente, os dois no PNG. O aro da lente é vidro com a luz da cena (acende do lado da luz, escurece do outro), a
+// sombra cai no sentido contrário ao da luz e sai o brilho pintado. Vale para lupas novas (F.elo); as antigas seguem iguais.
+function desenharLupaElo(c, base, F) {
+  const r = Math.max(12, Math.min(F.w, F.h) / 2), zoom = limite(F.zoom, 1, 6), S = base.width / 1080, luz = luzDaCena(base, base.width, base.height);
+  const ox = Number.isFinite(+F.origemX) ? +F.origemX : F.x, oy = Number.isFinite(+F.origemY) ? +F.origemY : F.y, ro = r / zoom, s = limite(F.sombra ?? .35, 0, .8);
+  const fio = (tracar, lw, alfa = 1) => { c.save(); c.lineCap = 'round'; c.shadowColor = 'rgba(6,8,14,.45)'; c.shadowBlur = 4 * S; c.shadowOffsetX = -luz.x * 2 * S; c.shadowOffsetY = -luz.y * 2 * S + S; c.strokeStyle = `rgba(232,237,242,${.86 * alfa})`; c.lineWidth = lw; tracar(); c.stroke(); c.restore(); };
+  const dx = F.x - ox, dy = F.y - oy, dist = Math.hypot(dx, dy);
+  if (!F.seguir && dist > r + ro + 6 * S) { const ux = dx / dist, uy = dy / dist;
+    // o fio sai firme do ponto ampliado e se desfaz até a lente: liga os dois sem riscar a foto de ponta a ponta
+    { const x0 = ox + ux * ro, y0 = oy + uy * ro, x1 = F.x - ux * r, y1 = F.y - uy * r, gf = c.createLinearGradient(x0, y0, x1, y1); gf.addColorStop(0, 'rgba(232,237,242,.8)'); gf.addColorStop(.55, 'rgba(232,237,242,.34)'); gf.addColorStop(1, 'rgba(232,237,242,.12)');
+      c.save(); c.lineCap = 'round'; c.strokeStyle = gf; c.lineWidth = 1.2 * S; c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke(); c.restore(); }
+    fio(() => { c.beginPath(); c.arc(ox, oy, ro, 0, Math.PI * 2); }, 1.6 * S); }
+  const sx = F.seguir ? F.x : ox, sy = F.seguir ? F.y : oy;
+  c.save(); c.shadowColor = `rgba(4,6,10,${s + .1})`; c.shadowBlur = r * .3; c.shadowOffsetX = -luz.x * r * .1; c.shadowOffsetY = -luz.y * r * .1 + r * .06; c.beginPath(); c.arc(F.x, F.y, r, 0, Math.PI * 2); c.fillStyle = '#000'; c.fill(); c.restore();
+  c.save(); c.beginPath(); c.arc(F.x, F.y, r, 0, Math.PI * 2); c.clip(); c.imageSmoothingQuality = 'high'; c.drawImage(base, F.x - sx * zoom, F.y - sy * zoom, base.width * zoom, base.height * zoom);
+  // espessura do vidro: a borda escurece do lado oposto ao da luz e clareia do lado da luz
+  const g1 = c.createRadialGradient(F.x + luz.x * r * .22, F.y + luz.y * r * .22, r * .7, F.x, F.y, r); g1.addColorStop(0, 'rgba(0,0,0,0)'); g1.addColorStop(1, 'rgba(4,6,10,.3)'); c.fillStyle = g1; c.fillRect(F.x - r, F.y - r, r * 2, r * 2);
+  const g2 = c.createRadialGradient(F.x - luz.x * r * .3, F.y - luz.y * r * .3, r * .86, F.x - luz.x * r * .12, F.y - luz.y * r * .12, r * 1.06); g2.addColorStop(0, 'rgba(255,255,255,0)'); g2.addColorStop(1, 'rgba(255,255,255,.2)'); c.fillStyle = g2; c.fillRect(F.x - r, F.y - r, r * 2, r * 2);
+  c.restore();
+  const b = Math.max(1.2, limite(F.borda, 0, 8)) * S * 1.5;
+  c.save(); c.lineWidth = b; c.strokeStyle = 'rgba(226,232,238,.7)'; c.beginPath(); c.arc(F.x, F.y, r, 0, Math.PI * 2); c.stroke();
+  let gr = null; try { gr = c.createConicGradient(Math.atan2(luz.y, luz.x), F.x, F.y); for (const [u, a] of [[0, .98], [.1, .7], [.28, .12], [.5, .3], [.72, .12], [.9, .7], [1, .98]]) gr.addColorStop(u, `rgba(255,255,255,${a})`); } catch (err) { gr = 'rgba(255,255,255,.5)'; }
+  c.lineWidth = b * .45; c.strokeStyle = gr; c.beginPath(); c.arc(F.x, F.y, r - b * .15, 0, Math.PI * 2); c.stroke();
+  c.lineWidth = Math.max(1, b * .3); c.strokeStyle = 'rgba(6,8,14,.4)'; c.beginPath(); c.arc(F.x, F.y, r + b * .6, 0, Math.PI * 2); c.stroke(); c.restore();
+  F._box = { x: F.x, y: F.y, w: r * 2, h: r * 2, rot: 0 };
+}
 function desenharLupa(c, base, F) {
+  if (F.elo) return desenharLupaElo(c, base, F);
   const r = Math.max(12, Math.min(F.w, F.h) / 2), zoom = limite(F.zoom, 1, 6);
   const ox = F.seguir ? F.x : Number.isFinite(+F.origemX) ? +F.origemX : F.x, oy = F.seguir ? F.y : Number.isFinite(+F.origemY) ? +F.origemY : F.y;
   const s = limite(F.sombra ?? .35, 0, .8);
