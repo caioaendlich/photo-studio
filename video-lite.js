@@ -18,7 +18,7 @@ const $ = id => document.getElementById(id);
 /* ================= registro de diagnóstico (pedido de Caio, 02/12/2026) =================
    Cada etapa vai, na hora, para um canal reservado (ntfy.sh) que o Claude lê pelo Mac, e fica também no aparelho.
    Só dado técnico: etapa, tempo, memória, tamanho e formato do vídeo, erro. Nunca o vídeo, o nome do arquivo ou o texto da fala. */
-const VERSAO = '20261222020804', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
+const VERSAO = '20261222031557', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
 function reg(msg) {
   const l = '[' + VERSAO + ' ' + SESSAO + ' +' + ((Date.now() - T0) / 1000).toFixed(1) + 's] ' + msg; console.log(l);
   try { const a = JSON.parse(localStorage.getItem('ms-video-log') || '[]'); a.push(new Date().toISOString().slice(11, 19) + ' ' + l); localStorage.setItem('ms-video-log', JSON.stringify(a.slice(-80))); } catch {}
@@ -762,27 +762,33 @@ let pedido = 0; function pedirDesenho() { if (pedido || st.tocando) return; pedi
 
 // A luz de fundo fica sob o assunto e os títulos, sem mudar a pele.
 const planoLuz=document.createElement('canvas');
-function luzRetrato(mask){
+// Luz contínua em coordenadas do enquadramento. O recorte móvel só oculta texto.
+let chaveRetrato = '';
+function luzRetrato(){
  const w=360,h=Math.round(w*H/W);
- if(planoLuz.width!==w||planoLuz.height!==h){planoLuz.width=w;planoLuz.height=h;}
- const g=planoLuz.getContext('2d');
- g.clearRect(0,0,w,h);
- const luz=g.createRadialGradient(w*.39,h*.29,w*.03,w*.39,h*.29,w*.81);
- luz.addColorStop(0,'rgba(10,10,12,.34)');luz.addColorStop(.55,'rgba(8,9,12,.61)');luz.addColorStop(1,'rgba(6,7,9,.81)');
- g.fillStyle=luz;g.fillRect(0,0,w,h);
- g.save();g.globalCompositeOperation='destination-out';g.shadowColor='#000';g.shadowBlur=6;
- g.drawImage(mask,0,0,w,h);
- g.shadowColor='transparent';
- // Preserva o centro do retrato quando a segmentação perde a lateral do rosto.
- const abrigo=g.createRadialGradient(w*.55,h*.466,w*.26,w*.55,h*.466,w*.58);
- abrigo.addColorStop(0,'#000'); abrigo.addColorStop(.59,'rgba(0,0,0,.96)'); abrigo.addColorStop(1,'transparent');
- g.fillStyle=abrigo;g.fillRect(0,0,w,h);g.restore();
+ const x=({esquerda:.32,direita:.68})[P.story.foco]??.5;
+ const forca=({suave:.54,intensa:1})[P.story.densidade]??.8;
+ const chave=[h,x,forca].join('|');
+ if(chave!==chaveRetrato){
+   planoLuz.width=w;planoLuz.height=h;
+   const g=planoLuz.getContext('2d');
+   g.save();g.translate(w*x,h*.455);g.scale(1,Math.max(1,h/w*.89));
+   const queda=g.createRadialGradient(0,0,w*.235,0,0,w*.68);
+   for(const [d,a] of [[0,0],[.16,.015],[.37,.12],[.62,.45],[.86,.79],[1,.88]])
+     queda.addColorStop(d,'rgba(7,8,10,'+a*forca+')');
+   g.fillStyle=queda;g.fillRect(-w,-h,w*2,h*2);g.restore();
+   g.globalCompositeOperation='destination-out';
+   const janela=g.createRadialGradient(w*(x-.28),h*.23,0,w*(x-.28),h*.23,w*.56);
+   janela.addColorStop(0,'rgba(0,0,0,.41)');janela.addColorStop(1,'transparent');
+   g.fillStyle=janela;g.fillRect(0,0,w,h);
+   chaveRetrato=chave;
+ }
  ctx.drawImage(planoLuz,0,0,W,H);
 }
 function acabamentoStory(t,cs,exportando){
   const atras = cs.length ? P.textos.filter(tx => ehAtras(tx) && t >= tx.de && t < tx.ate) : []; let frente = null, mkAtual = null;
   const retrato=P.story?.retrato && cs.length;
-  const precisa=atras.length || retrato;
+  const precisa=atras.length;
   if (precisa && !seg && !segP) segmentador().then(s => s ? pedirDesenho() : status('Recorte indisponível. A prévia mostra o texto na frente.',true));
   if (!precisa || !previaLeve() || exportando) ultimaMascara = null;
   if (precisa && seg) {
@@ -795,7 +801,7 @@ function acabamentoStory(t,cs,exportando){
     mkAtual = mk;
     if (mk) frente = mkAtual = mk;
   }
-  if(retrato && frente) luzRetrato(frente);
+  if(retrato) luzRetrato();
   hits = [];
   if (P.palavras.length || P.textos.some(tx=>t>=tx.de && t<tx.ate))
     luzTipografica = luzDaCena(ctx.canvas,W,H,true);
@@ -1665,6 +1671,8 @@ function atualizarPainel() {
   else if (f === 'story') { const S = P.story || { kwEstilo: 'cena', kwMax: -1, retrato:true }, tem = P.palavras.length;
     h = `<h4>Modo story</h4><p class="nota">Em cena coloca palavras atrás da pessoa. Ajuste cada título depois da montagem.</p>
       <p class="nota">Luz de fundo</p>${chips('retrato',[[false,'Original'],[true,'Retrato']],!!S.retrato)}
+      ${S.retrato ? `<p class="nota">Foco da luz</p>${chips('foco',[['esquerda','Esquerda'],['centro','Centro'],['direita','Direita']],S.foco||'centro')}
+      <p class="nota">Sombra no fundo</p>${chips('densidade',[['suave','Suave'],['media','Média'],['intensa','Intensa']],S.densidade||'media')}` : ''}
       <p class="nota">Estilo da palavra-chave</p>${chips('kwEstilo', Object.entries(KW).map(([k, v]) => [k, v.nome]), S.kwEstilo)}
       <p class="nota">Quantas palavras-chave</p>${chips('kwMax', [[-1, 'Auto'], [0, 'Nenhuma'], [1, '1'], [2, 'Até 2'], [3, 'Até 3']], S.kwMax)}
       <button class="exp" data-b="aplicarStory" style="width:100%;justify-content:center;margin-top:10px">${ic('story')} ${tem ? 'Refazer o story' : 'Montar o story'}</button>
@@ -1768,7 +1776,7 @@ $('painel').addEventListener('click', e => {
     else if (k === 'vAuto') { PD.padrao(P).voz = { auto: v }; }
     else if (k === 'rAtivo') { if (v && !P.ritmo?.eventos?.length) PD.gerarRitmo(P, layout(), total(), pesoKW); else P.ritmo.ativo = v; } else if (k === 'rSom') P.ritmo.som = v;
     else if (k === 'dAtivo') PD.padrao(P).duck.ativo = v; else if (k === 'zonas') PD.padrao(P).zonas = v;
-    else if (k === 'retrato') { P.story=P.story||{kwEstilo:'cena',kwMax:-1};P.story.retrato=v; }
+    else if (['retrato','foco','densidade'].includes(k)) { P.story=P.story||{kwEstilo:'cena',kwMax:-1};P.story[k]=v; }
     else if (k === 'kwEstilo' || k === 'kwMax') { P.story = P.story || { kwEstilo: 'cena', kwMax: -1, retrato:true }; P.story[k] = v; if (P.palavras.length) aplicarPalavrasChave(); }
     else if (k === 'lEstilo') { P.leg.estilo = v; if (v === 'padrao') { P.leg.fonte = F_LEG; P.leg.tam = 68; P.leg.caixaAlta = false; } } else if (k === 'lppl') P.leg.ppl = v; else if (k === 'lCaixa') P.leg.caixaAlta = v; else if (k === 'modelo') st.modelo = v;
     else if (k === 'modo') { o.modo = v; o.zoom = 1; o.x = 0; o.y = 0; } else o[k] = v;
@@ -2654,7 +2662,7 @@ async function exportarAgora() {
   const e = expCalc(), t0 = performance.now(); let info = { ...e, caminho: '', som: null };
   reg('exportação: pedida ' + e.w + 'x' + e.h + ' ' + e.fps + ' qps ' + (e.bps / 1e6).toFixed(1) + ' Mbps, ' + total().toFixed(1) + ' s');
   try {
-    await carregarFontes(); if (P.story?.retrato || P.textos.some(tx => ehAtras(tx) && tx.ate > 0 && tx.de < total() && tx.de < tx.ate)) {
+    await carregarFontes(); if (P.textos.some(tx => ehAtras(tx) && tx.ate > 0 && tx.de < total() && tx.de < tx.ate)) {
       progresso('Exportando', 'Preparando o recorte da pessoa…', 0);
       if (!await segmentador()) throw new Error('Recorte indisponível. Escolha Na frente ou tente novamente.');
     }
