@@ -16,16 +16,16 @@ export function tela(k, w, h) {
 
 // De onde vem a luz da cena: o lado mais claro da imagem, puxado para cima (a luz quase sempre vem do alto).
 // x, y apontam PARA a luz; as sombras caem no sentido contrário. amb = claridade média (0 a 1).
-export function luzDaCena(cena, W, H) {
+export function luzDaCena(cena, W, H, video = false) {
   const padrao = { x: -.42, y: -.91, amb: .5 }; if (!cena) return padrao;
   try {
     const [t, g] = tela('luz', 24, 42); g.drawImage(cena, 0, 0, 24, 42); const d = g.getImageData(0, 0, 24, 42).data;
     let sx = 0, sy = 0, sw = 0, m = 0;
     for (let y = 0; y < 42; y++) for (let x = 0; x < 24; x++) { const i = (y * 24 + x) * 4, L = (.299 * d[i] + .587 * d[i + 1] + .114 * d[i + 2]) / 255, w = L * L; sx += (x / 23 - .5) * w; sy += (y / 41 - .5) * w; sw += w; m += L; }
     let dx = sw ? sx / sw : 0, dy = sw ? sy / sw : 0; const n = Math.hypot(dx, dy);
-    if (n > .012) { dx /= n; dy /= n; } else { dx = padrao.x; dy = padrao.y; }
+    if (video) { dx /= n + .095; dy /= n + .095; } else if (n > .012) { dx /= n; dy /= n; } else { dx = padrao.x; dy = padrao.y; }
     dx = dx * .55; dy = dy * .35 - .65; const k = Math.hypot(dx, dy) || 1;
-    return { x: dx / k, y: dy / k, amb: m / (24 * 42) };
+    return { x: dx / k, y: dy / k, amb: m / (24 * 42), pixels: video ? d : null };
   } catch (e) { return padrao; }
 }
 
@@ -237,6 +237,15 @@ export function sombrasDeLuz(g, face, W, H, S, luz, { altura = 1, forca = 1 } = 
 // projeta sombra na direção certa. g = tela só com o texto; frente = máscara de quem passa na frente (ou null).
 export function materiaDoTexto(g, cena, frente, W, H, S, cor = '#ffffff') {
   const luz = luzDaCena(cena, W, H); if (frente) integrarAtras(g, frente, W, H, S, luz);
+  // Filete fino no lado iluminado, oposto à sombra projetada.
+  const [b, bg] = tela('mt-borda', W, H);
+  bg.drawImage(g.canvas, 0, 0);
+  bg.globalCompositeOperation = 'destination-out';
+  bg.drawImage(g.canvas, -luz.x * S * 1.5, -luz.y * S * 1.5);
+  bg.globalCompositeOperation = 'source-in';
+  bg.fillStyle = 'rgba(255,255,255,.24)'; bg.fillRect(0,0,W,H);
+  bg.globalCompositeOperation = 'source-over';
+  g.save(); g.globalCompositeOperation='source-atop'; g.drawImage(b,0,0); g.restore();
   const [f, fg] = tela('mt-f', W, H); fg.drawImage(g.canvas, 0, 0);
   g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, W, H); g.restore();
   // tinta escura pede sombra bem mais leve que tinta clara: senão a letra parece borrada
@@ -435,4 +444,51 @@ export function lapidar(g, m, W, H, S, luz, { e = 1, fios = 1, alfa = 1, evitar 
     const far = 3 * W; g.save(); g.globalAlpha = alfa; g.shadowColor = 'rgba(6,8,14,.4)'; g.shadowBlur = 2.5 * S; g.shadowOffsetX = far - luz.x * 1.2 * S; g.shadowOffsetY = -luz.y * 1.2 * S + .6 * S; g.drawImage(l, -far, 0); g.restore();
     g.save(); g.globalAlpha = alfa; g.drawImage(l, 0, 0); g.restore(); }
   return geo.box;
+}
+
+// Uma amostra por quadro. O brilho local usa a faixa ocupada pela frase.
+export function tintaRelevo(g, txt, x, y, tamanho, cor, luz, modo, reforco = false) {
+  const tr = g.getTransform(), k = Math.hypot(tr.a,tr.b), px = tamanho*k;
+  if (!px || !txt) return;
+  const largura = g.measureText(txt).width;
+  const xc = x + (g.textAlign === 'left' ? .5 : g.textAlign === 'right' ? -.5 : 0)*largura;
+  let soma = 0, n = 0;
+  if (luz.pixels) for(let i=-5;i<=5;i++) for(let j=-1;j<=1;j++){
+    const u=xc+i*largura/11, v=y+j*tamanho*.32;
+    const a=clamp(Math.floor((tr.a*u+tr.c*v+tr.e)*24/g.canvas.width),0,23);
+    const b=clamp(Math.floor((tr.b*u+tr.d*v+tr.f)*42/g.canvas.height),0,41);
+    const f=4*(a+b*24), d=luz.pixels;
+    soma+=(d[f]*.21+d[f+1]*.72+d[f+2]*.07)/255; n++;
+  }
+  const amb=n?soma/n:luz.amb, legenda=modo==='legenda';
+  const branco=/^#(fff|ffffff)$/i.test(cor);
+  const intensidade=(modo==='suave' ? .8 : 1)*(branco?1:.65);
+  const dx=-luz.x,dy=-luz.y;
+  g.save();
+  g.fillStyle=cor;
+  // Projeção e contato. Deslocamentos do Canvas são em pixels físicos.
+  function camada(raio,dist,op){
+    g.shadowColor='rgba(5,6,9,'+op*intensidade+')';
+    g.shadowBlur=px*raio; g.shadowOffsetX=px*dx*dist; g.shadowOffsetY=px*dy*dist;
+    g.fillText(txt,x,y);
+  }
+  // Durante a entrada, preservar a curva de opacidade inclusive em letras sobrepostas.
+  const alpha=g.globalAlpha;
+  g.globalAlpha=alpha*alpha;
+  camada(.19,legenda ? .048 : .085,.21+.47*amb);
+  g.globalAlpha=alpha;
+  g.shadowColor='transparent';
+  if(legenda && branco){
+    g.globalAlpha=alpha*alpha;
+    g.lineJoin='round'; g.lineWidth=tamanho*(.015+.035*amb);
+    g.strokeStyle='rgba(8,8,10,'+(.25+.45*amb)+')'; g.strokeText(txt,x,y); g.globalAlpha=alpha;
+  }
+  if(branco){
+    const r=tamanho*.46;
+    const grad=g.createLinearGradient(xc-r*dx,y-r*dy,xc+r*dx,y+r*dy);
+    grad.addColorStop(0,'#fff'); grad.addColorStop(.48,'#fdfdfd');
+    grad.addColorStop(1,legenda?'#f5f5f5':'#e2e3e4'); g.fillStyle=grad;
+  }
+  camada(legenda ? .053 : .029,legenda ? .027 : .018,Math.min(.93,.47+.32*amb+(reforco ? .12 : 0)));
+  g.restore();
 }

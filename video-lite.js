@@ -1,3 +1,5 @@
+import { luzDaCena, tintaRelevo } from './posts-materia.js';
+let luzTipografica = {x:-.4,y:-.92,amb:.5};
 // Media Studio · Vídeo. Editor de vídeo para o celular e o Mac, sem servidor.
 // Linha do tempo com miniaturas e agulha no centro, cortar pelas bordas, dividir, velocidade, volume com fade,
 // enquadrar com o dedo (arrastar, pinça, girar), cor em WebGL (looks e 11 ajustes, funciona no iPhone),
@@ -16,7 +18,7 @@ const $ = id => document.getElementById(id);
 /* ================= registro de diagnóstico (pedido de Caio, 02/12/2026) =================
    Cada etapa vai, na hora, para um canal reservado (ntfy.sh) que o Claude lê pelo Mac, e fica também no aparelho.
    Só dado técnico: etapa, tempo, memória, tamanho e formato do vídeo, erro. Nunca o vídeo, o nome do arquivo ou o texto da fala. */
-const VERSAO = '202612211350', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
+const VERSAO = '20261222020804', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
 function reg(msg) {
   const l = '[' + VERSAO + ' ' + SESSAO + ' +' + ((Date.now() - T0) / 1000).toFixed(1) + 's] ' + msg; console.log(l);
   try { const a = JSON.parse(localStorage.getItem('ms-video-log') || '[]'); a.push(new Date().toISOString().slice(11, 19) + ' ' + l); localStorage.setItem('ms-video-log', JSON.stringify(a.slice(-80))); } catch {}
@@ -559,10 +561,78 @@ function encaixarTela() { const pv = $('prev'); if (!pv) return; const cw = pv.c
   const k = Math.min(cw / W, ch / H); tela.style.width = Math.floor(W * k) + 'px'; tela.style.height = Math.floor(H * k) + 'px'; }
 ajustarTela(1); try { new ResizeObserver(encaixarTela).observe($('prev')); } catch {}
 const gl = glc.getContext('webgl', { premultipliedAlpha: false, preserveDrawingBuffer: true, antialias: false });
+
+// Ambiente é independente do look e fica salvo no clipe. Coordenadas na mídia antes do zoom.
+const ambientes = {
+  estudio: [.5,.46,.40,.24,.48,.34,.45,.78],
+  janela: [.5,.46,.44,.24,.32,.29,.83,.14],
+  ocultar: [.5,.5,.13,.09,.85,.06,0,.50]
+};
+function novoAmbiente(modo,anterior) {
+  const [x,y,rx,ry,blur,escuro,luz,lado]=ambientes[modo];
+  const manter=anterior && modo!=='ocultar' && anterior.modo!=='ocultar';
+  return {modo,x,y,rx,ry,blur,escuro,luz,lado,...(manter?{x:anterior.x,y:anterior.y,rx:anterior.rx,ry:anterior.ry,fim:anterior.fim}:{})};
+}
+function painelAmbiente(c) {
+  const a=c.ambiente;
+  let html='<h4>Ambiente</h4>'+chips('ambModo',[['off','Original'],['estudio','Estúdio'],['janela','Luz de janela'],['ocultar','Disfarçar']],a?.modo || 'off');
+  if(!a) return html;
+  const ajuste=(k,n,min=0,max=1)=>sl('amb.'+k,n,min,max,.01,a[k]);
+  const esconder=a.modo==='ocultar';
+  html+='<p class="nota">'+(esconder?'Suaviza só a área escolhida.':'A área em foco mantém a nitidez. A luz e a sombra modelam o entorno.')+'</p>';
+  html+=ajuste('x','Horizontal')+ajuste('y','Vertical')+ajuste('rx','Raio horizontal',.03,.85)+ajuste('ry','Raio vertical',.03,.85);
+  html+=ajuste('blur','Desfoque')+ajuste('escuro','Escurecer');
+  if(!esconder)html+=ajuste('luz','Luz lateral')+ajuste('lado','Esq. → dir.');
+  html+=chips('ambMover',[[false,'Fixo'],[true,'Mover até o fim']],!!a.fim);
+  if(a.fim)html+=sl('ambFim.x','Fim horizontal',0,1,.01,a.fim.x)+sl('ambFim.y','Fim vertical',0,1,.01,a.fim.y);
+  return html;
+}
+const fundoReduzido=document.createElement('canvas');
+let texturaFundo;
+function ambienteGL(src,c,o){
+  const a=!o.semPos && c.ambiente;
+  gl.uniform1f(uni.ambModo,!a?0:a.modo==='ocultar'?3:a.modo==='janela'?2:1);
+  if(!a || !a.blur)gl.uniform1i(uni.fora,0);
+  if(!a)return;
+  const dur=c.ate!=null?(c.ate-c.de)*(c.vel||1):c.fim-c.ini;
+  const t=clamp(((o.local??c.ini)-c.ini)/Math.max(.001,dur),0,1);
+  const fim=a.fim||a;
+  gl.uniform4f(uni.foco,a.x+(fim.x-a.x)*t,a.y+(fim.y-a.y)*t,a.rx,a.ry);
+  gl.uniform4f(uni.sala,a.blur,a.escuro,a.luz,a.lado*2-1);
+  if(!a.blur)return;
+  const w=Math.min(src.width,Math.round(1080/(2+12*a.blur))),h=Math.max(1,Math.round(w*src.height/src.width));
+  if(fundoReduzido.width!==w||fundoReduzido.height!==h){fundoReduzido.width=w;fundoReduzido.height=h;}
+  const g=fundoReduzido.getContext('2d');
+  g.imageSmoothingQuality='high';g.drawImage(src,0,0,w,h);
+  gl.activeTexture(gl.TEXTURE1);
+  if(!texturaFundo){
+    texturaFundo=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,texturaFundo);
+    for(const p of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,p,gl.LINEAR);
+    for(const p of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,p,gl.CLAMP_TO_EDGE);
+  }
+  gl.bindTexture(gl.TEXTURE_2D,texturaFundo);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,fundoReduzido);
+  gl.uniform1i(uni.fora,1);gl.activeTexture(gl.TEXTURE0);
+}
+
 const VS = `attribute vec2 a;uniform mat3 m;varying vec2 uv;varying vec2 sc;void main(){vec3 p=m*vec3(a,1.);gl_Position=vec4(p.xy,0.,1.);uv=a;sc=p.xy*.5+.5;}`;
-const FS = `precision mediump float;uniform sampler2D tx;uniform vec2 px;uniform float br,co,sa,te,ti,sh,hi,fa,vi,ni,so,sol,al;varying vec2 uv;varying vec2 sc;
+const FS = `precision mediump float;uniform sampler2D tx,fora;uniform vec4 foco,sala;uniform float ambModo;uniform vec2 px;uniform float br,co,sa,te,ti,sh,hi,fa,vi,ni,so,sol,al;varying vec2 uv;varying vec2 sc;
 float lum(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}
 void main(){vec3 c=texture2D(tx,uv).rgb;
+float fundo=0.;vec2 delta=uv-foco.xy;
+if(ambModo>.5){
+ vec2 msk=abs(delta/foco.zw);
+ float d=ambModo>2.5?length(msk):mix(max(msk.x,msk.y),length(msk),.34);
+ fundo=ambModo>2.5?1.-smoothstep(.58,1.34,d):smoothstep(.68,1.75,d);
+ if(sala.x>0. && fundo>.001){
+  vec2 r=vec2(1.,px.y/px.x)*(.002+.019*sala.x)*(.55+.45*fundo);
+  vec3 b=texture2D(fora,uv).rgb*4.;
+  b+=2.*(texture2D(fora,uv+r*vec2(1.,0.)).rgb+texture2D(fora,uv-r*vec2(1.,0.)).rgb
+       +texture2D(fora,uv+r*vec2(0.,1.)).rgb+texture2D(fora,uv-r*vec2(0.,1.)).rgb);
+  b+=texture2D(fora,uv+r).rgb+texture2D(fora,uv-r).rgb+texture2D(fora,uv+vec2(r.x,-r.y)).rgb+texture2D(fora,uv+vec2(-r.x,r.y)).rgb;
+  c=mix(c,b/16.,fundo*smoothstep(0.,.24,sala.x));
+ }
+}
 if(ni>0.||so>0.){vec3 b1=(texture2D(tx,uv+vec2(px.x,0.)).rgb+texture2D(tx,uv-vec2(px.x,0.)).rgb+texture2D(tx,uv+vec2(0.,px.y)).rgb+texture2D(tx,uv-vec2(0.,px.y)).rgb)*.25;
  c=c+(c-b1)*ni*1.8;
  if(so>0.){vec2 r=px*4.;vec3 b2=(texture2D(tx,uv+vec2(r.x,r.y)).rgb+texture2D(tx,uv-vec2(r.x,r.y)).rgb+texture2D(tx,uv+vec2(r.x,-r.y)).rgb+texture2D(tx,uv+vec2(-r.x,r.y)).rgb+b1*4.)*.125;
@@ -572,6 +642,23 @@ c+=br*.28;c=(c-.5)*(1.+co)+.5;L=lum(c);c=mix(vec3(L),c,1.+sa);
 c.r+=te*.11;c.b-=te*.11;c.g-=ti*.08;c=mix(c,vec3(.1)+c*.86,fa);
 if(sol>0.){float Ls=lum(c);vec3 q=c*vec3(.92+.09*Ls,.99-.018*Ls,1.06-.117*Ls);vec3 k=clamp(q,0.,1.);q=k*k*(3.-2.*k)*.6+k*.4;float dd=sc.x*.574+(1.-sc.y)*.819;float g=smoothstep(0.,1.,clamp(1.-abs(dd-.6965)/.45,0.,1.));q*=(.70+.30*g)*(vec3(1.,1.,1.)+.22*g*vec3(1.2,.95,.7));q.r*=1.-.06*(1.-g);q.b*=1.+.04*(1.-g);float Lq=lum(q);q=mix(vec3(Lq),q,.82);c=mix(c,q,sol);}
 float d=distance(sc,vec2(.5));c*=1.-vi*.75*smoothstep(.25,.85,d);
+if(ambModo>.5){
+ float feixe=delta.x*sala.w-delta.y*.48;
+ float faixaLuz=smoothstep(-.25,-.04,feixe)*(1.-smoothstep(.16,.36,feixe));
+ float sombra=sala.y*fundo;
+ if(ambModo>1.5 && ambModo<2.5) sombra=sombra*(1.-.4*sala.z)+sala.z*(1.-faixaLuz)*(.08+.47*fundo);
+ c=mix(c,vec3(lum(c)),.38*sombra)*exp2(-1.85*sombra);
+ if(ambModo<2.5){
+  float lado=sala.w;
+  float faixa=feixe;
+  float janela=faixaLuz;
+  vec2 q=delta-vec2(.32*lado,-.16);
+  float luz=ambModo>1.5?janela:exp(-dot(q,q)*8.);
+  float key=sala.z*luz;
+  c+=key*vec3(.53,.505,.475)*c*(1.-clamp(c,0.,1.));
+  c*=1.-sala.z*.33*smoothstep(.02,.45,-faixa)*(.2+.8*fundo);
+ }
+}
 gl_FragColor=vec4(clamp(c,0.,1.),al);}`;
 let prog = null, uni = {}, tex = null;
 if (gl) {
@@ -579,7 +666,7 @@ if (gl) {
   prog = gl.createProgram(); gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(prog); gl.useProgram(prog);
   const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
   const a = gl.getAttribLocation(prog, 'a'); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
-  for (const n of ['m', 'tx', 'px', 'al', ...Object.keys(ZERO)]) uni[n] = gl.getUniformLocation(prog, n);
+  for (const n of ['m', 'tx', 'px', 'al', 'fora','ambModo','foco','sala', ...Object.keys(ZERO)]) uni[n] = gl.getUniformLocation(prog, n);
   tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
   for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
   gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
@@ -605,6 +692,7 @@ function pintarCamada(src, c, o) { // o: {dx, dy, esc, alfa, adj, modoForcado}
   gl.uniformMatrix3fv(uni.m, false, matriz(cx, cy, dw, dh, (o.semPos ? 0 : c.rot) * Math.PI / 180));
   gl.uniform2f(uni.px, 1 / vw, 1 / vh); gl.uniform1f(uni.al, o.alfa ?? 1);
   const a = o.adj || c.adj; for (const k in ZERO) gl.uniform1f(uni[k], a[k] || 0);
+  ambienteGL(src,c,o);
   if (o.recorte) { const [rx, ry, rw, rh] = o.recorte; gl.enable(gl.SCISSOR_TEST);   // só desenha dentro do retângulo (coordenadas do quadro)
     gl.scissor(Math.round(rx * ES), Math.round((H - ry - rh) * ES), Math.max(0, Math.round(rw * ES)), Math.max(0, Math.round(rh * ES))); }
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
@@ -645,15 +733,15 @@ function desenhar(t = st.t, exportando = false) {
         else if (tr.tipo === 'fatias') {   // três faixas do próximo take entram alternando de cima e de baixo, uma depois da outra
           if (ehB) { const n = 3, fw = W / n, pr = tr.pr ?? p;
             for (let i = 0; i < n; i++) { const e = ease(clamp((pr - i * .14) / .72, 0, 1)), dir = i % 2 ? -1 : 1;
-              const ob = { dy: dir * (1 - e) * H, recorte: [i * fw, 0, fw + 1, H] }; const z = PD.zoomRitmo(P, l, t) * PD.zoomManual(l,t); if (z !== 1) ob.esc = z; pintarClipe(l.c, src, ob); }
+              const ob = { dy: dir * (1 - e) * H, recorte: [i * fw, 0, fw + 1, H] }; const z = PD.zoomRitmo(P, l, t) * PD.zoomManual(l,t); if (z !== 1) ob.esc = z; pintarClipe(l.c, src, {...ob,local:l.local}); }
             return; } }
         else if (tr.tipo === 'abrir') {   // a tela se abre do meio para cima e para baixo mostrando o próximo take
           if (ehB) { const h2 = H * p; o = { esc: 1.1 - .1 * p, recorte: [0, (H - h2) / 2, W, h2] }; borda = { linha: [(H - h2) / 2, (H + h2) / 2], a: 1 - p }; } }
       }
       { const z = (l.i === 0 ? PD.zoomGancho(P, layout(), t) : 1) * PD.zoomRitmo(P, l, t) * PD.zoomManual(l,t); if (z !== 1) o = { ...o, esc: (o.esc || 1) * z, dy: (o.dy || 0) + (z - 1) * H * .18 }; }   // gancho e ritmo: aproxima mirando o terço de cima (rosto)
-      pintarClipe(l.c, src, o);
+      pintarClipe(l.c, src, {...o,local:l.local});
     });
-    brollsEm(t).forEach((l, k) => { const v = fonteDe(l.c.id); if (!v || v.readyState < 2) return; const src = quadroDe(v, 2 + (k % 2), maxLado); if (src) pintarClipe(l.c, src, { alfa: alfaBroll(l.c, t) }); });
+    brollsEm(t).forEach((l, k) => { const v = fonteDe(l.c.id); if (!v || v.readyState < 2) return; const src = quadroDe(v, 2 + (k % 2), maxLado); if (src) pintarClipe(l.c, src, { local:l.local, alfa: alfaBroll(l.c, t) }); });
     ctx.drawImage(glc, 0, 0, W, H);
     borrarOlhos(t, cs);
     if (veu) { ctx.fillStyle = `rgba(${veu.cor},${veu.a})`; ctx.fillRect(0, 0, W, H); }
@@ -661,34 +749,7 @@ function desenhar(t = st.t, exportando = false) {
       if (borda.r) ctx.strokeRect(...borda.r); else { ctx.beginPath(); ctx.moveTo(0, borda.linha[0]); ctx.lineTo(W, borda.linha[0]); ctx.moveTo(0, borda.linha[1]); ctx.lineTo(W, borda.linha[1]); ctx.stroke(); } ctx.restore(); }
   } else { ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H); cs.forEach(l => { const v = fonteDe(l.c.id); if (v && v.videoWidth) { const s = Math.max(W / v.videoWidth, H / v.videoHeight) * l.c.zoom * PD.zoomManual(l,t); ctx.drawImage(v, W / 2 + l.c.x * W - v.videoWidth * s / 2, H / 2 + l.c.y * H - v.videoHeight * s / 2, v.videoWidth * s, v.videoHeight * s); } }); }
   if (!cs.length) { ctx.fillStyle = '#0b0c0b'; ctx.fillRect(0, 0, W, H); }
-  const atras = cs.length ? P.textos.filter(tx => ehAtras(tx) && t >= tx.de && t < tx.ate) : []; let frente = null, mkAtual = null;
-  if (atras.length && !seg && !segP) segmentador().then(s => s ? pedirDesenho() : status('Recorte indisponível. A prévia mostra o texto na frente.',true));
-  if (!atras.length || !previaLeve() || exportando) ultimaMascara = null;
-  if (atras.length && seg) {
-    // Só reaproveita durante reprodução contínua, nunca através de um corte.
-    const cena = [...cs, ...brollsEm(t)].map(l => l.c.id).join('|');
-    const repetir = ultimaMascara && quadroRecortado && ultimaMascara.cena === cena &&
-      t >= ultimaMascara.t && t - ultimaMascara.t < .099;
-    const mk = repetir ? mascC : mascaraDe(tela, 192, Math.round(192 * H / W), exportando);
-    if (!repetir && mk && previaLeve() && !exportando) ultimaMascara = { cena, t };
-    mkAtual = mk;
-    if (mk) { if (fgC.width !== tela.width || fgC.height !== tela.height) { fgC.width = tela.width; fgC.height = tela.height; }
-      fgG.globalCompositeOperation = 'copy'; fgG.drawImage(tela, 0, 0); fgG.globalCompositeOperation = 'destination-in'; fgG.drawImage(mk, 0, 0, fgC.width, fgC.height); fgG.globalCompositeOperation = 'source-over'; frente = fgC; } }
-  hits = [];
-  if (frente) { P.textos.forEach((tx, i) => { if (ehAtras(tx) && t >= tx.de && t < tx.ate) desenharTexto(tx, t, i); }); ctx.drawImage(frente, 0, 0, W, H);
-    P.textos.forEach(tx => { if (tx.estilo === 'oco' && t >= tx.de && t < tx.ate) { const [oc, og] = TM.rascunho('ocoVideo', W, H); ocoTexto(tx, t, null, og);
-      og.globalCompositeOperation = 'destination-in'; og.drawImage(mkAtual, 0, 0, W, H); og.globalCompositeOperation = 'source-over'; ctx.drawImage(oc, 0, 0); } }); }
-  P.textos.forEach((tx,i) => {
-    if ((frente && ehAtras(tx)) || t < tx.de || t >= tx.ate) return;
-    if (!tx.poligono?.length) return desenharTexto(tx,t,i);
-    ctx.save();
-    ctx.beginPath(); ctx.rect(0,0,W,H); ctx.closePath();
-    tx.poligono.forEach(([x,y],k) => k ? ctx.lineTo(x*W,y*H) : ctx.moveTo(x*W,y*H));
-    ctx.closePath(); ctx.clip('evenodd');
-    desenharTexto(tx,t,i);
-    ctx.restore();
-  });
-  desenharLegenda(t);
+  acabamentoStory(t,cs,exportando);
   if (!exportando && P.padrao?.zonas && P.formato === '9:16') PD.desenharZonas(ctx, W, H);
   if (!exportando && st.compGuia && Date.now() < st.compGuia.ate) desenharGuias(ctx, st.compGuia.regra, W, H, .85, st.compGuia.alvo);
   if (!exportando && st.guias) { ctx.save(); ctx.strokeStyle = '#ff4fd8'; ctx.lineWidth = 3; ctx.setLineDash([18, 14]);
@@ -699,21 +760,73 @@ function desenhar(t = st.t, exportando = false) {
 }
 let pedido = 0; function pedirDesenho() { if (pedido || st.tocando) return; pedido = requestAnimationFrame(() => { pedido = 0; desenhar(); }); }
 
+// A luz de fundo fica sob o assunto e os títulos, sem mudar a pele.
+const planoLuz=document.createElement('canvas');
+function luzRetrato(mask){
+ const w=360,h=Math.round(w*H/W);
+ if(planoLuz.width!==w||planoLuz.height!==h){planoLuz.width=w;planoLuz.height=h;}
+ const g=planoLuz.getContext('2d');
+ g.clearRect(0,0,w,h);
+ const luz=g.createRadialGradient(w*.39,h*.29,w*.03,w*.39,h*.29,w*.81);
+ luz.addColorStop(0,'rgba(10,10,12,.34)');luz.addColorStop(.55,'rgba(8,9,12,.61)');luz.addColorStop(1,'rgba(6,7,9,.81)');
+ g.fillStyle=luz;g.fillRect(0,0,w,h);
+ g.save();g.globalCompositeOperation='destination-out';g.shadowColor='#000';g.shadowBlur=6;
+ g.drawImage(mask,0,0,w,h);
+ g.shadowColor='transparent';
+ // Preserva o centro do retrato quando a segmentação perde a lateral do rosto.
+ const abrigo=g.createRadialGradient(w*.55,h*.466,w*.26,w*.55,h*.466,w*.58);
+ abrigo.addColorStop(0,'#000'); abrigo.addColorStop(.59,'rgba(0,0,0,.96)'); abrigo.addColorStop(1,'transparent');
+ g.fillStyle=abrigo;g.fillRect(0,0,w,h);g.restore();
+ ctx.drawImage(planoLuz,0,0,W,H);
+}
+function acabamentoStory(t,cs,exportando){
+  const atras = cs.length ? P.textos.filter(tx => ehAtras(tx) && t >= tx.de && t < tx.ate) : []; let frente = null, mkAtual = null;
+  const retrato=P.story?.retrato && cs.length;
+  const precisa=atras.length || retrato;
+  if (precisa && !seg && !segP) segmentador().then(s => s ? pedirDesenho() : status('Recorte indisponível. A prévia mostra o texto na frente.',true));
+  if (!precisa || !previaLeve() || exportando) ultimaMascara = null;
+  if (precisa && seg) {
+    // Só reaproveita durante reprodução contínua, nunca através de um corte.
+    const cena = [...cs, ...brollsEm(t)].map(l => l.c.id).join('|');
+    const repetir = ultimaMascara && quadroRecortado && ultimaMascara.cena === cena &&
+      t >= ultimaMascara.t && t - ultimaMascara.t < .099;
+    const mk = repetir ? mascC : mascaraDe(tela, 192, Math.round(192 * H / W), exportando);
+    if (!repetir && mk && previaLeve() && !exportando) ultimaMascara = { cena, t };
+    mkAtual = mk;
+    if (mk) frente = mkAtual = mk;
+  }
+  if(retrato && frente) luzRetrato(frente);
+  hits = [];
+  if (P.palavras.length || P.textos.some(tx=>t>=tx.de && t<tx.ate))
+    luzTipografica = luzDaCena(ctx.canvas,W,H,true);
+  if (frente) {
+    P.textos.forEach((tx,i) => {
+      if (ehAtras(tx) && t>=tx.de && t<tx.ate) textoEmPlano(tx,t,i,frente);
+    });
+    P.textos.forEach(tx => { if (tx.estilo === 'oco' && t >= tx.de && t < tx.ate) { const [oc, og] = TM.rascunho('ocoVideo', W, H); ocoTexto(tx, t, null, og);
+      og.globalCompositeOperation = 'destination-in'; og.drawImage(mkAtual, 0, 0, W, H); og.globalCompositeOperation = 'source-over'; ctx.drawImage(oc, 0, 0); } }); }
+  P.textos.forEach((tx,i) => {
+    if ((frente && ehAtras(tx)) || t < tx.de || t >= tx.ate) return;
+    if (!tx.poligono?.length) return desenharTexto(tx,t,i);
+    textoEmPlano(tx,t,i,null);
+  });
+  desenharLegenda(t);
+}
 function fonteCss(i, tam) { const [f, p] = FONTES[i] || FONTES[0]; return `${p} ${tam}px "${f}", "Helvetica Neue", Arial, sans-serif`; }
-function quebrar(texto, max) {
+function quebrar(texto, max, g=ctx) {
   const linhas = [];
   for (const par of texto.split('\n')) { let l = '';
-    for (const p of par.split(/\s+/).filter(Boolean)) { const tt = l ? l + ' ' + p : p; if (ctx.measureText(tt).width > max && l) { linhas.push(l); l = p; } else l = tt; }
+    for (const p of par.split(/\s+/).filter(Boolean)) { const tt = l ? l + ' ' + p : p; if (g.measureText(tt).width > max && l) { linhas.push(l); l = p; } else l = tt; }
     linhas.push(l); }
   return linhas;
 }
-function rr(x, y, w, h, r) { ctx.beginPath(); if (ctx.roundRect) ctx.roundRect(x, y, w, h, r); else { ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); } ctx.fill(); }
+function rr(x, y, w, h, r, g=ctx) { g.beginPath(); if (g.roundRect) g.roundRect(x, y, w, h, r); else { g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); } g.fill(); }
 // Contorno no objeto: parte cheia atrás da pessoa, contorno oco por cima dela (o contorno é mascarado por quem chama).
 function ocoTexto(tx, t, cheio, oco) {
   const texto = (tx.caixaAlta ? tx.texto.toUpperCase() : tx.texto).replace(/\s*\n\s*/g, ' '), vertical = tx.vertical !== false;
   return TM.contorno({ cheio, oco, texto, x: tx.x * W, y: tx.y * H, size: tx.tam * 1.6, vertical, corCheio: tx.cor, corLinha: tx.cor2 || '#ffffff', s: Math.max(0, t - tx.de), max: (vertical ? H : W) * .94 });
 }
-function desenharTexto(tx, t, i) {
+function desenharTexto(tx, t, i, ctx = tela.getContext("2d")) {
   if (tx.estilo === 'oco' || tx.estilo === 'janela') {   // títulos de movimento do Video Studio; saída suave pelo mesmo 'sumir'
     ctx.save(); if (tx.saida === 'sumir') ctx.globalAlpha = clamp((tx.ate - t) / .3, 0, 1);
     const b = tx.estilo === 'oco' ? ocoTexto(tx, t, ctx, null)
@@ -743,7 +856,7 @@ function desenharTexto(tx, t, i) {
   let texto = tx.caixaAlta ? tx.texto.toUpperCase() : tx.texto;
   ctx.save(); let tam = tx.tam; ctx.font = fonteCss(tx.fonte, tam);
   if (tx.caber) { const maior = Math.max(...texto.split(/\s+/).map(p => ctx.measureText(p).width)); if (maior > W * tx.larg) { tam = tam * W * tx.larg / maior; ctx.font = fonteCss(tx.fonte, tam); } }
-  const linhas = quebrar(texto, W * tx.larg), lh = tam * (tx.fonte === F_SIXCAPS ? 1.0 : 1.15);
+  const linhas = quebrar(texto, W * tx.larg, ctx), lh = tam * (tx.fonte === F_SIXCAPS ? 1.0 : 1.08);
   const larg = Math.max(1, ...linhas.map(l => ctx.measureText(l).width)), alt = linhas.length * lh;
   const cx = tx.x * W, cy = tx.y * H, rot = tx.rot * Math.PI / 180;
   hits.push({ id: tx.id, cx, cy, rot, w: larg, h: alt });
@@ -758,10 +871,10 @@ function desenharTexto(tx, t, i) {
     if (!vis) return;
     const x0 = tx.alinh === 'left' ? -larg / 2 : tx.alinh === 'right' ? larg / 2 - w : -w / 2;
     if (tx.estilo.startsWith('caixa')) { ctx.fillStyle = tx.estilo === 'caixa' ? 'rgba(0,0,0,.62)' : tx.estilo === 'caixaClara' ? 'rgba(255,255,255,.92)' : tx.cor2;
-      const pad = tx.tam * .28; rr(x0 - pad, y - lh / 2 + tx.tam * .04, w + pad * 2, lh - tx.tam * .02, tx.tam * .22); }
+      const pad = tx.tam * .28; rr(x0 - pad, y - lh / 2 + tx.tam * .04, w + pad * 2, lh - tx.tam * .02, tx.tam * .22, ctx); }
     ctx.fillStyle = tx.cor;
-    if (tx.estilo === 'suave') { ctx.shadowColor = 'rgba(0,0,0,.38)'; ctx.shadowBlur = (previaLeve() ? ES : 1) * tam * .3; ctx.shadowOffsetY = tam * .03; }
-    if (tx.estilo === 'sombra') { ctx.shadowColor = 'rgba(0,0,0,.55)'; ctx.shadowBlur = (previaLeve() ? ES : 1) * tx.tam * .22; ctx.shadowOffsetY = tx.tam * .04; }
+    if (tx.estilo === 'suave' || tx.estilo === 'sombra')
+      return tintaRelevo(ctx,vis,ax,y,tam,tx.cor,luzTipografica,tx.estilo);
     if (tx.estilo === 'contorno') { ctx.lineJoin = 'round'; ctx.lineWidth = tx.tam * .16; ctx.strokeStyle = tx.cor2; ctx.strokeText(vis, ax, y); }
     ctx.fillText(vis, ax, y); ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
   });
@@ -779,7 +892,7 @@ function gruposPadrao() { // uma linha, até 5 palavras e 26 caracteres, troca s
   const lim = w => w.w.toLocaleLowerCase('pt-BR').replace(/[^\p{L}]/gu, '');
   W_.forEach((w, i) => {
     const ant = W_[i - 1], txt = g ? g.ps.map(p => p.w).join(' ') + ' ' + w.w : w.w;
-    const quebra = !colado(ant, w) && (!g || g.ps.length >= 5 || txt.length > 26 || (ant && w.de - ant.ate >= .25) || (ant && /[.!?…,;:]$/.test(ant.w)));
+    const quebra = w.novaLinha || !colado(ant, w) && (!g || g.ps.length >= 5 || txt.length > 26 || (ant && w.de - ant.ate >= .25) || (ant && /[.!?…,;:]$/.test(ant.w)));
     if (quebra && g && g.ps.length > 1 && LIGA.has(lim(g.ps[g.ps.length - 1]))) { // artigo, preposição e conjunção vão com a palavra seguinte
       const soltas = []; while (g.ps.length > 1 && LIGA.has(lim(g.ps[g.ps.length - 1]))) soltas.unshift(g.ps.pop());
       g = { ps: [...soltas, w], i0: i - soltas.length }; G.push(g); return; }
@@ -804,13 +917,13 @@ function desenharLegenda(t) {
   if (!P.palavras.length) return;
   const g = grupos().find(g => t >= g.de && t < g.ate); if (!g) return;
   if (P.leg.estilo === 'padrao') return legendaPadrao(g);
-  const L = P.leg, ed = L.estilo === 'editorial', fi = ed ? 8 : L.fonte, tam = L.tam;
+  const L = P.leg, ed = L.estilo === 'editorial', fi = ed ? 6 : L.fonte, tam = L.tam;
   ctx.save(); ctx.font = fonteCss(fi, tam); ctx.textBaseline = 'middle';
-  const sep = ctx.measureText(' ').width + (L.estilo === 'reels' || L.estilo === 'karaoke' ? tam * .2 : L.estilo === 'caixa' ? tam * .3 : 0), palavras = g.ps.map(w => ({ ...w, s: L.caixaAlta && !ed ? w.w.toUpperCase() : w.w }));
+  const sep = ctx.measureText(' ').width + (L.estilo === 'reels' || L.estilo === 'karaoke' ? tam * .2 : L.estilo === 'caixa' ? tam * .3 : 0), palavras = g.ps.map(w => ({ ...w, s: L.caixaAlta ? w.w.toUpperCase() : w.w }));
   palavras.forEach(w => w.lw = ctx.measureText(w.s).width);
   const linhas = [[]]; let lw = 0; const max = W * .84;
   for (const w of palavras) { if (lw && lw + sep + w.lw > max) { linhas.push([]); lw = 0; } linhas[linhas.length - 1].push(w); lw += (lw ? sep : 0) + w.lw; }
-  const lh = tam * 1.22, y0 = L.y * H - (linhas.length - 1) * lh / 2, entra = clamp((t - g.de) / .12, 0, 1);
+  const lh = tam * 1.10, y0 = L.y * H - (linhas.length - 1) * lh / 2, entra = clamp((t - g.de) / .12, 0, 1);
   ctx.translate(W / 2, y0); const esc = .9 + .1 * entra; ctx.scale(esc, esc); ctx.globalAlpha = entra;
   linhas.forEach((ln, k) => {
     const tot = ln.reduce((s, w) => s + w.lw, 0) + sep * (ln.length - 1); let x = -tot / 2; const y = k * lh;
@@ -821,22 +934,22 @@ function desenharLegenda(t) {
       else if (L.estilo === 'caixa') { ctx.textAlign = 'center'; if (ativa) { ctx.fillStyle = L.corAtiva; rr(-w.lw / 2 - tam * .18, -tam * .62, w.lw + tam * .36, tam * 1.2, tam * .2); }
         ctx.shadowColor = ativa ? 'transparent' : 'rgba(0,0,0,.6)'; ctx.shadowBlur = (previaLeve() ? ES : 1) * tam * .2; ctx.fillStyle = ativa ? '#111' : L.cor; ctx.fillText(w.s, 0, 0); }
       else if (L.estilo === 'karaoke') { ctx.textAlign = 'center'; ctx.lineJoin = 'round'; ctx.lineWidth = tam * .14; ctx.strokeStyle = 'rgba(0,0,0,.85)'; ctx.strokeText(w.s, 0, 0); ctx.fillStyle = dita ? L.corAtiva : L.cor; ctx.fillText(w.s, 0, 0); }
-      else { ctx.textAlign = 'center'; ctx.shadowColor = 'rgba(0,0,0,.65)'; ctx.shadowBlur = (previaLeve() ? ES : 1) * tam * .25; ctx.globalAlpha *= L.estilo === 'limpa' && !dita ? .45 : 1; ctx.fillStyle = L.cor; ctx.fillText(w.s, 0, 0); }
+      else { ctx.textAlign='center'; ctx.globalAlpha *= L.estilo === 'limpa' && !dita ? .45 : 1;
+        tintaRelevo(ctx,w.s,0,0,tam,L.cor || '#fff',luzTipografica,'legenda'); }
       ctx.restore(); x += w.lw + sep;
     }
   });
   ctx.restore();
 }
 
-function legendaPadrao(g) { // padroes/legenda.json: Noto Sans ExtraCondensed Black 68 px em 1080, branca, contorno preto 60% de 3 px, uma linha
+function legendaPadrao(g) { // padroes/legenda.json: Noto Sans ExtraCondensed Black 68 px em 1080, branca, contato adaptativo, uma linha
   const L = P.leg, k = W / 1080, texto = g.ps.map(w => w.w).join(' ');
   const c = camadas(g.de + .01)[0]?.c, y = (c && c.legY != null && !L.yManual ? c.legY : L.y) * H, sombra = c && c.legSombra;
-  let tam = L.tam * k; ctx.save(); ctx.font = fonteCss(F_LEG, tam);
-  const larg = ctx.measureText(texto).width; if (larg > W * .7) { tam *= W * .7 / larg; ctx.font = fonteCss(F_LEG, tam); }
+  let tam = L.tam * k; ctx.save(); ctx.font = fonteCss(L.fonte ?? F_LEG, tam);
+  const larg = ctx.measureText(texto).width; if (larg > W * .7) { tam *= W * .7 / larg; ctx.font = fonteCss(L.fonte ?? F_LEG, tam); }
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
-  if (sombra) { ctx.shadowColor = 'rgba(0,0,0,.3)'; ctx.shadowBlur = 10 * k; ctx.shadowOffsetY = 4 * k; }
-  ctx.lineWidth = 6 * k; ctx.strokeStyle = 'rgba(0,0,0,.6)'; ctx.strokeText(texto, W / 2, y);
-  ctx.shadowColor = 'transparent'; ctx.fillStyle = L.cor || '#fff'; ctx.fillText(texto, W / 2, y); ctx.restore();
+  tintaRelevo(ctx,texto,W/2,y,tam,L.cor || '#fff',luzTipografica,'legenda',sombra);
+  ctx.restore();
 }
 
 /* ================= modo story: legenda padrão no lugar livre + palavra-chave com estilo ================= */
@@ -848,9 +961,11 @@ const KIT = {
   etiqueta: { nome: 'Etiqueta de procedimento', fonte: 5, tam: 52, caixaAlta: true, larg: .8, estilo: 'suave', anim: 'surgir', saida: 'sumir', y: .16 },
   chamada: { nome: 'Chamada final', fonte: 1, tam: 110, caixaAlta: true, larg: .84, estilo: 'suave', anim: 'aproximar', saida: 'nenhuma', y: .5 }
 };
-const KW = { // estilos de palavra-chave (mesma família dos destaques do Video Studio)
+const KW = {
+  cena:{nome:'Em cena',fonte:3,tam:166,caixaAlta:true,larg:.82,estilo:'suave'},
+ // estilos de palavra-chave (mesma família dos destaques do Video Studio)
   letreiro: { nome: 'Letreiro', fonte: F_SIXCAPS, tam: 330, caixaAlta: true, larg: .9, estilo: 'suave' },
-  destaque: { nome: 'Destaque', fonte: 0, tam: 118, caixaAlta: true, larg: .84, estilo: 'suave' },
+  destaque: { nome: 'Destaque', fonte: 3, tam: 118, caixaAlta: true, larg: .84, estilo: 'suave' },
   fino: { nome: 'Fino', fonte: 5, tam: 112, caixaAlta: true, larg: .84, estilo: 'suave' }
 };
 const STOP_KW = new Set('a o os as um uma e de do da dos das em no na nos nas que para pra por com se eu voce ele ela isso este esta aqui ali ja mais muito so gente'.split(' '));
@@ -923,6 +1038,49 @@ const segIn = document.createElement('canvas'), segG = segIn.getContext('2d', { 
 const mascC = document.createElement('canvas'), mascG = mascC.getContext('2d');
 const fgC = document.createElement('canvas'), fgG = fgC.getContext('2d');
 let quadroRecortado = null;
+// O recorte intercepta a luz apenas na tinta. A imagem e a legenda ficam fora deste plano.
+const planoObjeto = document.createElement('canvas');
+const penumbra = document.createElement('canvas');
+function textoEmPlano(tx,t,i,mask) {
+  const w=tela.width, h=tela.height;
+  if (fgC.width!==w || fgC.height!==h) { fgC.width=w; fgC.height=h; }
+  fgG.setTransform(1,0,0,1,0,0); fgG.clearRect(0,0,w,h);
+  fgG.save(); fgG.setTransform(ctx.getTransform());
+  desenharTexto(tx,t,i,fgG);
+  fgG.restore();
+  if (!mask) {
+    const g=planoObjeto.getContext('2d');
+    if (planoObjeto.width!==w || planoObjeto.height!==h) { planoObjeto.width=w; planoObjeto.height=h; }
+    g.clearRect(0,0,w,h); g.beginPath();
+    tx.poligono.forEach(([x,y],j)=>j ? g.lineTo(x*w,y*h) : g.moveTo(x*w,y*h));
+    g.closePath(); g.fill(); mask=planoObjeto;
+  }
+  fgG.save();
+  if (tx.sombraPlano!=='off') {
+    const profunda=tx.sombraPlano==='fundo', luz=luzTipografica;
+    const sw=Math.min(400,w), sh=Math.round(sw*h/w), k=sw/1080;
+    if (penumbra.width!==sw || penumbra.height!==sh) { penumbra.width=sw; penumbra.height=sh; }
+    const g=penumbra.getContext('2d');
+    g.clearRect(0,0,sw,sh); g.save();
+    // Cada passe usa somente o alfa da máscara, sem pintar sua silhueta.
+    function projetar(dist,raio,alfa) {
+      g.shadowBlur=raio*k;
+      g.shadowOffsetX=sw*2-luz.x*dist*k;
+      g.shadowOffsetY=-luz.y*dist*k*.73;
+      g.shadowColor='rgba(5,6,10,'+alfa+')';
+      g.drawImage(mask,-sw*2,0,sw,sh);
+    }
+    projetar(0,profunda ? 82 : 32,profunda ? .66 : .43);
+    projetar(profunda ? 48 : 20,profunda ? 52 : 25,profunda ? .58 : .45);
+    projetar(5,8,profunda ? .22:.32);
+    g.restore();
+    fgG.globalCompositeOperation='source-atop';
+    fgG.drawImage(penumbra,0,0,w,h);
+  }
+  fgG.globalCompositeOperation='destination-out';
+  fgG.drawImage(mask,0,0,w,h); fgG.restore();
+  ctx.drawImage(fgC,0,0,W,H);
+}
 function mascaraDe(fonte, sw, sh, exportando) { // máscara da pessoa (alfa) a partir de um quadro
   if (!seg) return null; if (segIn.width !== sw || segIn.height !== sh) { segIn.width = sw; segIn.height = sh; }
   segG.drawImage(fonte, 0, 0, sw, sh);
@@ -994,15 +1152,15 @@ async function posicionarStory() {
 }
 function aplicarPalavrasChave() {
   P.textos = P.textos.filter(t => !t.kw); if (!P.palavras.length) return 0;
-  const est0 = KW[P.story?.kwEstilo] || KW.letreiro, T = total(), maxN = P.story?.kwMax >= 0 ? P.story.kwMax : Math.ceil(T / 5); let fimAnt = -1, n = 0;
+  const est0 = KW[P.story?.kwEstilo] || KW.letreiro, T = total(), maxN = P.story?.kwMax >= 0 ? P.story.kwMax : Math.ceil(T / (est0===KW.cena ? 8 : 5)); let fimAnt = -1, n = 0;
   for (const i of escolherPalavras(maxN)) { const w = P.palavras[i]; let texto = w.w.replace(/[.,!?;:…"]+/g, '');
     // nome composto (São Paulo, Black Friday) vai inteiro
     for (let k = i + 1; k < P.palavras.length && k < i + 3; k++) { const p = P.palavras[k].w; if (!/^\p{Lu}/u.test(p) || /[,;:.]$/.test(P.palavras[k - 1].w)) break; texto += ' ' + p.replace(/[.,!?;:…"]+/g, ''); }
     const de = Math.max(w.de - .08, fimAnt + .3); if (de >= T - .5) continue; const ate = Math.min(T, Math.max(de + 3, w.ate + 1.6));
-    const c = camadas(de + .01)[0]?.c, atras = false, est = est0;
+    const c = camadas(de + .01)[0]?.c, atras = est0===KW.cena, est = est0;
     if (P.textos.some(x=>x.manual && x.de<ate && x.ate>de)) continue;
     P.textos.push({ id: novoId('t'), kw: true, atras, texto, fonte: est.fonte, tam: est.tam, cor: '#ffffff', cor2: '#000000', estilo: est.estilo, alinh: 'center', caixaAlta: est.caixaAlta, caber: true, larg: est.larg,
-      x: .5, y: c?.kwY ?? .24, rot: 0, anim: 'aproximar', saida: 'sumir', de, ate }); fimAnt = ate; n++; }
+      x: .5, y: atras ? .153 : (c?.kwY ?? .24), sombraPlano:'fundo', rot: 0, anim: 'aproximar', saida: 'sumir', de, ate }); fimAnt = ate; n++; }
   return n;
 }
 const diario = e => { reg(e ? 'etapa: ' + e : 'story terminou'); try { e ? localStorage.setItem('ms-video-etapa', JSON.stringify({ e, t: Date.now() })) : localStorage.removeItem('ms-video-etapa'); } catch {} };
@@ -1013,7 +1171,7 @@ async function modoStory({ retomar = false } = {}) {
   let etapa = 'preparar', ok = false, n = 0;
   const passo = (e, txt, p) => { etapa = e; diario(e); progresso('Modo story', txt, p); };
   try {
-    P.story = P.story || { kwEstilo: 'letreiro', kwMax: -1 };
+    P.story = P.story || { kwEstilo: 'cena', kwMax: -1, retrato:true };
     if (P.formato !== '9:16') mudarFormato('9:16');
     P.leg = { ...P.leg, estilo: 'padrao', fonte: F_LEG, tam: 68, y: .70, caixaAlta: false, yManual: false };
     passo('ler o som do vídeo', 'Lendo o som do vídeo…', .03); await prepararAudio();
@@ -1272,7 +1430,7 @@ function destaqueManual() {
   const ate = Math.min(T, Math.max(w.ate+.5,de+1.5));
   const c = camadas(st.t)[0]?.c;
   const texto = w.w.replace(/[.,!?;:…]+$/u,'');
-  const tx = {id:novoId('t'), manual:true, texto, de, ate, fonte:0, tam:118,
+  const tx = {id:novoId('t'), manual:true, texto, de, ate, fonte:3, tam:118,
     cor:'#ffffff', cor2:'#000000', estilo:'sombra', alinh:'center', caixaAlta:true,
     caber:true, larg:.84, x:.5, y:c?.kwY ?? .24, rot:0, anim:'aproximar', saida:'sumir'};
   // Um destaque escolhido à mão prevalece sobre a sugestão automática.
@@ -1416,7 +1574,7 @@ tela.addEventListener('wheel', e => { const s = st.sel; if (!s) return; e.preven
 /* ================= seleção, ferramentas e painéis ================= */
 const selObj = () => { const s = st.sel; if (!s) return null; if (s.tipo === 'clipe') return P.clipes.find(c => c.id === s.id); if (s.tipo === 'broll') return (P.camadas || []).find(b => b.id === s.id); if (s.tipo === 'texto') return P.textos.find(t => t.id === s.id); if (s.tipo === 'musica') return P.musica; return null; };
 function selecionar(s) { st.sel = s; if (st.painel && !painelServe(st.painel)) fecharPainelJa(); desenharTL(); desenharFerramentas(); pedirDesenho(); }
-const PAINEIS_DE = { broll: ['enquadrar', 'cor', 'brollTempo'], clipe: ['velocidade', 'volume', 'enquadrar', 'cor', 'transicao', 'antesDepois'], texto: ['editarTexto', 'fonte', 'estiloTexto', 'corTexto', 'animacao'], legenda: ['legenda'], musica: ['musica'] };
+const PAINEIS_DE = { broll: ['enquadrar', 'ambiente', 'cor', 'brollTempo'], clipe: ['velocidade', 'volume', 'enquadrar', 'ambiente', 'cor', 'transicao', 'antesDepois'], texto: ['editarTexto', 'fonte', 'estiloTexto', 'corTexto', 'animacao'], legenda: ['legenda'], musica: ['musica'] };
 function painelServe(p) { const t = st.sel?.tipo; if (!t) return ['story', 'legenda', 'formato', 'musica', 'exportar', 'padrao'].includes(p); return (PAINEIS_DE[t] || []).includes(p) || p === 'exportar'; }
 function fb(id, icone, nome, extra = '') { return `<button class="fb${st.painel === id ? ' on' : ''} ${extra}" data-f="${id}">${ic(icone)}<span>${nome}</span></button>`; }
 function desenharFerramentas() {
@@ -1424,8 +1582,8 @@ function desenharFerramentas() {
   if (!t) h = fb('story', 'story', 'Story', 'story') + fb('addVideo', 'video', 'Vídeos') + fb('addTexto', 'texto', 'Texto') + fb('addBroll', 'broll', 'B-roll') + fb('addAD', 'antesdepois', 'Antes e depois') + fb('rapido', 'velocidade', 'Ritmo') + fb('legenda', 'legenda', 'Legendas') + fb('musica', 'musica', 'Música') + fb('padrao', 'padrao', 'Padrão') + fb('formato', 'formato', 'Formato');
   else { h = `<button class="fb volta" data-f="desmarcar">${ic('voltar')}</button>`;
     if (t === 'clipe' && ehAD(selObj())) h += fb('antesDepois', 'antesdepois', 'Antes e depois') + fb('cor', 'cor', 'Cor') + fb('transicao', 'transicao', 'Transição') + fb('duplicar', 'duplicar', 'Duplicar') + fb('moverE', 'esq', 'Mover antes') + fb('moverD', 'dir', 'Mover depois') + fb('apagar', 'apagar', 'Apagar', 'perigo');
-    else if (t === 'broll') h += fb('brollTempo', 'broll', 'Tempo') + fb('enquadrar', 'enquadrar', 'Enquadrar') + fb('cor', 'cor', 'Cor') + fb('duplicar', 'duplicar', 'Duplicar') + fb('apagar', 'apagar', 'Apagar', 'perigo');
-    else if (t === 'clipe') h += fb('marcarPalavra','story','Destaque') + fb('zoomCurto','zoomTl','Zoom') + fb('addTexto','texto','Texto') + fb('dividir', 'dividir', 'Dividir') + fb('velocidade', 'velocidade', 'Velocidade') + fb('volume', 'volume', 'Volume') + fb('enquadrar', 'enquadrar', 'Enquadrar') + fb('cor', 'cor', 'Cor') + fb('transicao', 'transicao', 'Transição') + fb('duplicar', 'duplicar', 'Duplicar') + fb('moverE', 'esq', 'Mover antes') + fb('moverD', 'dir', 'Mover depois') + fb('inserir', 'mais', 'Inserir') + fb('apagar', 'apagar', 'Apagar', 'perigo');
+    else if (t === 'broll') h += fb('brollTempo', 'broll', 'Tempo') + fb('enquadrar', 'enquadrar', 'Enquadrar') + fb('ambiente','enquadrar','Ambiente') + fb('cor', 'cor', 'Cor') + fb('duplicar', 'duplicar', 'Duplicar') + fb('apagar', 'apagar', 'Apagar', 'perigo');
+    else if (t === 'clipe') h += fb('marcarPalavra','story','Destaque') + fb('zoomCurto','zoomTl','Zoom') + fb('addTexto','texto','Texto') + fb('dividir', 'dividir', 'Dividir') + fb('velocidade', 'velocidade', 'Velocidade') + fb('volume', 'volume', 'Volume') + fb('enquadrar', 'enquadrar', 'Enquadrar') + fb('ambiente','enquadrar','Ambiente') + fb('cor', 'cor', 'Cor') + fb('transicao', 'transicao', 'Transição') + fb('duplicar', 'duplicar', 'Duplicar') + fb('moverE', 'esq', 'Mover antes') + fb('moverD', 'dir', 'Mover depois') + fb('inserir', 'mais', 'Inserir') + fb('apagar', 'apagar', 'Apagar', 'perigo');
     if (t === 'texto') h += fb('editarTexto', 'editar', 'Editar') + fb('estiloTexto', 'estilo', 'Estilo') + fb('fonte', 'fonte', 'Fonte') + fb('corTexto', 'cor', 'Cor') + fb('animacao', 'animacao', 'Animação') + fb('duplicar', 'duplicar', 'Duplicar') + fb('apagar', 'apagar', 'Apagar', 'perigo');
     if (t === 'legenda') h += fb('legenda', 'legenda', 'Legendas') + fb('apagar', 'apagar', 'Apagar todas', 'perigo');
     if (t === 'musica') h += fb('musica', 'musica', 'Música') + fb('apagar', 'apagar', 'Apagar', 'perigo'); }
@@ -1479,6 +1637,7 @@ function atualizarPainel() {
     ${sl('zoom', 'Zoom', .3, 4, .01, o.zoom, v => v.toFixed(2) + 'x')}${sl('x', 'Horizontal', -1, 1, .005, o.x)}${sl('y', 'Vertical', -1, 1, .005, o.y)}${sl('rot', 'Girar', -180, 180, .5, o.rot, v => Math.round(v) + '°')}
     <div class="row2"><button data-b="centrar">Centralizar</button><button data-b="girar90">Girar 90°</button></div><p class="nota" style="margin-top:10px">Composição (encaixe automático)</p>${chips('comp', REGRAS_COMP, '')}<p class="nota">Na prévia: arraste para mover, pinça para aproximar e girar com dois dedos.</p>
     <p class="nota" style="margin-top:10px">Olhos borrados (paciente sem autorização de imagem)</p>${chips('olhos', [['', 'Sem borrar'], ['todos', 'Todos os rostos'], ['baixo', 'Só o rosto de baixo'], ['cima', 'Só o de cima']], o.olhos || '')}`;
+  else if (f === 'ambiente' && o) h = painelAmbiente(o);
   else if (f === 'cor' && o) h = `<h4>Cor <span><button data-b="zerarCor">Zerar</button> <button data-b="todosCor">Aplicar a todos</button></span></h4><div class="looks" id="looks">${LOOKS.map((l, i) => `<button class="look${o.look === i ? ' on' : ''}" data-look="${i}"><canvas width="96" height="126"></canvas>${l[0]}</button>`).join('')}</div>${AJUSTES.map(([k, n, a, b]) => sl('adj.' + k, n, a, b, .01, o.adj[k] || 0)).join('')}`;
   else if (f === 'transicao' && o) { const i = P.clipes.indexOf(o);
     h = i >= P.clipes.length - 1 ? `<h4>Transição</h4><p class="nota">A transição fica entre este take e o próximo. Este é o último.</p>` : `<h4>Transição para o take ${i + 2} <button data-b="todasTr">Aplicar a todas</button></h4>${chips('tr', TRANS, o.tr.tipo)}${sl('trd', 'Duração', .2, 1.5, .05, o.tr.d, v => fmt(v) + 's')}`; }
@@ -1486,7 +1645,7 @@ function atualizarPainel() {
     ${sl('tam', 'Tamanho', 20, 400, 1, o.tam, v => Math.round(v))}${sl('larg', 'Largura', .3, .96, .01, o.larg)}${sl('rotT', 'Girar', -180, 180, .5, o.rot, v => Math.round(v) + '°')}
     <div class="row2"><button data-b="deAqui">Começa aqui (${fmt(o.de)}s)</button><button data-b="ateAqui">Termina aqui (${fmt(o.ate)}s)</button></div><div class="row2"><button data-b="todoVideo">O vídeo todo</button><button data-b="centrarT">Centralizar</button></div>`;
   else if (f === 'fonte' && o) h = `<h4>Fonte</h4><div class="fontes">${FONTES.map((ft, i) => `<button class="fonte${o.fonte === i ? ' on' : ''}" data-fonte="${i}" style="font:${ft[1]} 18px '${ft[0]}'">${ft[2]}</button>`).join('')}</div>`;
-  else if (f === 'estiloTexto' && o) h = `<h4>Posição deste texto</h4>${chips('plano', [['frente','Na frente'],['pessoa','Atrás da pessoa'],['objeto','Atrás do objeto']], o.poligono ? 'objeto' : ehAtras(o) ? 'pessoa' : 'frente')}<h4>Kit editorial</h4>${chips('kit', Object.entries(KIT).map(([k, v]) => [k, v.nome]), o.kit || '')}<h4 style="margin-top:12px">Estilo</h4>${chips('estilo', EST_TEXTO, o.estilo)}${['contorno', 'caixaCor', 'oco'].includes(o.estilo) ? '<p class="nota" style="margin-top:10px">Cor do ' + (o.estilo === 'caixaCor' ? 'fundo' : 'contorno') + '</p>' + paleta('cor2', o.cor2) : ''}${o.estilo === 'oco' ? '<h4 style="margin-top:12px">Direção</h4>' + chips('vertical', [[true, 'Vertical'], [false, 'Horizontal']], o.vertical !== false) + '<p class="nota">A cor do texto é a parte cheia; a cor do contorno aparece sobre a pessoa.</p>' : ''}${o.estilo === 'janela' ? '<p class="nota" style="margin-top:10px">A cor do texto é a da faixa. Arraste o texto para a esquerda ou a direita para trocar o lado.</p>' : ''}`;
+  else if (f === 'estiloTexto' && o) h = `<h4>Posição deste texto</h4>${chips('plano', [['frente','Na frente'],['pessoa','Atrás da pessoa'],['objeto','Atrás do objeto']], o.poligono ? 'objeto' : ehAtras(o) ? 'pessoa' : 'frente')}${(o.poligono || ehAtras(o)) ? '<h4>Sombra sobre as letras</h4>'+chips('sombraPlano', [['off','Sem sombra'],['perto','Contato'],['fundo','Profunda']],o.sombraPlano || 'perto') : ''}<h4>Kit editorial</h4>${chips('kit', Object.entries(KIT).map(([k, v]) => [k, v.nome]), o.kit || '')}<h4 style="margin-top:12px">Estilo</h4>${chips('estilo', EST_TEXTO, o.estilo)}${['contorno', 'caixaCor', 'oco'].includes(o.estilo) ? '<p class="nota" style="margin-top:10px">Cor do ' + (o.estilo === 'caixaCor' ? 'fundo' : 'contorno') + '</p>' + paleta('cor2', o.cor2) : ''}${o.estilo === 'oco' ? '<h4 style="margin-top:12px">Direção</h4>' + chips('vertical', [[true, 'Vertical'], [false, 'Horizontal']], o.vertical !== false) + '<p class="nota">A cor do texto é a parte cheia; a cor do contorno aparece sobre a pessoa.</p>' : ''}${o.estilo === 'janela' ? '<p class="nota" style="margin-top:10px">A cor do texto é a da faixa. Arraste o texto para a esquerda ou a direita para trocar o lado.</p>' : ''}`;
   else if (f === 'corTexto' && o) h = `<h4>Cor do texto</h4>${paleta('cor', o.cor)}<p class="nota" style="margin-top:10px">Cor do contorno ou da caixa</p>${paleta('cor2', o.cor2)}`;
   else if (f === 'animacao' && o) h = `<h4>Entrada</h4>${chips('anim', ANIM_IN, o.anim)}<h4 style="margin-top:12px">Saída</h4>${chips('saida', [['nenhuma', 'Corte'], ['sumir', 'Sumir']], o.saida)}`;
   else if (f === 'legenda') { const L = P.leg;
@@ -1503,8 +1662,9 @@ function atualizarPainel() {
     h = !mu ? `<h4>Música</h4><p class="nota">Escolha um arquivo de áudio (ou um vídeo, para usar só o som dele).</p><button class="exp" data-b="escolherMusica" style="width:100%;justify-content:center">${ic('musica')} Escolher música</button>`
       : `<h4>Música <button data-b="escolherMusica">Trocar</button></h4>${sl('mVol', 'Volume', 0, 1.5, .05, mu.vol, v => Math.round(v * 100) + '%')}${sl('mIn', 'Entrar suave', 0, 4, .1, mu.fIn, v => fmt(v) + 's')}${sl('mOut', 'Sair suave', 0, 6, .1, mu.fOut, v => fmt(v) + 's')}
         <div class="row2"><button data-b="mAqui">Começa aqui</button><button data-b="mBaixar">Baixar o som dos takes</button></div><p class="nota">Na linha do tempo: arraste a faixa para mudar onde entra; puxe as bordas para cortar.</p>`; }
-  else if (f === 'story') { const S = P.story || { kwEstilo: 'letreiro', kwMax: -1 }, tem = P.palavras.length;
-    h = `<h4>Modo story</h4><p class="nota">Legenda no padrão do Video Studio, com posição sugerida pela luz e cor do quadro e destaques na frente, tudo editável depois.</p>
+  else if (f === 'story') { const S = P.story || { kwEstilo: 'cena', kwMax: -1, retrato:true }, tem = P.palavras.length;
+    h = `<h4>Modo story</h4><p class="nota">Em cena coloca palavras atrás da pessoa. Ajuste cada título depois da montagem.</p>
+      <p class="nota">Luz de fundo</p>${chips('retrato',[[false,'Original'],[true,'Retrato']],!!S.retrato)}
       <p class="nota">Estilo da palavra-chave</p>${chips('kwEstilo', Object.entries(KW).map(([k, v]) => [k, v.nome]), S.kwEstilo)}
       <p class="nota">Quantas palavras-chave</p>${chips('kwMax', [[-1, 'Auto'], [0, 'Nenhuma'], [1, '1'], [2, 'Até 2'], [3, 'Até 3']], S.kwMax)}
       <button class="exp" data-b="aplicarStory" style="width:100%;justify-content:center;margin-top:10px">${ic('story')} ${tem ? 'Refazer o story' : 'Montar o story'}</button>
@@ -1565,7 +1725,9 @@ $('painel').addEventListener('input', e => {
   if (!k) return;
   const v = e.target.type === 'range' ? +e.target.value : e.target.value;
   const out = e.target.parentElement.querySelector('output'); if (out) out.textContent = e.target.nextElementSibling?.textContent ?? '';
-  if (k.startsWith('adj.')) { o.adj[k.slice(4)] = v; }
+  if(k.startsWith('amb.')) o.ambiente[k.slice(4)]=v;
+  else if(k.startsWith('ambFim.')) o.ambiente.fim[k.slice(7)]=v;
+  else if (k.startsWith('adj.')) { o.adj[k.slice(4)] = v; }
   else if (k === 'rotT') o.rot = v; else if (k === 'trd') o.tr.d = v;
   else if (k === 'lTam') P.leg.tam = v; else if (k === 'lY') { P.leg.y = v; P.leg.yManual = true; }
   else if (k === 'adDur') { o.fim = o.ini + v; rotulosAD(o, false); desenharTL(); } else if (k === 'bFade') o.fade = v;
@@ -1595,7 +1757,9 @@ $('painel').addEventListener('click', e => {
     }
     if (k === 'plano') return escolherPlano(o,v);
     if (k === 'estilo' && v === 'oco') { delete o.poligono; if (o.kw) { delete o.kw; o.manual = true; } }
-    if (k === 'volP') o.vol = v; else if (k === 'tr') o.tr.tipo = v; else if (k === 'formato') mudarFormato(v);
+    if(k==='ambModo'){ if(v==='off') delete o.ambiente; else o.ambiente=novoAmbiente(v,o.ambiente); }
+    else if(k==='ambMover'){ const a=o.ambiente; a.fim=v?{x:a.x,y:a.y}:null; }
+    else if (k === 'volP') o.vol = v; else if (k === 'tr') o.tr.tipo = v; else if (k === 'formato') mudarFormato(v);
     else if (k === 'expRes' || k === 'expFps' || k === 'expQ') { const o = expOp(); o[{ expRes: 'res', expFps: 'fps', expQ: 'q' }[k]] = k === 'expFps' ? +raw : raw; ls('ms-video-exp', JSON.stringify(o)); rotuloSaida(); return atualizarPainel(); }
     else if (k === 'olhos') { o.olhos = raw || null; olhosUlt = null; if (raw) detectorRosto(); }
     else if (k === 'kit') { const K = KIT[v]; if (K) { const { nome, ...campos } = K; Object.assign(o, campos, { kit: v, cor: '#ffffff', x: .5 }); } }
@@ -1604,7 +1768,8 @@ $('painel').addEventListener('click', e => {
     else if (k === 'vAuto') { PD.padrao(P).voz = { auto: v }; }
     else if (k === 'rAtivo') { if (v && !P.ritmo?.eventos?.length) PD.gerarRitmo(P, layout(), total(), pesoKW); else P.ritmo.ativo = v; } else if (k === 'rSom') P.ritmo.som = v;
     else if (k === 'dAtivo') PD.padrao(P).duck.ativo = v; else if (k === 'zonas') PD.padrao(P).zonas = v;
-    else if (k === 'kwEstilo' || k === 'kwMax') { P.story = P.story || { kwEstilo: 'letreiro', kwMax: -1 }; P.story[k] = v; if (P.palavras.length) aplicarPalavrasChave(); }
+    else if (k === 'retrato') { P.story=P.story||{kwEstilo:'cena',kwMax:-1};P.story.retrato=v; }
+    else if (k === 'kwEstilo' || k === 'kwMax') { P.story = P.story || { kwEstilo: 'cena', kwMax: -1, retrato:true }; P.story[k] = v; if (P.palavras.length) aplicarPalavrasChave(); }
     else if (k === 'lEstilo') { P.leg.estilo = v; if (v === 'padrao') { P.leg.fonte = F_LEG; P.leg.tam = 68; P.leg.caixaAlta = false; } } else if (k === 'lppl') P.leg.ppl = v; else if (k === 'lCaixa') P.leg.caixaAlta = v; else if (k === 'modelo') st.modelo = v;
     else if (k === 'modo') { o.modo = v; o.zoom = 1; o.x = 0; o.y = 0; } else o[k] = v;
     commit(); atualizarPainel(); desenharTL(); irPara(st.t); return; }
@@ -1699,7 +1864,7 @@ function escolherPlano(tx, plano) {
 
 function novoTexto() {
   const T = total(), de = T ? Math.min(st.t, Math.max(0, T - .5)) : 0, ate = T ? Math.min(T, de + 3) : 3;
-  const tx = { id: novoId('t'), texto: 'Seu texto aqui', fonte: 0, tam: 92, cor: '#ffffff', cor2: '#000000', estilo: 'sombra', alinh: 'center', caixaAlta: false, larg: .84, x: .5, y: .3, rot: 0, anim: 'subir', saida: 'sumir', de, ate: ate > de + .2 ? ate : de + 3 };
+  const tx = { id: novoId('t'), texto: 'Seu texto aqui', fonte: 1, tam: 92, cor: '#ffffff', cor2: '#000000', estilo: 'sombra', alinh: 'center', caixaAlta: false, larg: .84, x: .5, y: .3, rot: 0, anim: 'subir', saida: 'sumir', de, ate: ate > de + .2 ? ate : de + 3 };
   P.textos.push(tx); commit(); st.sel = { tipo: 'texto', id: tx.id }; abrirPainel('editarTexto'); desenharTL(); desenhar();
   setTimeout(() => { const ta = $('pTexto'); ta && (ta.focus(), ta.select()); }, 60);
 }
@@ -2191,7 +2356,7 @@ async function abrirProjeto(id) {
 }
 async function criarProjeto(files, story) {
   files = [...files]; if (!files.length) return;
-  limparEditor(); projAtual = novoId('p'); P = novoProjeto(); P.nome = nomePadrao(story); if (story) P.story = { kwEstilo: 'letreiro', kwMax: -1 };
+  limparEditor(); projAtual = novoId('p'); P = novoProjeto(); P.nome = nomePadrao(story); if (story) P.story = { kwEstilo: 'cena', kwMax: -1, retrato:true };
   entrarEditor(); aplicarFormato(); atualizarTudo();
   st.storyPendente = story; await adicionarArquivos(files); if (P.clipes.length) salvarEmFundo();
   if (!story) avisarNaoGuardou();
@@ -2458,7 +2623,7 @@ function progresso(tit, txt, p) { const el = $('prog'); if (tit === undefined) {
 // Cancelar vale para tudo que mostra a barra (Caio 10/12 02:35: só a exportação obedecia): legenda, montagem rápida, espera da cópia.
 let aoCancelar = null;
 $('progCancel').onclick = () => { cancelar = true; reg('cancelar tocado'); const f = aoCancelar; aoCancelar = null; if (f) f(); };
-async function carregarFontes() { const usadas = new Set([...P.textos.map(t => t.fonte), P.palavras.length ? (P.leg.estilo === 'editorial' ? 8 : P.leg.fonte) : null].filter(v => v !== null));
+async function carregarFontes() { const usadas = new Set([...P.textos.map(t => t.fonte), P.palavras.length ? (P.leg.estilo === 'editorial' ? 6 : P.leg.fonte) : null].filter(v => v !== null));
   await Promise.all([...usadas].map(i => document.fonts.load(fonteCss(i, 60)).catch(() => {}))); }
 /* Opções de exportação (pedido de Caio, 02/12/2026). Padrão: Full HD, 60 quadros por segundo, bitrate alto. */
 const EXP_RES = [['720', 'HD 720p'], ['1080', 'Full HD 1080p'], ['2160', '4K']], EXP_FPS = [[24, '24'], [30, '30'], [60, '60']], EXP_Q = [['normal', 'Normal'], ['alta', 'Alta'], ['maxima', 'Máxima']];
@@ -2489,7 +2654,7 @@ async function exportarAgora() {
   const e = expCalc(), t0 = performance.now(); let info = { ...e, caminho: '', som: null };
   reg('exportação: pedida ' + e.w + 'x' + e.h + ' ' + e.fps + ' qps ' + (e.bps / 1e6).toFixed(1) + ' Mbps, ' + total().toFixed(1) + ' s');
   try {
-    await carregarFontes(); if (P.textos.some(tx => ehAtras(tx) && tx.ate > 0 && tx.de < total() && tx.de < tx.ate)) {
+    await carregarFontes(); if (P.story?.retrato || P.textos.some(tx => ehAtras(tx) && tx.ate > 0 && tx.de < total() && tx.de < tx.ate)) {
       progresso('Exportando', 'Preparando o recorte da pessoa…', 0);
       if (!await segmentador()) throw new Error('Recorte indisponível. Escolha Na frente ou tente novamente.');
     }
@@ -2661,6 +2826,10 @@ try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } ca
 reg('abriu · ' + navigator.userAgent.replace(/Mozilla\/5.0 |AppleWebKit\S+ |\(KHTML, like Gecko\) /g, '') + ' · tela ' + screen.width + 'x' + screen.height + '@' + devicePixelRatio + ' · standalone ' + !!navigator.standalone + ' · audioSession ' + (navigator.audioSession ? navigator.audioSession.type : 'não tem'));
 try { navigator.storage?.estimate?.().then(e => reg('espaço: usa ' + Math.round((e.usage || 0) / 1e6) + ' MB de ' + Math.round((e.quota || 0) / 1e6) + ' MB')); } catch {}
 history.replaceState(null, ''); migrar().then(mostrarProjetos).then(() => { // se o Safari fechou o app no meio do story, dizer em que etapa foi e mandar o registro
+  const local = new URLSearchParams(location.search).get('storyLocal');
+  if (location.port==='8787' && ['localhost','127.0.0.1'].includes(location.hostname) && /^[a-f0-9]{32}$/.test(local||'')) {
+    return abrirStoryLocal(local).catch(e=>aviso('Story local',e.message));
+  }
   try { const d = JSON.parse(ls('ms-video-etapa') || 'null'), leg = ls('ms-video-leg'), proj = ls('ms-video-retomar'); if (!d && !leg) return;
     ls('ms-video-etapa', null); ls('ms-video-leg', null); ls('ms-video-retomar', null);
     const linhas = JSON.parse(ls('ms-video-log') || '[]'); reg('QUEDA ANTERIOR ao ' + (d?.e || 'legendar') + (leg !== null ? ' com o motor ' + leg : '') + ' · últimas linhas: ' + linhas.slice(-14, -2).map(l => l.replace(/^\S+ \[\S+ (\S+ \S+)\] /, '$1 ')).join(' | ').slice(0, 3000));
@@ -2819,4 +2988,30 @@ function resumoStory() {
   const r = P.cortesFala || {};
   const estilo = EST_LEG.find(([k]) => k === P.leg.estilo)?.[1] || '';
   $('resultado').textContent = [P.motorLegenda, estilo, 'Pausas: ' + (r.pausas||0), 'Retomadas e hesitações: ' + (r.erros||0), 'Destaques: ' + P.textos.filter(t=>t.kw || t.manual).length].join(' · ');
+}
+
+
+// Uma cópia local editável por projeto. Reabrir preserva as mudanças do aparelho.
+async function abrirStoryLocal(id) {
+  const key='local-'+id;
+  if(await dbGet('proj:'+key)) return abrirProjeto(key);
+  const res=await fetch('/api/montage/project/'+id,{cache:'no-store'});
+  if(!res.ok) throw Error('Projeto indisponível no Mac.');
+  const origem=await res.json(), spec=origem.storyLocal;
+  const m=origem.media?.find(v=>v.id===spec?.media);
+  if(!m || !/^media\/[a-f0-9]{32}\.mp4$/.test(m.path) || !Array.isArray(spec.textos)) throw Error('Este projeto não tem um Story preparado.');
+  const src=await fetch('/montage-media/'+m.path);
+  if(!src.ok) throw Error('Não encontrei a mídia no Mac.');
+  const file=new File([await src.blob()],'Story.mp4',{type:'video/mp4'});
+  limparEditor();
+  const media=await adicionarMidia(file,true,novoId('m'));
+  if(!await media.guardando) throw Error('Sem espaço para guardar o Story.');
+  P=novoProjeto(); P.nome=origem.name; projAtual=key;
+  P.clipes.push({id:novoId('c'),media:media.id,ini:0,fim:media.dur,vel:1,vol:0,fIn:0,fOut:0,modo:'preencher',fundo:'video',zoom:1,x:0,y:0,rot:0,adj:{...ZERO,...spec.adj},look:0,tr:{tipo:'nenhuma',d:.5}});
+  P.textos=spec.textos;
+  if(spec.palavras){
+    P.clipes[0].vol=1;
+    P.palavras=spec.palavras;P.leg={...P.leg,...spec.leg};P.story=spec.story;
+  }
+  entrarEditor(); aplicarFormato(); atualizarTudo(); irPara(0); await salvarAgora();
 }
