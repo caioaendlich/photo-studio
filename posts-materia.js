@@ -452,21 +452,23 @@ export function tintaRelevo(g, txt, x, y, tamanho, cor, luz, modo, reforco = fal
   if (!px || !txt) return;
   const largura = g.measureText(txt).width;
   const xc = x + (g.textAlign === 'left' ? .5 : g.textAlign === 'right' ? -.5 : 0)*largura;
-  let soma = 0, n = 0, altas = 0;
+  let soma = 0, n = 0, altas = 0, quadrados = 0;
   if (luz.pixels) for(let i=-5;i<=5;i++) for(let j=-1;j<=1;j++){
     const u=xc+i*largura/11, v=y+j*tamanho*.32;
     const a=clamp(Math.floor((tr.a*u+tr.c*v+tr.e)*24/g.canvas.width),0,23);
     const b=clamp(Math.floor((tr.b*u+tr.d*v+tr.f)*42/g.canvas.height),0,41);
     const f=4*(a+b*24), d=luz.pixels;
     const l=(d[f]*.21+d[f+1]*.72+d[f+2]*.07)/255;
-    soma+=l; altas+=l*l*l*l; n++;
+    soma+=l; quadrados+=l*l; altas+=l*l*l*l; n++;
   }
   const legenda=modo==='legenda';
   // Reforço contínuo para uma legenda que cruza camisa clara e pele na mesma linha.
   const amb=n ? (legenda ? .4*soma/n+.6*Math.pow(altas/n,.25) : soma/n) : luz.amb;
   const branco=/^#(fff|ffffff)$/i.test(cor);
   const intensidade=(modo==='suave' ? .8 : 1)*(branco?1:.65);
-  const dx=-luz.x,dy=-luz.y;
+  // A legenda mantém uma direção de luz estável quando uma mão cruza o quadro.
+  const mistura=legenda && n ? Math.min(1,3*Math.sqrt(Math.max(0,quadrados/n-(soma/n)**2))) : 0;
+  const dx=legenda ? -.16*luz.x : -luz.x,dy=legenda ? .9-.1*luz.y : -luz.y;
   g.save();
   g.fillStyle=cor;
   // Projeção e contato. Deslocamentos do Canvas são em pixels físicos.
@@ -478,7 +480,12 @@ export function tintaRelevo(g, txt, x, y, tamanho, cor, luz, modo, reforco = fal
   // Durante a entrada, preservar a curva de opacidade inclusive em letras sobrepostas.
   const alpha=g.globalAlpha;
   g.globalAlpha=alpha*alpha;
-  camada(legenda ? .145 : .19,legenda ? .042 : .085,legenda ? .22+.56*amb : .21+.47*amb);
+  if(legenda && branco){
+    // Penumbra larga por glifo, sem tarja nem halo chapado.
+    camada(.28,.055,.08+.17*amb+.16*mistura);
+    g.globalAlpha=alpha*alpha;
+  }
+  camada(legenda ? .112 : .19,legenda ? .038 : .085,legenda ? .2+.38*amb+.14*mistura : .21+.47*amb);
   g.globalAlpha=alpha;
   g.shadowColor='transparent';
   if(legenda && branco){

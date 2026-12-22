@@ -18,7 +18,7 @@ const $ = id => document.getElementById(id);
 /* ================= registro de diagnóstico (pedido de Caio, 02/12/2026) =================
    Cada etapa vai, na hora, para um canal reservado (ntfy.sh) que o Claude lê pelo Mac, e fica também no aparelho.
    Só dado técnico: etapa, tempo, memória, tamanho e formato do vídeo, erro. Nunca o vídeo, o nome do arquivo ou o texto da fala. */
-const VERSAO = '20261222031557-r3', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
+const VERSAO = '20261222031557-r4', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
 function reg(msg) {
   const l = '[' + VERSAO + ' ' + SESSAO + ' +' + ((Date.now() - T0) / 1000).toFixed(1) + 's] ' + msg; console.log(l);
   try { const a = JSON.parse(localStorage.getItem('ms-video-log') || '[]'); a.push(new Date().toISOString().slice(11, 19) + ' ' + l); localStorage.setItem('ms-video-log', JSON.stringify(a.slice(-80))); } catch {}
@@ -830,13 +830,13 @@ function rr(x, y, w, h, r, g=ctx) { g.beginPath(); if (g.roundRect) g.roundRect(
 // Contorno no objeto: parte cheia atrás da pessoa, contorno oco por cima dela (o contorno é mascarado por quem chama).
 function ocoTexto(tx, t, cheio, oco) {
   const texto = (tx.caixaAlta ? tx.texto.toUpperCase() : tx.texto).replace(/\s*\n\s*/g, ' '), vertical = tx.vertical !== false;
-  return TM.contorno({ cheio, oco, texto, x: tx.x * W, y: tx.y * H, size: tx.tam * 1.6, vertical, corCheio: tx.cor, corLinha: tx.cor2 || '#ffffff', s: Math.max(0, t - tx.de), max: (vertical ? H : W) * .94 });
+  return TM.contorno({ cheio, oco, fonte: sz => tx.fonte == null ? TM.FONTE_TITULO(sz) : fonteCss(tx.fonte, sz), texto, x: tx.x * W, y: tx.y * H, size: tx.tam * 1.6, vertical, corCheio: tx.cor, corLinha: tx.cor2 || '#ffffff', s: Math.max(0, t - tx.de), max: (vertical ? H : W) * .94 });
 }
 function desenharTexto(tx, t, i, ctx = tela.getContext("2d")) {
   if (tx.estilo === 'oco' || tx.estilo === 'janela') {   // títulos de movimento do Video Studio; saída suave pelo mesmo 'sumir'
     ctx.save(); if (tx.saida === 'sumir') ctx.globalAlpha = clamp((tx.ate - t) / .3, 0, 1);
     const b = tx.estilo === 'oco' ? ocoTexto(tx, t, ctx, null)
-      : TM.janela(ctx, { W, H, texto: (tx.caixaAlta ? tx.texto.toUpperCase() : tx.texto).replace(/\s*\n\s*/g, ' '), cor: tx.cor, lado: tx.x > .5 ? 'direita' : 'esquerda', frac: .4, s: Math.max(0, t - tx.de), escala: tx.tam / 96 });
+      : TM.janela(ctx, { W, H, fonte: sz => tx.fonte == null ? TM.FONTE_TITULO(sz) : fonteCss(tx.fonte, sz), texto: (tx.caixaAlta ? tx.texto.toUpperCase() : tx.texto).replace(/\s*\n\s*/g, ' '), cor: tx.cor, lado: tx.x > .5 ? 'direita' : 'esquerda', frac: .4, s: Math.max(0, t - tx.de), escala: tx.tam / 96 });
     ctx.restore(); if (b) hits.push({ id: tx.id, cx: b.x, cy: b.y, rot: 0, w: b.w, h: b.h }); return;
   }
   if (tx.anim === 'placar' || tx.anim === 'linhaViva') {   // entradas do Video Studio (Placar e Linha viva), uma linha por quebra
