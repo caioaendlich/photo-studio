@@ -13,7 +13,9 @@ export function rascunho(nome, W, H) {
 // Mede a palavra letra a letra (o mesmo aperto de -3% do Remotion) e devolve tamanho que cabe em `max`.
 function medir(g, texto, fonte, size, max) {
   g.font = fonte(size); let w = [...texto].reduce((a, ch) => a + g.measureText(ch).width - size * .03, 0);
-  if (max && w > max) { size *= max / w; g.font = fonte(size); w = [...texto].reduce((a, ch) => a + g.measureText(ch).width - size * .03, 0); }
+  // O WebKit arredonda a fonte. Recalcular também a largura depois do arredondamento.
+  for(let ajuste=0; ajuste<4 && max>0 && w > max; ajuste++) {
+    size *= max / w * (ajuste ? .98 : .999); g.font = fonte(size); w = [...texto].reduce((a, ch) => a + g.measureText(ch).width - size * .03, 0); }
   return { size, w };
 }
 
@@ -153,7 +155,9 @@ export function linhaViva(g, { texto, x, y, size, fonte = sz => `700 ${sz}px "Ne
   const ps = String(texto || '').split(/\s+/).filter(Boolean); if (!ps.length) return null;
   g.save(); g.font = fonte(size); let esp = g.measureText(' ').width;
   let larg = ps.map(p => g.measureText(p).width), total = larg.reduce((a, b) => a + b, 0) + esp * (ps.length - 1);
-  if (max && total > max) { size *= max / total; g.font = fonte(size); esp = g.measureText(' ').width; larg = ps.map(p => g.measureText(p).width); total = larg.reduce((a, b) => a + b, 0) + esp * (ps.length - 1); }
+  // O WebKit arredonda a fonte. Recalcular também a largura depois do arredondamento.
+  for(let ajuste=0; ajuste<4 && max>0 && total > max; ajuste++) {
+    size *= max / total * (ajuste ? .98 : .999); g.font = fonte(size); esp = g.measureText(' ').width; larg = ps.map(p => g.measureText(p).width); total = larg.reduce((a, b) => a + b, 0) + esp * (ps.length - 1); }
   intervalo=Math.max(.04,intervalo);
   const n = s == null ? ps.length : Math.min(ps.length, Math.max(0, Math.floor(s / intervalo) + 1));
 
