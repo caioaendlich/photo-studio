@@ -18,7 +18,7 @@ const $ = id => document.getElementById(id);
 /* ================= registro de diagnóstico (pedido de Caio, 02/12/2026) =================
    Cada etapa vai, na hora, para um canal reservado (ntfy.sh) que o Claude lê pelo Mac, e fica também no aparelho.
    Só dado técnico: etapa, tempo, memória, tamanho e formato do vídeo, erro. Nunca o vídeo, o nome do arquivo ou o texto da fala. */
-const VERSAO = '20261222031557-r4', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
+const VERSAO = '20261222031557-r6', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
 function reg(msg) {
   const l = '[' + VERSAO + ' ' + SESSAO + ' +' + ((Date.now() - T0) / 1000).toFixed(1) + 's] ' + msg; console.log(l);
   try { const a = JSON.parse(localStorage.getItem('ms-video-log') || '[]'); a.push(new Date().toISOString().slice(11, 19) + ' ' + l); localStorage.setItem('ms-video-log', JSON.stringify(a.slice(-80))); } catch {}
@@ -616,9 +616,78 @@ function ambienteGL(src,c,o){
 }
 
 const VS = `attribute vec2 a;uniform mat3 m;varying vec2 uv;varying vec2 sc;void main(){vec3 p=m*vec3(a,1.);gl_Position=vec4(p.xy,0.,1.);uv=a;sc=p.xy*.5+.5;}`;
-const FS = `precision mediump float;uniform sampler2D tx,fora;uniform vec4 foco,sala;uniform float ambModo;uniform vec2 px;uniform float br,co,sa,te,ti,sh,hi,fa,vi,ni,so,sol,al;varying vec2 uv;varying vec2 sc;
+const FS = `precision mediump float;uniform sampler2D tx,fora;uniform vec4 foco,sala,passagem;uniform float ambModo;uniform vec2 px;uniform float br,co,sa,te,ti,sh,hi,fa,vi,ni,so,sol,al;varying vec2 uv;varying vec2 sc;
 float lum(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}
-void main(){vec3 c=texture2D(tx,uv).rgb;
+// Distância à fronteira em unidades da largura. Positivo dentro do novo plano.
+void main(){
+ vec2 coord=uv, arrasto=vec2(0.);
+ float opacidade=al, sombraTr=0., luzTr=0.;
+ if(passagem.x>.5){
+   float modo=passagem.x, t=passagem.y, p=smoothstep(0.,1.,t);
+   bool entra=passagem.z>.5;
+   float pulso=4.*p*(1.-p);
+   vec2 pos=vec2(sc.x,1.-sc.y);
+   float d=0.;
+   if(modo<1.5){
+     // Zoom óptico curto. A zona de leitura no terço superior permanece mais nítida.
+     vec2 raio=uv-vec2(.5,.39);
+     float pico=pulso*pulso*pulso;
+     arrasto=raio*.084*pico;
+     luzTr=.14*pico*(1.-smoothstep(.0,.76,length(raio)));
+   }else{
+     if(modo<2.5){
+       // Deslizar: a folha de trás acompanha com atraso e a borda refrata a imagem.
+       d=pos.x-(1.-p);
+       arrasto=vec2(.024*pulso,0.);
+       coord.x+=pulso*(entra?.01:-.007)*exp(-abs(d)*31.);
+     }else if(modo<3.5){
+       // Janela: primeiro se abre em altura, depois ganha largura.
+       vec2 meio=vec2(.5,.5);
+       vec2 raio=.5*vec2(smoothstep(.035,1.,t),smoothstep(0.,.88,t));
+       vec2 q=(abs(pos-meio)-raio)*vec2(1.,passagem.w);
+       d=-max(q.x,q.y);
+       if(entra)coord+=(uv-.5)*.18*(1.-smoothstep(.08,.83,t));
+       coord+=sign(pos-meio)*.009*pulso*exp(-abs(d)*36.);
+     }else if(modo<4.5){
+       // Três lâminas. O ponto de interesse central chega primeiro.
+       float coluna=pos.x<.16?0.:(pos.x<.84?1.:2.);
+       bool central=coluna==1.;
+       float atraso=central?0.:(coluna<1.?.085:.15);
+       float fase=smoothstep(atraso+.08,atraso+.81,t);
+       float local=4.*fase*(1.-fase);
+       // A janela central cruza o rosto como um plano, sem seccionar olhos e boca.
+       d=central ? step(.5,fase)-.5 : (fase-(coluna<1.?pos.y:1.-pos.y))*passagem.w;
+       if(central){
+         float bordaLateral=min(pos.x-.16,.84-pos.x);
+         sombraTr=.28*local*exp(-bordaLateral*26.);
+         luzTr=.22*local*exp(-bordaLateral*132.);
+       }
+       if(entra){
+         coord.y-=(central ? .045 : .11)*local*(pos.y-.5);
+         arrasto=vec2(0.,(central?.011:.026)*local);
+       }
+     }else{
+       // Abertura em dois planos, com luz rasante nas duas faces.
+       d=(.5*p-abs(pos.y-.5))*passagem.w;
+       coord.y+=sign(pos.y-.5)*.012*pulso*exp(-abs(d)*22.);
+       arrasto=vec2(0.,.01*pulso*exp(-abs(d)*9.));
+     }
+     if(entra)opacidade*=smoothstep(-.002,.002,d);
+     float borda=abs(d);
+     if(modo<3.5 || modo>4.5 || pos.x<.16 || pos.x>=.84){
+       sombraTr=pulso*(entra?.14:.46)*exp(-borda*(entra?65.:17.));
+       luzTr=pulso*(.22*exp(-borda*235.)+.065*exp(-borda*27.));
+     }
+   }
+   if(entra && t<=0.)opacidade=0.;
+   if(entra && t>=1.)opacidade=al;
+ }
+ vec3 c=texture2D(tx,coord).rgb;
+ if(max(abs(arrasto.x),abs(arrasto.y))>.00025){
+   c=(c*4.+(texture2D(tx,coord+.45*arrasto).rgb+texture2D(tx,coord-.45*arrasto).rgb)*2.
+      +texture2D(tx,coord+arrasto).rgb+texture2D(tx,coord-arrasto).rgb)*.1;
+ }
+
 float fundo=0.;vec2 delta=uv-foco.xy;
 if(ambModo>.5){
  vec2 msk=abs(delta/foco.zw);
@@ -659,14 +728,14 @@ if(ambModo>.5){
   c*=1.-sala.z*.33*smoothstep(.02,.45,-faixa)*(.2+.8*fundo);
  }
 }
-gl_FragColor=vec4(clamp(c,0.,1.),al);}`;
+c=c*(1.-sombraTr);c+=luzTr*(1.-c);gl_FragColor=vec4(clamp(c,0.,1.),opacidade);}`;
 let prog = null, uni = {}, tex = null;
 if (gl) {
   const sh = (tp, src) => { const s = gl.createShader(tp); gl.shaderSource(s, src); gl.compileShader(s); return s; };
   prog = gl.createProgram(); gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(prog); gl.useProgram(prog);
   const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
   const a = gl.getAttribLocation(prog, 'a'); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
-  for (const n of ['m', 'tx', 'px', 'al', 'fora','ambModo','foco','sala', ...Object.keys(ZERO)]) uni[n] = gl.getUniformLocation(prog, n);
+  for (const n of ['m', 'tx', 'px', 'al', 'passagem', 'fora','ambModo','foco','sala', ...Object.keys(ZERO)]) uni[n] = gl.getUniformLocation(prog, n);
   tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
   for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
   gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
@@ -692,6 +761,8 @@ function pintarCamada(src, c, o) { // o: {dx, dy, esc, alfa, adj, modoForcado}
   gl.uniformMatrix3fv(uni.m, false, matriz(cx, cy, dw, dh, (o.semPos ? 0 : c.rot) * Math.PI / 180));
   gl.uniform2f(uni.px, 1 / vw, 1 / vh); gl.uniform1f(uni.al, o.alfa ?? 1);
   const a = o.adj || c.adj; for (const k in ZERO) gl.uniform1f(uni[k], a[k] || 0);
+  const tr=o.passagem;
+  gl.uniform4f(uni.passagem,tr?.modo||0,tr?.tempo||0,tr?.entra?1:0,H/W);
   ambienteGL(src,c,o);
   if (o.recorte) { const [rx, ry, rw, rh] = o.recorte; gl.enable(gl.SCISSOR_TEST);   // só desenha dentro do retângulo (coordenadas do quadro)
     gl.scissor(Math.round(rx * ES), Math.round((H - ry - rh) * ES), Math.max(0, Math.round(rw * ES)), Math.max(0, Math.round(rh * ES))); }
@@ -706,6 +777,7 @@ function pintarClipe(c, src, o = {}) {
 
 /* ================= desenho do quadro ================= */
 let hits = [];
+const planosTransicao={zoom:1,deslizar:2,janela:3,fatias:4,abrir:5};
 function desenhar(t = st.t, exportando = false) {
   const cs = camadas(t), maxLado = exportando ? Math.max(tela.width, tela.height) : previaLeve() ? 640 : 1280;
   ctx.setTransform(ES, 0, 0, ES, 0, 0); ctx.globalAlpha = 1;
@@ -717,26 +789,30 @@ function desenhar(t = st.t, exportando = false) {
   ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
   if (glVivo) {
     gl.viewport(0, 0, glc.width, glc.height); const fb = branco ? 1 : 0; gl.clearColor(fb, fb, fb, 1); gl.clear(gl.COLOR_BUFFER_BIT);
-    const tr = cs.trans; let veu = null, borda = null;
+    const tr = cs.trans; let veu = null;
     cs.forEach((l, k) => {
       let src; if (ehAD(l.c)) src = quadroAD(l.c, l.local, maxLado, k); else { const v = fonteDe(l.c.id); if (!v || v.readyState < 2) return; src = quadroDe(v, k, maxLado); } if (!src) return;
       let o = {};
       if (tr) { const p = tr.p, ehB = k === 1;
         if (tr.tipo === 'dissolver') o = ehB ? { alfa: p } : {};
         else if (tr.tipo === 'preto' || tr.tipo === 'branco') { if ((p < .5) === ehB) return; veu = { cor: tr.tipo === 'preto' ? '0,0,0' : '255,255,255', a: p < .5 ? p * 2 : (1 - p) * 2 }; }
-        else if (tr.tipo === 'zoom') o = ehB ? { esc: 1.25 - .25 * p, alfa: p } : { esc: 1 + .3 * p };
-        else if (tr.tipo === 'deslizar') o = { dx: ehB ? (1 - p) * W : -p * W };
         else if (tr.tipo === 'subir') o = { dy: ehB ? (1 - p) * H : -p * H };
-        else if (tr.tipo === 'janela') {   // o próximo take nasce numa janela no meio do atual e cresce até a tela cheia
-          if (!ehB) o = { esc: 1 + .12 * p };
-          else { const k2 = .34 + .66 * p, bw = W * k2, bh = H * k2, bx = (W - bw) / 2, by = (H - bh) / 2; o = { esc: k2, recorte: [bx, by, bw, bh] }; borda = { r: [bx, by, bw, bh], a: 1 - p }; } }
-        else if (tr.tipo === 'fatias') {   // três faixas do próximo take entram alternando de cima e de baixo, uma depois da outra
-          if (ehB) { const n = 3, fw = W / n, pr = tr.pr ?? p;
-            for (let i = 0; i < n; i++) { const e = ease(clamp((pr - i * .14) / .72, 0, 1)), dir = i % 2 ? -1 : 1;
-              const ob = { dy: dir * (1 - e) * H, recorte: [i * fw, 0, fw + 1, H] }; const z = PD.zoomRitmo(P, l, t) * PD.zoomManual(l,t); if (z !== 1) ob.esc = z; pintarClipe(l.c, src, {...ob,local:l.local}); }
-            return; } }
-        else if (tr.tipo === 'abrir') {   // a tela se abre do meio para cima e para baixo mostrando o próximo take
-          if (ehB) { const h2 = H * p; o = { esc: 1.1 - .1 * p, recorte: [0, (H - h2) / 2, W, h2] }; borda = { linha: [(H - h2) / 2, (H + h2) / 2], a: 1 - p }; } }
+        else if(planosTransicao[tr.tipo]){
+          const tempo=tr.pr??p, fase=tempo*tempo*(3-2*tempo);
+          if((ehB && tempo<=0)||(!ehB && tempo>=1))return;
+          o.passagem={modo:planosTransicao[tr.tipo],tempo,entra:ehB};
+          if(tr.tipo==='zoom'){
+            // Troca sob o máximo arrasto, sem sobrepor duas fisionomias.
+            if(ehB && tempo<.5)return;
+            const original=ehAD(l.c)?null:fonteDe(l.c.id);
+            const zAtual=(l.i===0?PD.zoomGancho(P,layout(),t):1)*PD.zoomRitmo(P,l,t)*PD.zoomManual(l,t);
+            const sobra=original ? Math.min(original.videoWidth/W,original.videoHeight/H)/Math.max(1,(l.c.zoom||1)*zAtual) : 1;
+            const margem=Math.min(.065,Math.max(0,(sobra-1)*.45));
+            o.esc=1+margem*(ehB?1-fase:fase);
+          }else if(tr.tipo==='deslizar'){
+            o.dx=(ehB?1-fase:-fase*.64)*W;
+          }
+        }
       }
       { const z = (l.i === 0 ? PD.zoomGancho(P, layout(), t) : 1) * PD.zoomRitmo(P, l, t) * PD.zoomManual(l,t); if (z !== 1) o = { ...o, esc: (o.esc || 1) * z, dy: (o.dy || 0) + (z - 1) * H * .18 }; }   // gancho e ritmo: aproxima mirando o terço de cima (rosto)
       pintarClipe(l.c, src, {...o,local:l.local});
@@ -745,8 +821,6 @@ function desenhar(t = st.t, exportando = false) {
     ctx.drawImage(glc, 0, 0, W, H);
     borrarOlhos(t, cs);
     if (veu) { ctx.fillStyle = `rgba(${veu.cor},${veu.a})`; ctx.fillRect(0, 0, W, H); }
-    if (borda && borda.a > .02) { ctx.save(); ctx.strokeStyle = `rgba(255,255,255,${.9 * borda.a})`; ctx.lineWidth = 6; ctx.shadowColor = 'rgba(0,0,0,.35)'; ctx.shadowBlur = 24;
-      if (borda.r) ctx.strokeRect(...borda.r); else { ctx.beginPath(); ctx.moveTo(0, borda.linha[0]); ctx.lineTo(W, borda.linha[0]); ctx.moveTo(0, borda.linha[1]); ctx.lineTo(W, borda.linha[1]); ctx.stroke(); } ctx.restore(); }
   } else { ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H); cs.forEach(l => { const v = fonteDe(l.c.id); if (v && v.videoWidth) { const s = Math.max(W / v.videoWidth, H / v.videoHeight) * l.c.zoom * PD.zoomManual(l,t); ctx.drawImage(v, W / 2 + l.c.x * W - v.videoWidth * s / 2, H / 2 + l.c.y * H - v.videoHeight * s / 2, v.videoWidth * s, v.videoHeight * s); } }); }
   if (!cs.length) { ctx.fillStyle = '#0b0c0b'; ctx.fillRect(0, 0, W, H); }
   acabamentoStory(t,cs,exportando);
