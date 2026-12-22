@@ -160,6 +160,16 @@ export function conferir(P, L, T) {
 }
 export const resumo = itens => { const n = e => itens.filter(i => i.estado === e).length; return `${n('ok')} ok · ${n('aviso')} avisos · ${n('olho')} para conferir no olho`; };
 
+// Curva discreta, sem transposição de tom nem processamento em servidor.
+export function vozSuave(ac,dest){
+  const corpo=ac.createBiquadFilter(),sibilancia=ac.createBiquadFilter();
+  corpo.type='peaking';corpo.frequency.value=3150;corpo.Q.value=1.1;corpo.gain.value=-1.8;
+  sibilancia.type='highshelf';sibilancia.frequency.value=Math.min(6300,ac.sampleRate*.37);
+  sibilancia.gain.value=-2.2;
+  corpo.connect(sibilancia);sibilancia.connect(dest);
+  return corpo;
+}
+
 // ---------- ganho automático da voz (como montage.voice_gain do Mac: fala em torno de -16 dB) ----------
 export function ganhoVoz(buf) { // ganho para levar a fala do take ao alvo; mede só os trechos com som (acima de -45 dB)
   if (!buf) return 1; if (buf._ganho) return buf._ganho;
@@ -286,8 +296,10 @@ export function errosDaFala(P, env = null) {
     const a = ant ? meioQuieto(env, ant.ate, g.de, qs) : Math.max(0, g.de - .1), b = prox ? meioQuieto(env, g.ate, prox.de, qs) : g.ate + .15;
     if (a == null || b == null || b - a < .3) continue;
     ivs.push({ iv: [a, b], motivo, txt: g.ps.map(w => w.w).join(' ') }); }
-  marcadas.forEach((w, i) => { if (!HESITA.has(normW(w.w)) || [...sai.keys()].some(k => G[k].ps.includes(w))) return;
-    const ant = ws[i - 1], prox = ws[i + 1], a = ant ? meioQuieto(env, ant.ate, w.de, qs) : w.de - .05, b = prox ? meioQuieto(env, w.ate, prox.de, qs) : w.ate + .1;
+  marcadas.forEach((w, i) => { if (!env || !HESITA.has(normW(w.w)) || /[?!]/.test(w.w) ||
+    /^(hum+|hm+|uhm)$/.test(normW(w.w)) && (w.quebra || !i || w.de-ws[i-1].ate>.42) ||
+     [...sai.keys()].some(k => G[k].ps.includes(w))) return;
+    const ant = ws[i - 1], prox = ws[i + 1], a = ant ? meioQuieto(env, ant.ate, w.de, qs) : Math.max(0,w.de - .05), b = prox ? meioQuieto(env, w.ate, prox.de, qs) : Math.min(env.r.length*env.dt,w.ate + .1);
     if (a != null && b != null && b - a >= .2) ivs.push({ iv: [a, b], motivo: 'hesitação', txt: w.w }); });
   return ivs;
 }

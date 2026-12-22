@@ -18,7 +18,7 @@ const $ = id => document.getElementById(id);
 /* ================= registro de diagnóstico (pedido de Caio, 02/12/2026) =================
    Cada etapa vai, na hora, para um canal reservado (ntfy.sh) que o Claude lê pelo Mac, e fica também no aparelho.
    Só dado técnico: etapa, tempo, memória, tamanho e formato do vídeo, erro. Nunca o vídeo, o nome do arquivo ou o texto da fala. */
-const VERSAO = '20261222031557', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
+const VERSAO = '20261222031557-r3', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
 function reg(msg) {
   const l = '[' + VERSAO + ' ' + SESSAO + ' +' + ((Date.now() - T0) / 1000).toFixed(1) + 's] ' + msg; console.log(l);
   try { const a = JSON.parse(localStorage.getItem('ms-video-log') || '[]'); a.push(new Date().toISOString().slice(11, 19) + ' ' + l); localStorage.setItem('ms-video-log', JSON.stringify(a.slice(-80))); } catch {}
@@ -1204,6 +1204,8 @@ async function modoStory({ retomar = false } = {}) {
 function agendarAudio(ac, tIni, quando, saida, { semMusica = false } = {}) {
   const fontes = [], vozAuto = P.padrao?.voz?.auto !== false;
   let saidaVoz = saida; if (vozAuto) { const cp = ac.createDynamicsCompressor(); cp.threshold.value = -3; cp.knee.value = 0; cp.ratio.value = 20; cp.attack.value = .003; cp.release.value = .1; cp.connect(saida); saidaVoz = cp; }   // limitador: o ganho não estoura
+  // Música e efeitos seguem direto para a saída. A detecção de pausas usa o sinal original.
+  if(!semMusica && P.padrao?.voz?.suave) saidaVoz=PD.vozSuave(ac,saidaVoz);
   for (const l of layout()) {
     const c = l.c, m = M[c.media], b = m && m.buf; if (!b || c.vol <= 0) continue;
     const fimL = l.ini + l.d; if (fimL <= tIni) continue;
@@ -1697,7 +1699,8 @@ function atualizarPainel() {
       <p class="nota" style="margin-top:10px">Ritmo: zoom nas palavras fortes (a cada 2 a 3 s)</p>${P.palavras.length ? chips('rAtivo', [[true, 'Ritmo ligado'], [false, 'Desligado']], !!P.ritmo?.ativo) + (P.ritmo?.ativo ? sl('rForca', 'Força do zoom', .05, .3, .01, P.ritmo.forca, v => '+' + Math.round(v * 100) + '%') + chips('rSom', [[false, 'Sem som'], [true, 'Som no zoom']], !!P.ritmo.som) + `<div class="row2"><button data-b="rGerar">Gerar de novo</button><button data-b="rAqui">Zoom aqui (${fmt(st.t)}s)</button></div><div style="margin-top:6px">${P.ritmo.eventos.map((e, k) => `<div style="display:flex;gap:10px;align-items:center;padding:5px 0;border-bottom:1px solid #ffffff12"><small style="min-width:46px;opacity:.7">${fmt(e.t)}s</small><span style="flex:1;font-size:13px">${esc(e.w || 'zoom manual')}</span><button data-b="rTirar:${k}" style="font-size:12px;padding:6px 10px">Tirar</button></div>`).join('')}</div>` : '') : `<p class="nota">Precisa da legenda: é ela que diz quais palavras são fortes.</p><button data-b="conf:legenda" style="width:100%">Gerar legenda</button>`}
       <p class="nota" style="margin-top:10px">Sons do padrão (os que você escolheu no Mac, ficam guardados neste aparelho)</p>${PD.SONS.map(([id, nome, arq]) => `<label class="chip${SB[id] ? ' on' : ''}" style="display:flex;justify-content:space-between;margin:4px 0"><span>${nome}: ${SB[id] ? 'pronto' : 'escolher ' + arq}</span><input type="file" accept="audio/*" data-som="${id}" hidden></label>`).join('')}<p class="nota">Os arquivos estão no iCloud Drive, pasta Media Studio sons. Sem eles, o gancho fica só com o zoom: o programa não inventa som.</p>
       <p class="nota" style="margin-top:10px">Respiro depois do gancho (padrão Black Friday 4)</p><button data-b="respiro" style="width:100%">${P.clipes.some(c => c.respiro) ? 'Trocar o B-roll do respiro' : 'Pôr respiro: 1,2 s de B-roll com título'}</button>
-      <p class="nota" style="margin-top:10px">Voz</p>${chips('vAuto', [[true, 'Volume da fala automático'], [false, 'Como gravado']], P.padrao?.voz?.auto !== false)}
+      <p class="nota" style="margin-top:10px">Voz</p>${chips('vAuto', [[true, 'Volume da fala automático'], [false, 'Volume original']], P.padrao?.voz?.auto !== false)}
+      <p class="nota">Timbre do áudio principal</p>${chips('vSuave', [[false,'Natural'],[true,'Suavizar agudos']], !!P.padrao?.voz?.suave)}
       <div class="row2"><button data-b="limparFala">Limpar a fala: cortar pausas e erros</button></div>
       <p class="nota" style="margin-top:10px">Música quando há fala</p>${chips('dAtivo', [[true, 'Abaixa na fala'], [false, 'Volume fixo']], D.duck.ativo)}${D.duck.ativo ? sl('dNivel', 'Volume da música na fala', .1, .8, .01, D.duck.nivel, v => Math.round(v * 100) + '%') : ''}
       <p class="nota" style="margin-top:10px">Prévia</p>${chips('zonas', [[true, 'Mostrar zonas do Instagram'], [false, 'Esconder']], D.zonas)}
@@ -1773,8 +1776,9 @@ $('painel').addEventListener('click', e => {
     else if (k === 'kit') { const K = KIT[v]; if (K) { const { nome, ...campos } = K; Object.assign(o, campos, { kit: v, cor: '#ffffff', x: .5 }); } }
     else if (k === 'adEstilo') { o.ad.estilo = v; rotulosAD(o, false); } else if (k === 'bDur') { const md = M[o.media]?.dur || 60; o.ate = o.de + Math.min(v, (md - o.ini) / (o.vel || 1)); }
     else if (k === 'gAtivo') { PD.padrao(P).gancho.ativo = v; } else if (k === 'gPartes') { const G = PD.padrao(P).gancho; G[raw] = !G[raw]; }
-    else if (k === 'vAuto') { PD.padrao(P).voz = { auto: v }; }
+    else if (k === 'vAuto') { PD.padrao(P).voz = { ...P.padrao.voz, auto: v }; }
     else if (k === 'rAtivo') { if (v && !P.ritmo?.eventos?.length) PD.gerarRitmo(P, layout(), total(), pesoKW); else P.ritmo.ativo = v; } else if (k === 'rSom') P.ritmo.som = v;
+    else if (k === 'vSuave') { const pad=PD.padrao(P);pad.voz={...pad.voz,suave:v}; }
     else if (k === 'dAtivo') PD.padrao(P).duck.ativo = v; else if (k === 'zonas') PD.padrao(P).zonas = v;
     else if (['retrato','foco','densidade'].includes(k)) { P.story=P.story||{kwEstilo:'cena',kwMax:-1};P.story[k]=v; }
     else if (k === 'kwEstilo' || k === 'kwMax') { P.story = P.story || { kwEstilo: 'cena', kwMax: -1, retrato:true }; P.story[k] = v; if (P.palavras.length) aplicarPalavrasChave(); }
