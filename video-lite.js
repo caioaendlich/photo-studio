@@ -18,7 +18,7 @@ const $ = id => document.getElementById(id);
 /* ================= registro de diagnóstico (pedido de Caio, 02/12/2026) =================
    Cada etapa vai, na hora, para um canal reservado (ntfy.sh) que o Claude lê pelo Mac, e fica também no aparelho.
    Só dado técnico: etapa, tempo, memória, tamanho e formato do vídeo, erro. Nunca o vídeo, o nome do arquivo ou o texto da fala. */
-const VERSAO = '20261222031557-r7', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
+const VERSAO = '202612222311-onda', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
 function reg(msg) {
   const l = '[' + VERSAO + ' ' + SESSAO + ' +' + ((Date.now() - T0) / 1000).toFixed(1) + 's] ' + msg; console.log(l);
   try { const a = JSON.parse(localStorage.getItem('ms-video-log') || '[]'); a.push(new Date().toISOString().slice(11, 19) + ' ' + l); localStorage.setItem('ms-video-log', JSON.stringify(a.slice(-80))); } catch {}
@@ -114,7 +114,7 @@ const TRANS = [['nenhuma', 'Corte seco'], ['dissolver', 'Dissolver'], ['preto', 
   ['janela', 'Um dentro do outro'], ['fatias', 'Recorte em fatias'], ['abrir', 'Abrir no meio']];   // Caio 08/12/2026: transições de recorte de tela
 const EST_TEXTO = [['suave', 'Sombra suave'], ['simples', 'Simples'], ['sombra', 'Sombra'], ['contorno', 'Contorno'], ['caixa', 'Caixa escura'], ['caixaClara', 'Caixa clara'], ['caixaCor', 'Caixa colorida'], ['oco', 'Contorno na pessoa'], ['janela', 'Janela (faixa vazada)']];
 const ehAtras = tx => tx.atras || tx.estilo === 'oco';   // o contorno no objeto sempre usa o recorte da pessoa
-const ANIM_IN = [['placar', 'Placar'], ['linhaViva', 'Linha viva'], ['nenhuma', 'Nenhuma'], ['aproximar', 'Aproximar e subir'], ['surgir', 'Surgir'], ['subir', 'Subir'], ['pop', 'Pop'], ['digitar', 'Digitar'], ['palavra', 'Palavra a palavra']];
+const ANIM_IN = [['onda','Seletor com onda'], ['placar', 'Placar'], ['linhaViva', 'Linha viva'], ['nenhuma', 'Nenhuma'], ['aproximar', 'Aproximar e subir'], ['surgir', 'Surgir'], ['subir', 'Subir'], ['pop', 'Pop'], ['digitar', 'Digitar'], ['palavra', 'Palavra a palavra']];
 const EST_LEG = [['padrao', 'Padrão Caio'], ['reels', 'Reels'], ['caixa', 'Palavra em caixa'], ['karaoke', 'Karaokê'], ['limpa', 'Limpa'], ['editorial', 'Editorial']];
 const FORMATOS = { '9:16': [1080, 1920], '4:5': [1080, 1350], '1:1': [1080, 1080], '16:9': [1920, 1080] };
 
@@ -989,7 +989,80 @@ function ocoTexto(tx, t, cheio, oco) {
   const texto = (tx.caixaAlta ? tx.texto.toUpperCase() : tx.texto).replace(/\s*\n\s*/g, ' '), vertical = tx.vertical !== false;
   return TM.contorno({ cheio, oco, fonte: sz => tx.fonte == null ? TM.FONTE_TITULO(sz) : fonteCss(tx.fonte, sz), texto, x: tx.x * W, y: tx.y * H, size: tx.tam * 1.6, vertical, corCheio: tx.cor, corLinha: tx.cor2 || '#ffffff', s: Math.max(0, t - tx.de), max: (vertical ? H : W) * .94 });
 }
+// Versão Canvas do seletor da bandeja (motion/seletor_onda.py).
+// O tempo é sempre derivado da linha do tempo, inclusive ao voltar ou exportar.
+function nomesOnda(tx) {
+  return tx.texto.split(/[;\n]/).map(s => s.trim()).filter(Boolean);
+}
+function tempoOnda(tx) {
+  const dur = tx.ate - tx.de;
+  return dur < 1.6 ? dur * .45 : clamp(tx.ondaToque ?? 1.15, .6, dur - 1);
+}
+function painelOnda(tx) {
+  const nomes = nomesOnda(tx), dur = tx.ate - tx.de;
+  return '<p class="nota">Em Editar, escreva uma opção por linha ou separe por ponto e vírgula. A última fica em destaque.</p>'
+    + (nomes.length < 2 ? '<p class="nota">Acrescente outra opção para ver a troca.</p>' : '')
+    + (dur < 1.6 ? '<p class="nota">Alongue o texto para pelo menos 1,6 s para ajustar o toque.</p>'
+       : sl('ondaToque','Toque após',.6,dur-1,.01,tempoOnda(tx),v=>v.toFixed(2)+' s'))
+    + '<h4>Passagens</h4>' + chips('ondaVoltas', [1,2,3,4,5,6,7,8].map(n=>[n,n]), tx.ondaVoltas ?? 3)
+    + '<h4>Força da onda</h4>' + chips('ondaForca', [[.5,'Suave'],[1,'Normal'],[1.5,'Forte']], tx.ondaForca ?? 1);
+}
+function desenharOnda(ctx, tx, t) {
+  const nomes = nomesOnda(tx);
+  if (!nomes.length) return;
+  const x = tx.x*W, y = tx.y*H, s = W/1080, inicio = tempoOnda(tx);
+  const seg = t-tx.de-inicio, resto = tx.ate-t;
+  const sat = v => clamp(v,0,1);
+  const ss = v => { const a=sat(v); return a*a*(3-2*a); };
+  const i = 88 + (seg < 0 ? 32*seg/Math.max(.001,inicio) : 30*seg);
+  const alfa = ss((i-56)/15)*(tx.saida === 'sumir' ? ss(resto/Math.min(.4,(tx.ate-tx.de)*.28)) : 1);
+  const passos = tx.ondaVoltas ?? 3, forca = tx.ondaForca ?? 1;
+  const pos = passos*(1-(1-sat((i-58)/24))**1.7);
+  const k = Math.round(pos), u = k-pos, escala = 1/(1+.75*u);
+  const nome = nomes[(nomes.length-1+(k-passos)%nomes.length)%nomes.length];
+  const fase = 9*(1-(1-sat((i-54)/36))**2) + (seg>0 ? .16*Math.exp(-5.5*seg)*Math.sin(24*seg) : 0);
+  const foco = ss((i-75)/13), n = i-88, altura = Math.min(290*s,H*.2);
+  const horizonte = y-altura;
+  hits.push({id:tx.id,cx:x,cy:y,rot:(tx.rot||0)*Math.PI/180,w:W*tx.larg,h:tx.tam*1.25});
+  if (alfa <= 0) return;
+  ctx.save();
+  ctx.translate(x,y); ctx.rotate((tx.rot||0)*Math.PI/180); ctx.translate(-x,-y);
+  const fundo = ctx.createLinearGradient(0,horizonte-80*s,0,y+altura);
+  fundo.addColorStop(0,'rgba(7,8,10,0)'); fundo.addColorStop(.48,'rgba(7,8,10,.54)');
+  fundo.addColorStop(1,'rgba(7,8,10,0)');
+  ctx.globalAlpha=alfa; ctx.fillStyle=fundo;
+  ctx.fillRect(x-W,horizonte-80*s,2*W,2*altura+80*s);
+  const cal=ss(n/16), pulso=n>0 ? .115*Math.exp(-n/13) : 0;
+  ctx.fillStyle='#b6c7de';
+  for(let row=0;row<64;row++) {
+    const z=.62+2.98*row/63, proj=760*s/z, passo=3.8*(.55+.45*z)/149;
+    const op=sat((3.6-z)/1.5)*sat((z-.62)/.22);
+    ctx.globalAlpha=alfa*op*.58;
+    ctx.beginPath();
+    for(let col=0;col<150;col++) {
+      const a=(col-74.5)*passo, px=x+proj*a;
+      if(px < -4*s || px>W+4*s) continue;
+      const r=Math.hypot(a,(z-1.02)*1.25)-n*.05;
+      const onda=(.04+.05*(1-foco))*Math.sin(4.96*z-fase*2.1+.7*Math.sin(1.7*a))*(1-.72*cal)
+        +.022*Math.sin(4.3*a+1.9*z+i*.11)*(1-.4*cal)
+        +pulso*Math.sin(13*r)*Math.exp(-((r/.24)**2));
+      const py=horizonte+proj*(.4-forca*onda), raio=s*clamp(2/z,.7,3);
+      ctx.moveTo(px+raio,py); ctx.arc(px,py,raio,0,2*Math.PI);
+    }
+    ctx.fill();
+  }
+  const balanço=seg>=0 ? 10*s*forca*Math.exp(-seg*5)*Math.sin(24*seg) : 0;
+  ctx.translate(x,horizonte+altura*escala+balanço);
+  ctx.scale(escala,escala);
+  ctx.font=fonteCss(tx.fonte,tx.tam);
+  ctx.fillStyle=tx.cor; ctx.textAlign='center'; ctx.textBaseline='middle';
+  ctx.shadowBlur=tx.tam*.14; ctx.shadowColor='rgba(0,0,0,.78)'; ctx.shadowOffsetY=tx.tam*.08;
+  ctx.globalAlpha=alfa*(k===passos ? .25+.75*foco : .25)*Math.exp(-((u/.37)**2));
+  ctx.fillText(tx.caixaAlta ? nome.toUpperCase() : nome,0,0,W*tx.larg/Math.max(1,escala));
+  ctx.restore();
+}
 function desenharTexto(tx, t, i, ctx = tela.getContext("2d")) {
+  if (tx.anim === 'onda') return desenharOnda(ctx,tx,t);
   if (tx.estilo === 'oco' || tx.estilo === 'janela') {   // títulos de movimento do Video Studio; saída suave pelo mesmo 'sumir'
     ctx.save(); if (tx.saida === 'sumir') ctx.globalAlpha = clamp((tx.ate - t) / .3, 0, 1);
     const b = tx.estilo === 'oco' ? ocoTexto(tx, t, ctx, null)
@@ -1825,7 +1898,7 @@ function atualizarPainel() {
   else if (f === 'fonte' && o) h = `<h4>Fonte</h4><div class="fontes">${FONTES.map((ft, i) => `<button class="fonte${o.fonte === i ? ' on' : ''}" data-fonte="${i}" style="font:${ft[1]} 18px '${ft[0]}'">${ft[2]}</button>`).join('')}</div>`;
   else if (f === 'estiloTexto' && o) h = `<h4>Posição deste texto</h4>${chips('plano', [['frente','Na frente'],['pessoa','Atrás da pessoa'],['objeto','Atrás do objeto']], o.poligono ? 'objeto' : ehAtras(o) ? 'pessoa' : 'frente')}${(o.poligono || ehAtras(o)) ? '<h4>Sombra sobre as letras</h4>'+chips('sombraPlano', [['off','Sem sombra'],['perto','Contato'],['fundo','Profunda']],o.sombraPlano || 'perto') : ''}<h4>Kit editorial</h4>${chips('kit', Object.entries(KIT).map(([k, v]) => [k, v.nome]), o.kit || '')}<h4 style="margin-top:12px">Estilo</h4>${chips('estilo', EST_TEXTO, o.estilo)}${['contorno', 'caixaCor', 'oco'].includes(o.estilo) ? '<p class="nota" style="margin-top:10px">Cor do ' + (o.estilo === 'caixaCor' ? 'fundo' : 'contorno') + '</p>' + paleta('cor2', o.cor2) : ''}${o.estilo === 'oco' ? '<h4 style="margin-top:12px">Direção</h4>' + chips('vertical', [[true, 'Vertical'], [false, 'Horizontal']], o.vertical !== false) + '<p class="nota">A cor do texto é a parte cheia; a cor do contorno aparece sobre a pessoa.</p>' : ''}${o.estilo === 'janela' ? '<p class="nota" style="margin-top:10px">A cor do texto é a da faixa. Arraste o texto para a esquerda ou a direita para trocar o lado.</p>' : ''}`;
   else if (f === 'corTexto' && o) h = `<h4>Cor do texto</h4>${paleta('cor', o.cor)}<p class="nota" style="margin-top:10px">Cor do contorno ou da caixa</p>${paleta('cor2', o.cor2)}`;
-  else if (f === 'animacao' && o) h = `<h4>Entrada</h4>${chips('anim', ANIM_IN, o.anim)}<h4 style="margin-top:12px">Saída</h4>${chips('saida', [['nenhuma', 'Corte'], ['sumir', 'Sumir']], o.saida)}`;
+  else if (f === 'animacao' && o) h = `<h4>Entrada</h4>${chips('anim', ANIM_IN, o.anim)}${o.anim === 'onda' ? painelOnda(o) : ''}<h4 style="margin-top:12px">Saída</h4>${chips('saida', [['nenhuma', 'Corte'], ['sumir', 'Sumir']], o.saida)}`;
   else if (f === 'legenda') { const L = P.leg;
     if (!P.palavras.length) h = `<h4>Legendas automáticas</h4><p class="nota">O app ouve os takes no próprio aparelho e escreve palavra por palavra, já no tempo da fala. Na primeira vez baixa o modelo de fala.</p>${chips('modelo', [['base', 'Rápida (~80 MB)'], ['small', 'Mais precisa (~250 MB)']], st.modelo || 'base')}<button class="exp" data-b="gerarLeg" style="width:100%;justify-content:center;margin-top:10px">${ic('legenda')} Gerar legendas</button>`;
     else h = `<h4>Legendas <span><button data-b="gerarLeg">Gerar de novo</button></span></h4>${chips('lEstilo', EST_LEG, L.estilo)}${chips('lppl', [[1, '1 palavra'], [2, '2'], [3, '3'], [4, '4'], [6, '6']], L.ppl)}
@@ -1889,7 +1962,7 @@ function conferenciaHtml(it) { // lista da conferência; o botão leva à ferram
 }
 function atualizarPainelLeve() { // durante o gesto, só os números do enquadramento/texto
   if (!st.painel || !['enquadrar', 'editarTexto'].includes(st.painel)) return; const o = selObj(); if (!o) return;
-  $('painel').querySelectorAll('input[type=range]').forEach(r => { const k = r.dataset.k, v = k === 'rotT' ? o.rot : o[k]; if (v !== undefined) { r.value = v; } });
+  $('painel').querySelectorAll('input[type=range]').forEach(r => { const k = r.dataset.k, v = k === 'rotT' ? o.rot : o[k]; if (v !== undefined && k !== 'ondaToque') { r.value = v; } });
 }
 function miniLooks(c) {
   const v = V[c.id]; if (!v || v.readyState<2 || !gl || gl.isContextLost()) return; const src = quadroDe(v, 0, 640); if (!src) return;
@@ -1922,8 +1995,8 @@ $('painel').addEventListener('input', e => {
   else if (k === 'gForca') PD.padrao(P).gancho.forca = v; else if (k === 'dNivel') PD.padrao(P).duck.nivel = v;
   else if (k === 'mVol') P.musica.vol = v; else if (k === 'mIn') P.musica.fIn = v; else if (k === 'mOut') P.musica.fOut = v;
   else if (k === 'lCor' || k === 'lCorAtiva') P.leg[k === 'lCor' ? 'cor' : 'corAtiva'] = v;
-  else if (o && k in o) o[k] = v;
-  if (out) { const f = { vel: x => x.toFixed(2) + 'x', vol: x => Math.round(x * 100) + '%', zoom: x => x.toFixed(2) + 'x', rot: x => Math.round(x) + '°', rotT: x => Math.round(x) + '°', tam: x => Math.round(x), lTam: x => Math.round(x), mVol: x => Math.round(x * 100) + '%' }[k];
+  else if (o && (k in o || k === 'ondaToque')) o[k] = v;
+  if (out) { const f = { ondaToque: x => x.toFixed(2) + ' s', vel: x => x.toFixed(2) + 'x', vol: x => Math.round(x * 100) + '%', zoom: x => x.toFixed(2) + 'x', rot: x => Math.round(x) + '°', rotT: x => Math.round(x) + '°', tam: x => Math.round(x), lTam: x => Math.round(x), mVol: x => Math.round(x * 100) + '%' }[k];
     if (k === 'rForca') out.textContent = '+' + Math.round(v * 100) + '%'; else if (k === 'adDur') out.textContent = fmt(v) + 's'; else if (k === 'bFade') out.textContent = fmt(v) + 's'; else
     if (k === 'gForca') out.textContent = '+' + Math.round(v * 100) + '%'; else if (k === 'dNivel') out.textContent = Math.round(v * 100) + '%'; else
     out.textContent = f ? f(v) : ['fIn', 'fOut', 'trd', 'mIn', 'mOut'].includes(k) ? fmt(v) + 's' : Math.round(v * 100); }
@@ -1962,6 +2035,8 @@ $('painel').addEventListener('click', e => {
       return atualizarPainel();
     }
     if (k === 'plano') return escolherPlano(o,v);
+    if (k === 'anim' && v === 'onda' && ['oco','janela'].includes(o.estilo)) o.estilo = 'suave';
+    if (k === 'estilo' && (v === 'oco' || v === 'janela') && o.anim === 'onda') o.anim = 'nenhuma';
     if (k === 'estilo' && v === 'oco') { delete o.poligono; if (o.kw) { delete o.kw; o.manual = true; } }
     if(k==='ambModo'){ if(v==='off') delete o.ambiente; else o.ambiente=novoAmbiente(v,o.ambiente); }
     else if(k==='ambMover'){ const a=o.ambiente; a.fim=v?{x:a.x,y:a.y}:null; }
