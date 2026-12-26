@@ -10,6 +10,13 @@ const abrir = nome => new Promise((ok, no) => { const r = indexedDB.open(nome); 
 const req = r => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
 
 async function incluirArquivo(v) {
+  // O WebKit privado pode aceitar a mídia apenas em bytes no IndexedDB.
+  // Na cópia ela volta a ser um arquivo real, fora do cabeçalho JSON.
+  if (v?.bytes instanceof ArrayBuffer) {
+    const {bytes, ...rec} = v;
+    rec.file = new File([bytes],v.nome || 'video.mp4',{type:v.tipo || 'video/mp4'});
+    return rec;
+  }
   if (typeof v?.opfs !== 'string' || !v.opfs.startsWith('ms-')) return v;
   const dir = await navigator.storage.getDirectory();
   const h = await dir.getFileHandle(v.opfs);
@@ -84,7 +91,7 @@ export async function restaurarCopia(arquivo, aoProgredir = () => {}) {
       r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
     });
     try {
-      await new Promise((ok,no) => {
+      const inserir = () => new Promise((ok,no) => {
         const t = db.transaction('kv','readwrite'), s = t.objectStore('kv'), lista = s.get('projs');
         t.oncomplete = ok; t.onabort = () => no(t.error || Error('Falha ao importar o projeto.'));
         lista.onsuccess = () => {
@@ -100,6 +107,17 @@ export async function restaurarCopia(arquivo, aoProgredir = () => {}) {
           s.put([{id,nome:projeto.nome || 'Projeto',dur,n:projeto.clipes.length,story:!!projeto.story,atualizado:Date.now(),capa:''},...(lista.result || [])],'projs');
         };
       });
+      try { await inserir(); }
+      catch (e) {
+        // Só repetir após aborto da transação inteira. Limitar a cópia temporária em RAM.
+        if (!/preparing Blob|Blob\/File|cannot store Blob/i.test(e.message) ||
+            midias.reduce((s,[,v])=>s+v.file.size,0)>32*1024*1024) throw e;
+        for (const [,v] of midias) {
+          v.tipo=v.file.type; v.nome=v.nome || v.file.name;
+          v.bytes=await v.file.arrayBuffer(); v.file=null;
+        }
+        await inserir();
+      }
     } finally { db.close(); }
     return {registros:midias.length+1, criado:cab.criado, projeto:id};
   }

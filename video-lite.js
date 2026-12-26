@@ -1,3 +1,4 @@
+import * as LT from './video-luz.js';
 import { luzDaCena, tintaRelevo } from './posts-materia.js';
 let luzTipografica = {x:-.4,y:-.92,amb:.5};
 // Media Studio · Vídeo. Editor de vídeo para o celular e o Mac, sem servidor.
@@ -18,7 +19,7 @@ const $ = id => document.getElementById(id);
 /* ================= registro de diagnóstico (pedido de Caio, 02/12/2026) =================
    Cada etapa vai, na hora, para um canal reservado (ntfy.sh) que o Claude lê pelo Mac, e fica também no aparelho.
    Só dado técnico: etapa, tempo, memória, tamanho e formato do vídeo, erro. Nunca o vídeo, o nome do arquivo ou o texto da fala. */
-const VERSAO = '202612222311-onda', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
+const VERSAO = '20261226-luz-1', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
 function reg(msg) {
   const l = '[' + VERSAO + ' ' + SESSAO + ' +' + ((Date.now() - T0) / 1000).toFixed(1) + 's] ' + msg; console.log(l);
   try { const a = JSON.parse(localStorage.getItem('ms-video-log') || '[]'); a.push(new Date().toISOString().slice(11, 19) + ' ' + l); localStorage.setItem('ms-video-log', JSON.stringify(a.slice(-80))); } catch {}
@@ -114,7 +115,7 @@ const TRANS = [['nenhuma', 'Corte seco'], ['dissolver', 'Dissolver'], ['preto', 
   ['janela', 'Um dentro do outro'], ['fatias', 'Recorte em fatias'], ['abrir', 'Abrir no meio']];   // Caio 08/12/2026: transições de recorte de tela
 const EST_TEXTO = [['suave', 'Sombra suave'], ['simples', 'Simples'], ['sombra', 'Sombra'], ['contorno', 'Contorno'], ['caixa', 'Caixa escura'], ['caixaClara', 'Caixa clara'], ['caixaCor', 'Caixa colorida'], ['oco', 'Contorno na pessoa'], ['janela', 'Janela (faixa vazada)']];
 const ehAtras = tx => tx.atras || tx.estilo === 'oco';   // o contorno no objeto sempre usa o recorte da pessoa
-const ANIM_IN = [['onda','Seletor com onda'], ['placar', 'Placar'], ['linhaViva', 'Linha viva'], ['nenhuma', 'Nenhuma'], ['aproximar', 'Aproximar e subir'], ['surgir', 'Surgir'], ['subir', 'Subir'], ['pop', 'Pop'], ['digitar', 'Digitar'], ['palavra', 'Palavra a palavra']];
+const ANIM_IN = [...LT.entradas,['onda','Seletor com onda'], ['placar', 'Placar'], ['linhaViva', 'Linha viva'], ['nenhuma', 'Nenhuma'], ['aproximar', 'Aproximar e subir'], ['surgir', 'Surgir'], ['subir', 'Subir'], ['pop', 'Pop'], ['digitar', 'Digitar'], ['palavra', 'Palavra a palavra']];
 const EST_LEG = [['padrao', 'Padrão Caio'], ['reels', 'Reels'], ['caixa', 'Palavra em caixa'], ['karaoke', 'Karaokê'], ['limpa', 'Limpa'], ['editorial', 'Editorial']];
 const FORMATOS = { '9:16': [1080, 1920], '4:5': [1080, 1350], '1:1': [1080, 1080], '16:9': [1920, 1080] };
 
@@ -616,13 +617,14 @@ function botoesVisuais(f,c){
  const tipo=f==='transicao'?'cortes':P.camadas?.includes(c)?'B-rolls':'takes';
  const botao=(v,label)=>`<button type="button" class="chip${todos===v?' on':''}" style="flex:1;min-width:0;min-height:44px;padding:6px;white-space:normal" data-alcance="${v?'todos':'este'}" aria-pressed="${todos===v}" ${v&&n<2?'disabled':''}>${label}</button>`;
  return `<div class="row2" role="group" aria-label="Alcance do ajuste">${botao(false,'Aplicar apenas a este')}${botao(true,'Aplicar a todos')}</div>
- <p class="nota">${todos?'Todos os '+n+' '+tipo:'Só '+(tipo==='takes'?'o take ':tipo==='cortes'?'o corte ':'o B-roll ')+(grupo.indexOf(c)+1)+' de '+n} · ${f==='story'?'luz de fundo':f==='ambiente'?'ambiente':f==='cor'?'cor':'transição'}</p>`;
+ <p class="nota">${todos?'Todos os '+n+' '+tipo:'Só '+(tipo==='takes'?'o take ':tipo==='cortes'?'o corte ':'o B-roll ')+(grupo.indexOf(c)+1)+' de '+n} · ${f==='luzCena'?'luz de cena':f==='story'?'luz de fundo':f==='ambiente'?'ambiente':f==='cor'?'cor':'transição'}</p>`;
 }
 function luzDoTake(c){
  const s=P.story||{};
  return c?.luzStory||{retrato:!!s.retrato,foco:s.foco||'centro',densidade:s.densidade||'media'};
 }
 function temVisual(f,c){
+ if(f==='luzCena')return c.luzPlano!==undefined;
  if(f==='cor')return !!c.look || Object.values(c.adj||{}).some(v=>!!v);
  if(f==='ambiente')return !!c.ambiente;
  if(f==='transicao')return c.tr.tipo!=='nenhuma';
@@ -635,6 +637,9 @@ function distribuirVisual(f,c,campo=''){
  for(const dest of grupoVisual(f,c)){
    if(luz){delete dest.luzStory;continue;}
    if(dest===c)continue;
+   if(f==='luzCena'&&!ehAD(dest)){
+     for(const key of ['luzPlano','luzForca','luzLado','luzDist','luzCamera'])dest[key]=c[key];
+   }
    if(f==='cor' && campo.startsWith('adj.')){
      const k=campo.slice(4);dest.adj={...dest.adj,[k]:c.adj[k]};continue;
    }
@@ -888,7 +893,7 @@ function desenhar(t = st.t, exportando = false) {
             // Troca sob o máximo arrasto, sem sobrepor duas fisionomias.
             if(ehB && tempo<.5)return;
             const original=ehAD(l.c)?null:fonteDe(l.c.id);
-            const zAtual=(l.i===0?PD.zoomGancho(P,layout(),t):1)*PD.zoomRitmo(P,l,t)*PD.zoomManual(l,t);
+            const zAtual=zoomLuz(l,t)*(l.i===0?PD.zoomGancho(P,layout(),t):1)*PD.zoomRitmo(P,l,t)*PD.zoomManual(l,t);
             const sobra=original ? Math.min(original.videoWidth/W,original.videoHeight/H)/Math.max(1,(l.c.zoom||1)*zAtual) : 1;
             const margem=Math.min(.065,Math.max(0,(sobra-1)*.45));
             o.esc=1+margem*(ehB?1-fase:fase);
@@ -897,7 +902,7 @@ function desenhar(t = st.t, exportando = false) {
           }
         }
       }
-      { const z = (l.i === 0 ? PD.zoomGancho(P, layout(), t) : 1) * PD.zoomRitmo(P, l, t) * PD.zoomManual(l,t); if (z !== 1) o = { ...o, esc: (o.esc || 1) * z, dy: (o.dy || 0) + (z - 1) * H * .18 }; }   // gancho e ritmo: aproxima mirando o terço de cima (rosto)
+      { const z = zoomLuz(l,t) * (l.i === 0 ? PD.zoomGancho(P, layout(), t) : 1) * PD.zoomRitmo(P, l, t) * PD.zoomManual(l,t); if (z !== 1) o = { ...o, esc: (o.esc || 1) * z, dy: (o.dy || 0) + (z - 1) * H * .18 }; }   // gancho e ritmo: aproxima mirando o terço de cima (rosto)
       pintarClipe(l.c, src, {...o,local:l.local});
     });
     brollsEm(t).forEach((l, k) => { const v = fonteDe(l.c.id); if (!v || v.readyState < 2) return; const src = quadroDe(v, 2 + (k % 2), maxLado); if (src) pintarClipe(l.c, src, { local:l.local, alfa: alfaBroll(l.c, t) }); });
@@ -942,34 +947,70 @@ function luzRetrato(luzTake){
  }
  ctx.drawImage(planoLuz,0,0,W,H);
 }
+// Um único relógio dirige a câmera, a luz e o volume da palavra.
+function relogioLuz(l,t){
+ const tx=l.c.luzPlano==='tres' && P.textos.find(v=>v.anim==='inflar' && v.de>=l.ini && v.de<l.ini+l.d);
+ return tx?[Math.max(0,t-tx.de),tx.ate-tx.de]:[t-l.ini,l.d];
+}
+function zoomLuz(l,t){return l.c.luzCamera?LT.zoom(l.c,...relogioLuz(l,t)):1}
+function requerRecorteLuz(c){return LT.comPlano(c)&&c.luzPlano!=='apoio'}
+const fonteLuz=tx=>tx.anim==='lampada'||tx.anim==='parede';
+let erroLuz='';
 function acabamentoStory(t,cs,exportando){
   const atras = cs.length ? P.textos.filter(tx => ehAtras(tx) && t >= tx.de && t < tx.ate) : []; let frente = null, mkAtual = null;
   const retrato=cs.length && luzDoTake(cs.trans?.p>=.5?cs[1].c:cs[0].c);
-  const precisa=atras.length;
-  if (precisa && !seg && !segP) segmentador().then(s => s ? pedirDesenho() : status('Recorte indisponível. A prévia mostra o texto na frente.',true));
+  const take=cs[cs.trans?.p>=.5?1:0];
+  const apoio=brollsEm(t).at(-1);
+  const ativo=take && !ehAD(take.c);
+  const luz=ativo && P.textos.find(tx=>fonteLuz(tx)&&t>=tx.de&&t<tx.ate);
+  const cfg=ativo && LT.comPlano(take.c);
+  const mistura=apoio?alfaBroll(apoio.c,t):0;
+  const usarApoio=mistura>0 && LT.comPlano(apoio.c);
+  const aplica=ativo && (cfg||luz||usarApoio);
+  const recorte=aplica && (luz||requerRecorteLuz(take.c));
+  const precisa=atras.length||recorte;
+  if (precisa && !seg && !segP) segmentador().then(s => s ? pedirDesenho() : status('Recorte indisponível. Luz e profundidade exigem o modelo de pessoa.',true));
   if (!precisa || !previaLeve() || exportando) ultimaMascara = null;
   if (precisa && seg) {
     // Só reaproveita durante reprodução contínua, nunca através de um corte.
     const cena = [...cs, ...brollsEm(t)].map(l => l.c.id).join('|');
-    const repetir = ultimaMascara && quadroRecortado && ultimaMascara.cena === cena &&
+    const repetir = !recorte && ultimaMascara && quadroRecortado && ultimaMascara.cena === cena &&
       t >= ultimaMascara.t && t - ultimaMascara.t < .099;
     const mk = repetir ? mascC : mascaraDe(tela, 192, Math.round(192 * H / W), exportando);
     if (!repetir && mk && previaLeve() && !exportando) ultimaMascara = { cena, t };
     mkAtual = mk;
     if (mk) frente = mkAtual = mk;
   }
-  if(retrato?.retrato) luzRetrato(retrato);
+  const emCena=LT.ancora(luz,frente);
+  if(aplica && (!recorte||frente)){
+    try {
+      const base=LT.estado(take.c,...relogioLuz(take,t));
+      const entrada=cs.trans?(cs.trans.p<.5?1-2*cs.trans.p:2*cs.trans.p-1):1;
+      base.forca*=entrada*(1-mistura);
+      if(cfg||luz) LT.aplicar(ctx,frente,base,emCena,t,W,luz?fonteCss(luz.fonte,luz.tam):'');
+      if(usarApoio){
+        const b=apoio.c, l=LT.estado(b,t-b.de,b.ate-b.de);
+        l.forca*=mistura;LT.aplicar(ctx,null,l,null,t,W);
+      }
+      erroLuz='';
+    } catch(e){
+      if(exportando||st.exportando) throw e;
+      if(!erroLuz){erroLuz=e.message;status('Luz indisponível. '+erroLuz,true)}
+    }
+  } else if(recorte && (exportando||st.exportando)) throw Error('Falha ao separar a pessoa para a luz de cena.');
+  else if(retrato?.retrato && !aplica) luzRetrato(retrato);
   hits = [];
   if (P.palavras.length || P.textos.some(tx=>t>=tx.de && t<tx.ate))
     luzTipografica = luzDaCena(ctx.canvas,W,H,true);
   if (frente) {
     P.textos.forEach((tx,i) => {
-      if (ehAtras(tx) && t>=tx.de && t<tx.ate) textoEmPlano(tx,t,i,frente);
+      if (ehAtras(tx) && t>=tx.de && t<tx.ate) textoEmPlano(tx===luz?emCena:tx,t,i,frente);
     });
     P.textos.forEach(tx => { if (tx.estilo === 'oco' && t >= tx.de && t < tx.ate) { const [oc, og] = TM.rascunho('ocoVideo', W, H); ocoTexto(tx, t, null, og);
       og.globalCompositeOperation = 'destination-in'; og.drawImage(mkAtual, 0, 0, W, H); og.globalCompositeOperation = 'source-over'; ctx.drawImage(oc, 0, 0); } }); }
   P.textos.forEach((tx,i) => {
     if ((frente && ehAtras(tx)) || t < tx.de || t >= tx.ate) return;
+    if(tx===luz)tx=emCena;
     if (!tx.poligono?.length) return desenharTexto(tx,t,i);
     textoEmPlano(tx,t,i,null);
   });
@@ -1062,6 +1103,7 @@ function desenharOnda(ctx, tx, t) {
   ctx.restore();
 }
 function desenharTexto(tx, t, i, ctx = tela.getContext("2d")) {
+  if (LT.emissor(tx)){hits.push(LT.titulo(ctx,tx,t,W,H,fonteCss(tx.fonte,tx.tam)));return}
   if (tx.anim === 'onda') return desenharOnda(ctx,tx,t);
   if (tx.estilo === 'oco' || tx.estilo === 'janela') {   // títulos de movimento do Video Studio; saída suave pelo mesmo 'sumir'
     ctx.save(); if (tx.saida === 'sumir') ctx.globalAlpha = clamp((tx.ate - t) / .3, 0, 1);
@@ -1819,8 +1861,8 @@ const selObj = () => { const s = st.sel; if (!s) return null; if (s.tipo === 'cl
 function selecionar(s) { const mudou=s?.id!==st.sel?.id || s?.tipo!==st.sel?.tipo;
   if(mudou)alcanceVisual=null; st.sel = s;
   if (st.painel && !painelServe(st.painel)) fecharPainelJa();
-  else if(mudou && ['ambiente','cor','transicao'].includes(st.painel))atualizarPainel(); desenharTL(); desenharFerramentas(); pedirDesenho(); }
-const PAINEIS_DE = { broll: ['enquadrar', 'ambiente', 'cor', 'brollTempo'], clipe: ['velocidade', 'volume', 'enquadrar', 'ambiente', 'cor', 'transicao', 'antesDepois'], texto: ['editarTexto', 'fonte', 'estiloTexto', 'corTexto', 'animacao'], legenda: ['legenda'], musica: ['musica'] };
+  else if(mudou && ['luzCena','ambiente','cor','transicao'].includes(st.painel))atualizarPainel(); desenharTL(); desenharFerramentas(); pedirDesenho(); }
+const PAINEIS_DE = { broll: ['luzCena','enquadrar', 'ambiente', 'cor', 'brollTempo'], clipe: ['luzCena','velocidade', 'volume', 'enquadrar', 'ambiente', 'cor', 'transicao', 'antesDepois'], texto: ['editarTexto', 'fonte', 'estiloTexto', 'corTexto', 'animacao'], legenda: ['legenda'], musica: ['musica'] };
 function painelServe(p) { const t = st.sel?.tipo; if (!t) return ['story', 'legenda', 'formato', 'musica', 'exportar', 'padrao'].includes(p); return (PAINEIS_DE[t] || []).includes(p) || p === 'exportar'; }
 function fb(id, icone, nome, extra = '') { return `<button class="fb${st.painel === id ? ' on' : ''} ${extra}" data-f="${id}">${ic(icone)}<span>${nome}</span></button>`; }
 function desenharFerramentas() {
@@ -1828,8 +1870,8 @@ function desenharFerramentas() {
   if (!t) h = fb('story', 'story', 'Story', 'story') + fb('addVideo', 'video', 'Vídeos') + fb('addTexto', 'texto', 'Texto') + fb('addBroll', 'broll', 'B-roll') + fb('addAD', 'antesdepois', 'Antes e depois') + fb('rapido', 'velocidade', 'Ritmo') + fb('legenda', 'legenda', 'Legendas') + fb('musica', 'musica', 'Música') + fb('padrao', 'padrao', 'Padrão') + fb('formato', 'formato', 'Formato');
   else { h = `<button class="fb volta" data-f="desmarcar">${ic('voltar')}</button>`;
     if (t === 'clipe' && ehAD(selObj())) h += fb('antesDepois', 'antesdepois', 'Antes e depois') + fb('cor', 'cor', 'Cor') + fb('transicao', 'transicao', 'Transição') + fb('duplicar', 'duplicar', 'Duplicar') + fb('moverE', 'esq', 'Mover antes') + fb('moverD', 'dir', 'Mover depois') + fb('apagar', 'apagar', 'Apagar', 'perigo');
-    else if (t === 'broll') h += fb('brollTempo', 'broll', 'Tempo') + fb('enquadrar', 'enquadrar', 'Enquadrar') + fb('ambiente','enquadrar','Direções') + fb('cor', 'cor', 'Cor') + fb('duplicar', 'duplicar', 'Duplicar') + fb('apagar', 'apagar', 'Apagar', 'perigo');
-    else if (t === 'clipe') h += fb('marcarPalavra','story','Destaque') + fb('zoomCurto','zoomTl','Zoom') + fb('addTexto','texto','Texto') + fb('dividir', 'dividir', 'Dividir') + fb('velocidade', 'velocidade', 'Velocidade') + fb('volume', 'volume', 'Volume') + fb('enquadrar', 'enquadrar', 'Enquadrar') + fb('ambiente','enquadrar','Direções') + fb('cor', 'cor', 'Cor') + fb('transicao', 'transicao', 'Transição') + fb('duplicar', 'duplicar', 'Duplicar') + fb('moverE', 'esq', 'Mover antes') + fb('moverD', 'dir', 'Mover depois') + fb('inserir', 'mais', 'Inserir') + fb('apagar', 'apagar', 'Apagar', 'perigo');
+    else if (t === 'broll') h += fb('luzCena','enquadrar','Luz de cena') + fb('brollTempo', 'broll', 'Tempo') + fb('enquadrar', 'enquadrar', 'Enquadrar') + fb('ambiente','enquadrar','Direções') + fb('cor', 'cor', 'Cor') + fb('duplicar', 'duplicar', 'Duplicar') + fb('apagar', 'apagar', 'Apagar', 'perigo');
+    else if (t === 'clipe') h += (ehAD(selObj())?'':fb('luzCena','enquadrar','Luz de cena')) + fb('marcarPalavra','story','Destaque') + fb('zoomCurto','zoomTl','Zoom') + fb('addTexto','texto','Texto') + fb('dividir', 'dividir', 'Dividir') + fb('velocidade', 'velocidade', 'Velocidade') + fb('volume', 'volume', 'Volume') + fb('enquadrar', 'enquadrar', 'Enquadrar') + fb('ambiente','enquadrar','Direções') + fb('cor', 'cor', 'Cor') + fb('transicao', 'transicao', 'Transição') + fb('duplicar', 'duplicar', 'Duplicar') + fb('moverE', 'esq', 'Mover antes') + fb('moverD', 'dir', 'Mover depois') + fb('inserir', 'mais', 'Inserir') + fb('apagar', 'apagar', 'Apagar', 'perigo');
     if (t === 'texto') h += fb('editarTexto', 'editar', 'Editar') + fb('estiloTexto', 'estilo', 'Estilo') + fb('fonte', 'fonte', 'Fonte') + fb('corTexto', 'cor', 'Cor') + fb('animacao', 'animacao', 'Animação') + fb('duplicar', 'duplicar', 'Duplicar') + fb('apagar', 'apagar', 'Apagar', 'perigo');
     if (t === 'legenda') h += fb('legenda', 'legenda', 'Legendas') + fb('apagar', 'apagar', 'Apagar todas', 'perigo');
     if (t === 'musica') h += fb('musica', 'musica', 'Música') + fb('apagar', 'apagar', 'Apagar', 'perigo'); }
@@ -1875,6 +1917,35 @@ function abrirPainel(f) { alcanceVisual=null; document.querySelector('.app').cla
 const sl = (k, nome, min, max, passo, val, fmtv = v => Math.round(v * 100)) => `<label class="sl"><span>${nome}</span><input type="range" data-k="${k}" min="${min}" max="${max}" step="${passo}" value="${val}"><output>${fmtv(+val)}</output></label>`;
 const chips = (k, itens, atual) => `<div class="chips">${itens.map(([v, n]) => `<button class="chip${String(v) === String(atual) ? ' on' : ''}" data-c="${k}" data-v="${v}">${n}</button>`).join('')}</div>`;
 const paleta = (k, atual) => `<div class="cores">${CORES.map(c => `<button class="cor${c === atual ? ' on' : ''}" data-cor="${k}" data-v="${c}" style="background:${c}"></button>`).join('')}<input type="color" data-k="${k}" value="${atual}"></div>`;
+function luzCenaUI(o){
+ const apoio=st.sel.tipo==='broll',modo=o.luzPlano||'off';
+ const dica={janela:'O sol atravessa a parede. Escolha o lado da janela real para a sombra cair no sentido certo.',
+ baixo:'O foco sobe do peito e projeta a sombra acima da cabeça.',
+ tres:'Os refletores acendem em 0, 0,60 e 1,48 s. A entrada Inflar sincroniza a luz com a palavra.',
+ vidro:'A lâmina cruza a parede e reflete na silhueta. A direção acompanha a origem da luz.',
+ apoio:'Degradê preso ao quadro, sem recorte de cabelo.'};
+ const botoes=apoio?LT.planos.filter(a=>['off','apoio'].includes(a[0])):LT.planos;
+ return '<h4>Luz de cena</h4>'+botoesVisuais('luzCena',o)+chips('luzPlano',botoes,modo)
+  +(LT.comPlano(o)?'<p class="nota">'+dica[modo]+'</p>'+
+    chips('luzLado',[[-1,'Da esquerda'],[1,'Da direita']],o.luzLado??-1)+
+    sl('luzForca','Intensidade',.1,1.35,.05,o.luzForca??1)+
+    (modo==='apoio'?'':sl('luzDist','Sombra',.2,1.8,.05,o.luzDist??1))+
+    (apoio?'':'<p class="nota">Câmera</p>'+chips('luzCamera',[[0,'Fixa'],[.5,'Sutil'],[1,'Aproximar']],o.luzCamera||0)):'')
+  +(apoio?'':'<h4>Palavra em cena</h4><p class="nota">Usa a palavra na agulha ou abre um título para editar.</p>'+chips('criarLuz',LT.entradas,''));
+}
+function novoLetreiro(anim){
+ const l=layout().find(l=>l.c===selObj());if(!l)return;
+ const w=palavraNoPonto(),fim=l.ini+l.d;
+ const usar=w&&w.de>=l.ini&&w.de<fim;
+ const inicio=usar?w.de:st.t;
+ const de=clamp(inicio,l.ini,Math.max(l.ini,fim-.45));
+ const ate=Math.min(fim,de+(anim==='inflar'?3.25:2.6));
+ const texto=usar?w.w.replace(/[.,!?;:…]+$/u,''):({lampada:'LUZ',parede:'Light Touch',inflar:'EXAGERADO'})[anim];
+ const tx={id:novoId('t'),manual:true,texto,de,ate,fonte:anim==='parede'?1:3,tam:anim==='lampada'?275:anim==='parede'?138:198,
+ cor:'#ffffff',cor2:'#000000',estilo:'suave',alinh:'center',caixaAlta:anim!=='parede',larg:.87,x:.5,y:anim==='lampada'?.567:.121,rot:0,segueTronco:anim==='lampada',atras:anim!=='lampada',anim,saida:'sumir'};
+ if(usar)P.textos=P.textos.filter(v=>!(v.kw&&v.de<ate&&v.ate>de));
+ P.textos.push(tx);commit();selecionar({tipo:'texto',id:tx.id});abrirPainel('editarTexto');irPara(de+Math.min(.68,(ate-de)/2));
+}
 function atualizarPainel() {
   const f = st.painel; if (!f) return; const o = selObj(), el = $('painel'); let h = '';
   if (f === 'velocidade' && o) h = `<h4>Velocidade</h4>${chips('vel', [.25, .5, .75, 1, 1.25, 1.5, 2, 3].map(v => [v, v + 'x']), o.vel)}${sl('vel', 'Ajuste fino', .25, 4, .05, o.vel, v => v.toFixed(2) + 'x')}<p class="nota">Câmera lenta suave depende de o take ter sido gravado em 60 ou 120 quadros por segundo.</p>`;
@@ -1883,6 +1954,7 @@ function atualizarPainel() {
     ${sl('zoom', 'Zoom', .3, 4, .01, o.zoom, v => v.toFixed(2) + 'x')}${sl('x', 'Horizontal', -1, 1, .005, o.x)}${sl('y', 'Vertical', -1, 1, .005, o.y)}${sl('rot', 'Girar', -180, 180, .5, o.rot, v => Math.round(v) + '°')}
     <div class="row2"><button data-b="centrar">Centralizar</button><button data-b="girar90">Girar 90°</button></div><p class="nota" style="margin-top:10px">Composição (encaixe automático)</p>${chips('comp', REGRAS_COMP, '')}<p class="nota">Na prévia: arraste para mover, pinça para aproximar e girar com dois dedos.</p>
     <p class="nota" style="margin-top:10px">Olhos borrados (paciente sem autorização de imagem)</p>${chips('olhos', [['', 'Sem borrar'], ['todos', 'Todos os rostos'], ['baixo', 'Só o rosto de baixo'], ['cima', 'Só o de cima']], o.olhos || '')}`;
+  else if(f==='luzCena' && o)h=luzCenaUI(o);
   else if (f === 'ambiente' && o) h = painelAmbiente(o);
   else if(f==='cor' && o){
     h=`<h4>Cor <button data-b="zerarCor">Zerar</button></h4>${botoesVisuais(f,o)}
@@ -1898,7 +1970,7 @@ function atualizarPainel() {
   else if (f === 'fonte' && o) h = `<h4>Fonte</h4><div class="fontes">${FONTES.map((ft, i) => `<button class="fonte${o.fonte === i ? ' on' : ''}" data-fonte="${i}" style="font:${ft[1]} 18px '${ft[0]}'">${ft[2]}</button>`).join('')}</div>`;
   else if (f === 'estiloTexto' && o) h = `<h4>Posição deste texto</h4>${chips('plano', [['frente','Na frente'],['pessoa','Atrás da pessoa'],['objeto','Atrás do objeto']], o.poligono ? 'objeto' : ehAtras(o) ? 'pessoa' : 'frente')}${(o.poligono || ehAtras(o)) ? '<h4>Sombra sobre as letras</h4>'+chips('sombraPlano', [['off','Sem sombra'],['perto','Contato'],['fundo','Profunda']],o.sombraPlano || 'perto') : ''}<h4>Kit editorial</h4>${chips('kit', Object.entries(KIT).map(([k, v]) => [k, v.nome]), o.kit || '')}<h4 style="margin-top:12px">Estilo</h4>${chips('estilo', EST_TEXTO, o.estilo)}${['contorno', 'caixaCor', 'oco'].includes(o.estilo) ? '<p class="nota" style="margin-top:10px">Cor do ' + (o.estilo === 'caixaCor' ? 'fundo' : 'contorno') + '</p>' + paleta('cor2', o.cor2) : ''}${o.estilo === 'oco' ? '<h4 style="margin-top:12px">Direção</h4>' + chips('vertical', [[true, 'Vertical'], [false, 'Horizontal']], o.vertical !== false) + '<p class="nota">A cor do texto é a parte cheia; a cor do contorno aparece sobre a pessoa.</p>' : ''}${o.estilo === 'janela' ? '<p class="nota" style="margin-top:10px">A cor do texto é a da faixa. Arraste o texto para a esquerda ou a direita para trocar o lado.</p>' : ''}`;
   else if (f === 'corTexto' && o) h = `<h4>Cor do texto</h4>${paleta('cor', o.cor)}<p class="nota" style="margin-top:10px">Cor do contorno ou da caixa</p>${paleta('cor2', o.cor2)}`;
-  else if (f === 'animacao' && o) h = `<h4>Entrada</h4>${chips('anim', ANIM_IN, o.anim)}${o.anim === 'onda' ? painelOnda(o) : ''}<h4 style="margin-top:12px">Saída</h4>${chips('saida', [['nenhuma', 'Corte'], ['sumir', 'Sumir']], o.saida)}`;
+  else if (f === 'animacao' && o) h = `<h4>Entrada</h4>${chips('anim', ANIM_IN, o.anim)}${fonteLuz(o)?sl('potencia','Emissão',.1,1.3,.05,o.potencia??1)+(o.anim==='lampada'?chips('segueTronco',[[false,'Fixa'],[true,'Seguir tronco']],!!o.segueTronco):''):''}${o.anim === 'onda' ? painelOnda(o) : ''}<h4 style="margin-top:12px">Saída</h4>${chips('saida', [['nenhuma', 'Corte'], ['sumir', 'Sumir']], o.saida)}`;
   else if (f === 'legenda') { const L = P.leg;
     if (!P.palavras.length) h = `<h4>Legendas automáticas</h4><p class="nota">O app ouve os takes no próprio aparelho e escreve palavra por palavra, já no tempo da fala. Na primeira vez baixa o modelo de fala.</p>${chips('modelo', [['base', 'Rápida (~80 MB)'], ['small', 'Mais precisa (~250 MB)']], st.modelo || 'base')}<button class="exp" data-b="gerarLeg" style="width:100%;justify-content:center;margin-top:10px">${ic('legenda')} Gerar legendas</button>`;
     else h = `<h4>Legendas <span><button data-b="gerarLeg">Gerar de novo</button></span></h4>${chips('lEstilo', EST_LEG, L.estilo)}${chips('lppl', [[1, '1 palavra'], [2, '2'], [3, '3'], [4, '4'], [6, '6']], L.ppl)}
@@ -1951,6 +2023,12 @@ function atualizarPainel() {
       <h4 style="margin-top:14px">Conferência das regras <small style="opacity:.6;font-weight:400">${PD.resumo(it)}</small></h4>${conferenciaHtml(it)}`; }
   else if (f === 'formato') h = `<h4>Formato</h4>${chips('formato', Object.keys(FORMATOS).map(k => [k, k + (k === '9:16' ? ' · Reels e story' : k === '4:5' ? ' · feed' : k === '1:1' ? ' · quadrado' : ' · horizontal')]), P.formato)}`;
   el.innerHTML = `<button class="puxador" data-b="fecharP">${ic('baixo')}<span>Voltar à linha do tempo</span></button><button class="fecharP" data-b="fecharP" title="Fechar">${ic('ok')}</button>` + h;
+  if(f==='luzCena'){
+    for(const linha of el.querySelectorAll('.chips')){
+      linha.style.flexWrap='wrap';linha.style.gap='6px';
+      for(const b of linha.children){b.style.minHeight='40px';b.style.flex='1 0 auto'}
+    }
+  }
   if (f === 'cor' && o) {
     miniLooks(o);
     const ativo=el.querySelector('.look.on');if(ativo)$('looks').scrollLeft=Math.max(0,ativo.offsetLeft-$('looks').clientWidth*.45);
@@ -1995,6 +2073,7 @@ $('painel').addEventListener('input', e => {
   else if (k === 'gForca') PD.padrao(P).gancho.forca = v; else if (k === 'dNivel') PD.padrao(P).duck.nivel = v;
   else if (k === 'mVol') P.musica.vol = v; else if (k === 'mIn') P.musica.fIn = v; else if (k === 'mOut') P.musica.fOut = v;
   else if (k === 'lCor' || k === 'lCorAtiva') P.leg[k === 'lCor' ? 'cor' : 'corAtiva'] = v;
+  else if(o&&['luzForca','luzDist','potencia'].includes(k)){o[k]=v;if(st.painel==='luzCena')distribuirVisual('luzCena',o)}
   else if (o && (k in o || k === 'ondaToque')) o[k] = v;
   if (out) { const f = { ondaToque: x => x.toFixed(2) + ' s', vel: x => x.toFixed(2) + 'x', vol: x => Math.round(x * 100) + '%', zoom: x => x.toFixed(2) + 'x', rot: x => Math.round(x) + '°', rotT: x => Math.round(x) + '°', tam: x => Math.round(x), lTam: x => Math.round(x), mVol: x => Math.round(x * 100) + '%' }[k];
     if (k === 'rForca') out.textContent = '+' + Math.round(v * 100) + '%'; else if (k === 'adDur') out.textContent = fmt(v) + 's'; else if (k === 'bFade') out.textContent = fmt(v) + 's'; else
@@ -2035,8 +2114,10 @@ $('painel').addEventListener('click', e => {
       return atualizarPainel();
     }
     if (k === 'plano') return escolherPlano(o,v);
-    if (k === 'anim' && v === 'onda' && ['oco','janela'].includes(o.estilo)) o.estilo = 'suave';
-    if (k === 'estilo' && (v === 'oco' || v === 'janela') && o.anim === 'onda') o.anim = 'nenhuma';
+    if(k==='criarLuz')return novoLetreiro(v);
+    if(k==='anim'&&LT.emissor({anim:v})&&o.kw){delete o.kw;o.manual=true}
+    if (k === 'anim' && (v === 'onda'||LT.emissor({anim:v})) && ['oco','janela'].includes(o.estilo)) o.estilo = 'suave';
+    if (k === 'estilo' && (v === 'oco' || v === 'janela') && (o.anim === 'onda'||LT.emissor(o))) o.anim = 'nenhuma';
     if (k === 'estilo' && v === 'oco') { delete o.poligono; if (o.kw) { delete o.kw; o.manual = true; } }
     if(k==='ambModo'){ if(v==='off') delete o.ambiente; else o.ambiente=novoAmbiente(v,o.ambiente); }
     else if(k==='ambMover'){ const a=o.ambiente; a.fim=v?{x:a.x,y:a.y}:null; }
@@ -2054,6 +2135,7 @@ $('painel').addEventListener('click', e => {
     else if (k === 'kwEstilo' || k === 'kwMax') { P.story = P.story || { kwEstilo: 'cena', kwMax: -1, retrato:true }; P.story[k] = v; if (P.palavras.length) aplicarPalavrasChave(); }
     else if (k === 'lEstilo') { P.leg.estilo = v; if (v === 'padrao') { P.leg.fonte = F_LEG; P.leg.tam = 68; P.leg.caixaAlta = false; } } else if (k === 'lppl') P.leg.ppl = v; else if (k === 'lCaixa') P.leg.caixaAlta = v; else if (k === 'modelo') st.modelo = v;
     else if (k === 'modo') { o.modo = v; o.zoom = 1; o.x = 0; o.y = 0; } else o[k] = v;
+    if(st.painel==='luzCena')distribuirVisual('luzCena',o);
     if(['ambModo','ambMover','tr'].includes(k))distribuirVisual(st.painel,o,k);
     commit(); atualizarPainel(); desenharTL(); irPara(st.t); return; }
   if (b.dataset.cor) { const k = b.dataset.cor, v = b.dataset.v; if (k === 'lCor') P.leg.cor = v; else if (k === 'lCorAtiva') P.leg.corAtiva = v; else o[k] = v; commit(); atualizarPainel(); pedirDesenho(); return; }
@@ -2935,9 +3017,9 @@ async function exportarAgora() {
   const e = expCalc(), t0 = performance.now(); let info = { ...e, caminho: '', som: null };
   reg('exportação: pedida ' + e.w + 'x' + e.h + ' ' + e.fps + ' qps ' + (e.bps / 1e6).toFixed(1) + ' Mbps, ' + total().toFixed(1) + ' s');
   try {
-    await carregarFontes(); if (P.textos.some(tx => ehAtras(tx) && tx.ate > 0 && tx.de < total() && tx.de < tx.ate)) {
+    await carregarFontes(); if (P.clipes.some(requerRecorteLuz) || P.textos.some(tx => (ehAtras(tx)||fonteLuz(tx)) && tx.ate > 0 && tx.de < total() && tx.de < tx.ate)) {
       progresso('Exportando', 'Preparando o recorte da pessoa…', 0);
-      if (!await segmentador()) throw new Error('Recorte indisponível. Escolha Na frente ou tente novamente.');
+      if (!await segmentador()) throw new Error('Recorte indisponível. Reabra com rede ou desative a luz de cena e os textos com recorte.');
     }
     progresso('Exportando', 'Preparando o som…', 0); await prepararAudio();
     const mudos = P.clipes.filter(c => c.vol > 0 && !M[c.media]?.buf).length; if (mudos) reg('exportação: ' + mudos + ' take(s) sem som lido');
@@ -2996,12 +3078,12 @@ async function exportarQuadros({ vc, ac }, e) {
   for (let k = 0; k < N; k++) {
     if (cancelar) { try { ve.close(); ae.close(); } catch {} for (const x in LX) LX[x]?.fechar?.(); for (const id in QX) delete QX[id]; return null; } if (falha) throw falha;
     const t = Math.min(T - 1e-3, k / fps);
-    for (const l of [...camadas(t).filter(l => !ehAD(l.c)), ...brollsEm(t)]) { const passo = (l.c.vel || 1) / (M[l.c.media]?.fps || 30), q = Math.floor(l.local / passo + 1e-6), mm = M[l.c.media];
+    for (const l of [...camadas(t).filter(l => !ehAD(l.c)), ...brollsEm(t)]) { const passo = 1 / (M[l.c.media]?.fps || 30), q = Math.floor(l.local / passo + 1e-6), mm = M[l.c.media];
       if (mm?.proxBlob && !LX.falhou) { try { const lt = LX[l.c.id] || (LX[l.c.id] = new LeitorQuadros(mm.proxBlob)); if (!lt.aberto) await lt.abrir();
           if (ult[l.c.id] !== q) { ult[l.c.id] = q; buscas++; QX[l.c.id] = await lt.quadroEm(l.local); } continue; }
         catch (e) { LX.falhou = true; reg('exportação: leitura direta falhou (' + (e?.message || e) + '), voltando a buscar no vídeo'); for (const id in QX) delete QX[id]; delete ult[l.c.id]; } }
       const v = videoDe(l.c); if (!v.paused) v.pause(); await prontoV(v);
-      if (ult[l.c.id] !== q) { ult[l.c.id] = q; buscas++; await seekExato(v, l.local);
+      if (ult[l.c.id] !== q) { ult[l.c.id] = q; buscas++; await seekExato(v, Math.min(l.local + .001, Math.max(0,v.duration-.0001)));
         const sg = assinatura(v); if (v._sgExp === sg) { iguais++; if (!primIgual) primIgual = l.ini + l.local; } v._sgExp = sg; } }   // diagnóstico: imagem igual à da busca anterior = quadro congelado
     desenhar(t, true);
     const fr = new VideoFrame(tela, { timestamp: Math.round(k * 1e6 / fps), duration: Math.round(1e6 / fps) }); ve.encode(fr, { keyFrame: k % (fps * 2) === 0 }); fr.close();
