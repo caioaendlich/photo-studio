@@ -18,7 +18,7 @@ import * as BK from './celular/backup.js';       // cópia de segurança de todo
 
 const $ = id => document.getElementById(id);
 // Diagnóstico local. O teste do aparelho exibe o relatório no próprio editor.
-const VERSAO = '202612271409', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
+const VERSAO = '202612271437', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
 function reg(msg) {
   const l = '[' + VERSAO + ' ' + SESSAO + ' +' + ((Date.now() - T0) / 1000).toFixed(1) + 's] ' + msg; console.log(l);
   try { const a = JSON.parse(localStorage.getItem('ms-video-log') || '[]'); a.push(new Date().toISOString().slice(11, 19) + ' ' + l); localStorage.setItem('ms-video-log', JSON.stringify(a.slice(-80))); } catch {}
@@ -1008,7 +1008,7 @@ function acabamentoStory(t,cs,exportando){
   P.textos.forEach((tx,i) => {
     if ((frente && ehAtras(tx)) || t < tx.de || t >= tx.ate) return;
     if(tx===luz)tx=emCena;
-    if((tx.roteiro?.box||tx.roteiro?.superficie)&&tx.anim==='cineBroll'&&t-tx.de<(tx.ate-tx.de)*.52){
+    if((tx.roteiro?.box||tx.roteiro?.superficie)&&tx.anim==='cineBroll'&&t-tx.de<(tx.roteiro.entrada||(tx.ate-tx.de)*.52)){
       const mask=mascaraBroll(tx.roteiro,(t-tx.de)/(tx.ate-tx.de));
       if(mask)return textoEmPlano(tx,t,i,mask);
     }
@@ -1416,6 +1416,11 @@ function textoEmPlano(tx,t,i,mask) {
     g.closePath(); g.fill(); mask=planoObjeto;
   }
   fgG.save();
+  if(tx.anim==='cineBroll'&&tx.roteiro?.automatico&&tx.roteiro.entrada){
+    // Dissolver apenas a oclusão, antes do repouso. A máscara manual é soberana.
+    const fase=(t-tx.de)/tx.roteiro.entrada;
+    fgG.globalAlpha=clamp((1-fase)/.32,0,1);
+  }
   if (tx.sombraPlano!=='off') {
     const profunda=tx.sombraPlano==='fundo', luz=luzTipografica;
     const sw=Math.min(400,w), sh=Math.round(sw*h/w), k=sw/1080;
@@ -1578,7 +1583,7 @@ async function analisarClipe(c, usarMascara, postura, broll=false) {
     const vw=v.videoWidth,vh=v.videoHeight;
     if(!vw||!vh) return amostras;
     const s=(c.modo==='ajustar'?Math.min:Math.max)(w/vw,h/vh)*(c.zoom||1);
-    const n=broll?Math.min(36,Math.max(5,Math.ceil(durC(c)*4))):postura?Math.min(36,Math.max(3,Math.ceil((c.fim-c.ini)*3))):c.fim-c.ini<1?2:c.fim-c.ini<6?5:7;
+    const n=broll==='busca'?Math.min(22,Math.max(6,Math.ceil(durC(c)*5))):broll?Math.min(40,Math.max(6,Math.ceil(durC(c)*7))):postura?Math.min(36,Math.max(3,Math.ceil((c.fim-c.ini)*3))):c.fim-c.ini<1?2:c.fim-c.ini<6?5:7;
     for(let j=0;j<n&&!cancelar;j++) {
       await seekV(v,c.ini+(c.fim-c.ini)*(j+.5)/n);
       g.fillStyle='#000'; g.fillRect(0,0,w,h); g.save();
@@ -1592,7 +1597,9 @@ async function analisarClipe(c, usarMascara, postura, broll=false) {
       const leitura=medirFaixasStory(d,w,h,anterior,alfa);
       amostras.push(leitura);
       if(broll){
-        leitura.mapa=BR.mapa(d,w,h,alfa);
+        leitura.lum=ALTURAS_STORY.reduce((s,y)=>s+leitura[y].luz,0)/ALTURAS_STORY.length;
+        leitura.agitacao=ALTURAS_STORY.reduce((s,y)=>s+leitura[y].movimento,0)/ALTURAS_STORY.length;
+        if(broll!=='busca')leitura.mapa=BR.mapa(d,w,h,alfa);
         leitura.obj=BR.objeto(d,w,h,alfa)?.box;
         leitura.superficie=BR.superficie(d,w,h,alfa)?.y;
         if(usarMascara&&rosto)try{
@@ -2576,7 +2583,7 @@ $('painel').addEventListener('click', e => {
     if(o?.kw&&['anim','estilo','fonte','caixaAlta','cor','atras','saida','alinh','caber'].includes(k))fixarDestaque(o);
     if (k === 'anim' && (v === 'onda'||LT.emissor({anim:v})) && ['oco','janela'].includes(o.estilo)) o.estilo = 'suave';
     if (k === 'estilo' && (v === 'oco' || v === 'janela') && (o.anim === 'onda'||LT.emissor(o))) o.anim = 'nenhuma';
-    if (k === 'estilo' && v === 'oco') { delete o.poligono;if(o.roteiro){delete o.roteiro.box;delete o.roteiro.superficie;} if (o.kw) { delete o.kw; o.manual = true; } }
+    if (k === 'estilo' && v === 'oco') { delete o.poligono;if(o.roteiro){delete o.roteiro.trilha;delete o.roteiro.automatico;delete o.roteiro.box;delete o.roteiro.superficie;} if (o.kw) { delete o.kw; o.manual = true; } }
     if(k==='ambModo'){ if(v==='off') delete o.ambiente; else o.ambiente=novoAmbiente(v,o.ambiente); }
     else if(k==='ambMover'){ const a=o.ambiente; a.fim=v?{x:a.x,y:a.y}:null; }
     else if (k === 'volP') o.vol = v; else if (k === 'tr') o.tr.tipo = v; else if (k === 'formato') mudarFormato(v);
@@ -2643,7 +2650,7 @@ $('painel').addEventListener('click', e => {
 
 // O objeto é um contorno fixo na tela. Nenhum modelo roda para essa opção.
 function aplicarPlano(tx, plano, pontos) {
-  if(tx.roteiro){delete tx.roteiro.box;delete tx.roteiro.superficie;tx.roteiro.dir=1;}
+  if(tx.roteiro){delete tx.roteiro.trilha;delete tx.roteiro.automatico;delete tx.roteiro.box;delete tx.roteiro.superficie;tx.roteiro.dir=1;}
   if (tx.kw) { delete tx.kw; tx.manual = true; }
   tx.atras = plano === 'pessoa';
   if (plano === 'objeto') tx.poligono = pontos;
@@ -3787,7 +3794,8 @@ const rascunhosBR=new WeakMap();
 const contornoBR=document.createElement('canvas');
 contornoBR.width=180;contornoBR.height=320;
 const pincelBR=contornoBR.getContext('2d',{willReadFrequently:true});
-function mascaraBroll({box,superficie},fase){
+function mascaraBroll(dados,fase){
+  const {superficie}=dados,box=BR.caixaNoInstante(dados,fase);
   const {width:w,height:h}=contornoBR;
   pincelBR.drawImage(tela,0,0,w,h);
   const frame=pincelBR.getImageData(0,0,w,h);
@@ -3808,29 +3816,36 @@ function mascaraBroll({box,superficie},fase){
   return contornoBR;
 }
 
+function fontesRoteiro(){
+  if(P.textos.some(t=>!t.roteiro)||P.camadas.length||P.palavras.length||P.musica)return null;
+  const planos=layout();
+  if(P.brollTexto?.novo&&!planos.some(p=>p.ov))return planos;
+  return BR.fontes(planos,P.brollTexto?.fontes);
+}
 function planoRoteiro(){
-  const texto=$('textoRoteiro').value.trim(),frases=BR.blocos(texto);
-  const tempo=frases.reduce((s,f)=>s+f.peso,0);
-  const plano=BR.montar(frases,layout(),$('cortesRoteiro').checked);
-  $('tempoRoteiro').textContent=frases.length+' '+(frases.length===1?'bloco':'blocos')+' · '+tempo.toFixed(1).replace('.',',')+' s de leitura · '+total().toFixed(1).replace('.',',')+' s de vídeo';
-  const erro=!texto?'':/\S{27}/u.test(texto)?'Divida a palavra muito longa para caber na tela.':
-    !plano?'O texto não cabe nos cortes com tempo de leitura. Encurte a frase, quebre uma linha ou acrescente um take.':'';
-  $('erroRoteiro').textContent=erro;
-  $('montarRoteiro').disabled=!plano||!!erro;
-  return erro||!plano?null:{texto,...plano};
+  const texto=$('textoRoteiro').value.trim(),fontes=fontesRoteiro();
+  const ajustar=!!fontes&&$('cortesRoteiro').checked;
+  const planos=ajustar?fontes:layout();
+  const {plano,resumo,aviso}=BR.planejar(texto,planos,ajustar);
+  const segundos=planos.at(-1).ini+planos.at(-1).d;
+  $('tempoRoteiro').textContent=resumo||segundos.toFixed(1).replace('.',',')+' s disponíveis · '+[...texto].length+'/600';
+  $('erroRoteiro').textContent=aviso+(!plano&&aviso&&fontes&&!ajustar&&fontes.some((p,i)=>p.d>planos[i].d+.05)&&BR.planejar(texto,fontes,true).plano?
+    ' Este texto cabe nos originais. Marque Ajustar cortes ao texto.':'');
+  $('montarRoteiro').disabled=!plano;
+  return plano?{texto,ajustar,...plano}:null;
 }
 function abrirBroll(){
   if(!P.clipes.length||P.clipes.some(ehAD)||P.formato!=='9:16'){
     status('Use vídeos na linha principal de um projeto vertical 9:16.',true);return;
   }
   parar();
-  const novo=P.brollTexto?.novo&&!P.textos.length&&!P.camadas.length&&!P.palavras.length&&!P.musica&&!layout().some(p=>p.ov);
+  const podeAjustar=!!fontesRoteiro(),novo=!!P.brollTexto?.novo;
   $('textoRoteiro').value=rascunhosBR.get(P)??P.brollTexto?.texto??'';
-  $('ajustarLinha').style.display=novo?'block':'none';
-  $('cortesRoteiro').checked=!!novo;
+  $('ajustarLinha').style.display=podeAjustar?'block':'none';
+  $('cortesRoteiro').checked=novo&&podeAjustar;
   $('mudoRoteiro').checked=!!novo||P.clipes.every(c=>!c.vol);
   $('ajudaRoteiro').textContent=P.textos.some(t=>t.roteiro)?
-    'Refazer substitui os blocos deste roteiro, inclusive os editados. Os demais textos e os cortes ficam.':
+    'Refazer substitui os blocos deste roteiro, inclusive os editados.'+(podeAjustar?' Marque Ajustar cortes para voltar a usar a duração original.':' Seus cortes serão mantidos.'):
     'Os takes entram na ordem escolhida. As palavras usam a luz e os espaços da cena. Você pode editar cada bloco depois.';
   planoRoteiro();$('roteiroBroll').showModal();
 }
@@ -3861,17 +3876,37 @@ async function montarRoteiro(){
     if(recorte&&!cancelar)await detectorRosto();
     for(const [k,{c,d,ini}] of plano.planos.entries()){
       if(cancelar||original!==P)return;
-      const inicio=c.ini+Math.max(0,durC(c)-d)*c.vel*.3;
-      const corte={ini:inicio,fim:Math.min(c.fim,inicio+d*c.vel)};
+      const entradas=plano.eventos.filter(e=>e.k===k);
+      const sobra=Math.max(0,durC(c)-d);
+      let deslocamento=sobra*.3;
+      progresso('Story com B-roll','Luz e movimento · take '+(k+1)+' de '+plano.planos.length,.1+.85*k/plano.planos.length);
+      if(entradas.length&&plano.ajustar&&sobra>.3&&durC(c)<=12){
+        const busca=await analisarClipe(c,false,null,'busca');
+        if(cancelar||original!==P)return;
+        const e=entradas[0],folga=e.de-ini;
+        const momento=BR.instante(busca,durC(c),deslocamento+folga,folga,folga+sobra,intencaoBR(e.texto).efeito,e.entrada);
+        deslocamento=clamp(momento-folga,0,sobra);
+      }
+      const inicio=c.ini+deslocamento*c.vel;
+      const corte=sobra<.00001?{ini:c.ini,fim:c.fim}:{ini:inicio,fim:Math.min(c.fim,inicio+d*c.vel)};
       if(mudo)corte.vol=0;
       cortes.push(corte);
-      const entradas=plano.eventos.filter(e=>e.k===k);
       if(!entradas.length)continue;
-      progresso('Story com B-roll','Luz e contornos · take '+(k+1)+' de '+plano.planos.length,.1+.85*k/plano.planos.length);
       const dados=await analisarClipe({...c,...corte},recorte,null,true);
       if(cancelar||original!==P)return;
       if(!dados.length)throw Error('Não consegui ler o take '+(k+1)+'. Confira a mídia no editor.');
-      for(const {de,ate,texto} of entradas){
+      for(const e of entradas){
+        const {texto,entrada}=e,intencao=intencaoBR(texto);
+        const dur=e.ate-e.de;
+        let de=e.de;
+        // Se o corte é fixo e há silêncio, deslocar o bloco inteiro, preservando a leitura.
+        if(entradas.length===1&&d-dur>.35){
+          const inicio=ini+(plano.planos[k-1]?.ov||0)/2;
+          const fim=ini+d-(plano.planos[k].ov||0)/2;
+          de=ini+BR.instante(dados,d,e.de-ini,Math.max(inicio,e.de-.8)-ini,
+            Math.min(fim-dur,e.de+.8)-ini,intencao.efeito,entrada);
+        }
+        const ate=de+dur;
         const trecho=dados.filter((_,i)=>ini+i*d/dados.length<ate&&ini+(i+1)*d/dados.length>de);
         const cena=BR.palco(trecho,ALTURAS_STORY,.70,faixaInstagram);
         const tam=cena.compacto?91:118;
@@ -3884,13 +3919,17 @@ async function montarRoteiro(){
         textos.push({id:novoId('t'),texto,de,ate,manual:true,fonte:1,tam,larg:g.larg,x:g.x,y:g.y,
           cor:g.claro?'#151619':'#ffffff',cor2:'#000000',estilo:'suave',alinh:'center',rot:0,
           caixaAlta:false,atras:g.atras,sombraPlano:'fundo',anim:'cineBroll',saida:'sumir',
-          roteiro:{...intencaoBR(texto),dir:g.dir,box:g.box,superficie:g.superficie}});
+          roteiro:{...intencao,entrada,automatico:true,dir:g.dir,box:g.box,superficie:g.superficie,
+            trilha:g.trilha,amostras:g.amostras}});
       }
     }
     if(cancelar||original!==P)return;
+    const fontes=plano.ajustar?plano.planos.map(({c},i)=>({
+      id:c.id,media:c.media,vel:c.vel,ini:c.ini,fim:c.fim,de:cortes[i].ini,ate:cortes[i].fim
+    })):P.brollTexto?.fontes;
     P.clipes.forEach((c,k)=>Object.assign(c,cortes[k]));
     P.textos=P.textos.filter(t=>!t.roteiro).concat(textos);
-    P.brollTexto={texto:plano.texto};rascunhosBR.delete(P);
+    P.brollTexto={texto:plano.texto,fontes};rascunhosBR.delete(P);
     st.sel=null;commit();atualizarTudo();irPara(textos[0].de+(textos[0].ate-textos[0].de)*.56);
     status('Story montado. Toque no texto para editar.');
   }catch(err){
@@ -3901,6 +3940,7 @@ async function montarRoteiro(){
   }
 }
 if($('arqNovoBroll')){
+  $('textoRoteiro').removeAttribute('maxlength');
   $('icNovoBroll').innerHTML=ic('texto');
   $('arqNovoBroll').onchange=async e=>{
     const files=[...e.target.files];e.target.value='';if(!files.length)return;

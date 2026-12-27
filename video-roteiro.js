@@ -12,7 +12,61 @@ function ligadas(a,b) {
   return ponte.test(simples(a)) || /^(light touch|bar hd|barra hd|acido hialuronico|toxina botulinica|sao paulo|luz natural|laser fracionado|laser co2|qualidade da)$/.test(simples(a)+' '+simples(b))
    || (/\d$/.test(a)&&/^(ml|mg|mm|cm|anos|dias|horas|%)\b/i.test(b));
 }
-export function blocos(texto){
+// A animação tem orçamento próprio. O tempo de leitura começa depois da última letra.
+export function ritmo(texto){
+  const n=texto.trim().split(/\s+/).length;
+  const entrada=.25+.05*Math.min(n-1,5),saida=.14;
+  const leitura=Math.max(1,chars(texto)/19,n*.21);
+  const minimo=entrada+leitura+saida;
+  return {entrada,leitura,saida,minimo,peso:Math.max(tempo(texto),minimo+.06)};
+}
+const segundos=(v,minimo=false)=>(minimo?Math.ceil(10*v-1e-6)/10:v).toFixed(1).replace('.',',')+' s';
+function janelas(planos){
+  return planos.map(({ini,d,ov},i)=>{
+    const entrada=(planos[i-1]?.ov||0)/2;
+    return {ini:ini+entrada,d:d-entrada-(ov||0)/2};
+  });
+}
+export function planejar(texto,planos,ajustar){
+  const n=chars(texto);
+  if(!n)return {aviso:''};
+  if(n>600)return {aviso:'Você colou '+n+' caracteres. Retire '+(n-600)+' para chegar a 600. O texto continua inteiro aqui.'};
+  if(/\S{27}/u.test(texto))return {aviso:'Divida a palavra muito longa para caber na tela.'};
+  let frases=blocos(texto);
+  let plano=montar(frases,planos,ajustar);
+  const j=janelas(planos),total=j.reduce((s,p)=>s+p.d,0);
+  const minimo=frases.reduce((s,f)=>s+f.minimo,0);
+  if(!plano&&total>=minimo){
+    // Outra quebra, apenas se não romper um grupo protegido, abre novas possibilidades.
+    for(const limite of [26,21,17]){
+      const tentativa=blocos(texto,limite);
+      if(tentativa.some((f,k)=>k<tentativa.length-1&&!termina(f.texto)&&
+        ligadas(f.texto.split(' ').at(-1),tentativa[k+1].texto.split(' ')[0])))continue;
+      plano=montar(tentativa,planos,ajustar);
+      if(plano){frases=tentativa;break}
+    }
+  }
+  if(!plano){
+    let k=0,livre=j[0]?.d||0;
+    for(const f of frases){
+      while(k<j.length&&livre+1e-6<f.minimo)livre=j[++k]?.d||0;
+      if(k===j.length){
+        const falta=minimo-total;
+        const motivo=falta>1e-6?'Faltam pelo menos '+segundos(falta,true)+' de vídeo. ':'Há tempo no total, mas os cortes interrompem a leitura. ';
+        return {aviso:motivo+'“'+f.texto+'” precisa de '+segundos(f.minimo,true)+' seguidos. Encurte, mude a quebra ou acrescente um take.'};
+      }
+      livre-=f.minimo;
+    }
+    return {aviso:'Aumente a duração disponível em um dos takes.'};
+  }
+  const duracao=plano.planos.at(-1).ini+plano.planos.at(-1).d;
+  const livre=Math.max(0,duracao-plano.eventos.reduce((s,e)=>s+e.ate-e.de,0));
+  const resumo=frases.length+(frases.length===1?' bloco':' blocos')+' · '+segundos(duracao)+' de montagem'+
+    (livre>=.1?' · '+segundos(livre)+' só de imagem':'');
+  return {plano,resumo,aviso:'',livre,duracao};
+}
+
+export function blocos(texto,limite=34){
   const out=[];
   for(const linha of texto.trim().split(/\r?\n+/)){
     const ws=linha.match(/\S+/gu)||[];
@@ -22,7 +76,7 @@ export function blocos(texto){
     for(let i=ws.length-1;i>=0;i--){
       for(let j=i;j<Math.min(i+7,ws.length);j++){
         const s=ws.slice(i,j+1).join(' '),n=chars(s),fim=j+1===ws.length;
-        if(n>34&&j>i)break;
+        if(n>limite&&j>i)break;
         let c=1+((n-21)/13)**2+(n>28?.5:0);
         if(!fim&&ligadas(ws[j],ws[j+1]))c+=9;
         if(!fim&&pausa(ws[j]))c-=.85;
@@ -33,7 +87,7 @@ export function blocos(texto){
     }
     for(let i=0;i<ws.length;i=ate[i]){
       const s=ws.slice(i,ate[i]).join(' ');
-      out.push({texto:s,peso:tempo(s)});
+      out.push({texto:s,...ritmo(s)});
     }
   }
   return out;
@@ -42,16 +96,21 @@ export function blocos(texto){
 // Partição contígua por take, sem atravessar cortes. Permite um intervalo de imagem limpa.
 export function distribuir(frases,planos){
   const n=frases.length,ac=[0],min=[0];
-  for(const f of frases){ac.push(ac.at(-1)+f.peso);min.push(min.at(-1)+Math.max(.83,f.peso*.72))}
+  for(const f of frases){ac.push(ac.at(-1)+f.peso);min.push(min.at(-1)+(f.minimo??ritmo(f.texto).minimo))}
   const total=planos.reduce((v,p)=>v+p.d,0),ideal=ac[n];
-  if(!n||!total||total<min[n]-.001)return [];
+  if(!n||!total||total<min[n]-1e-6)return [];
   let custo=Array(n+1).fill(Infinity);custo[0]=0;
   const passos=[];
   for(const p of planos){
     const novo=Array(n+1).fill(Infinity),prev=[];
     for(let j=0;j<=n;j++)for(let i=j;i>=0;i--){
-      if(min[j]-min[i]>p.d+.001)break;
-      const q=ac[j]-ac[i],v=custo[i]+(q-p.d*ideal/total)**2/(p.d+.2)+(j===i?.45:0);
+      if(min[j]-min[i]>p.d+1e-6)break;
+      const q=ac[j]-ac[i];
+      // Se sobra imagem, repartir os silêncios. Uma frase só ganha contexto antes e depois.
+      const intervalo=n===1?.5:((i+j-1)/2)/(n-1);
+      const posicao=(p.ini+p.d/2)/total;
+      const respiro=i===j?0:Math.abs(posicao-intervalo)*Math.min(2,Math.max(0,total-ideal));
+      const v=custo[i]+(q-p.d*ideal/total)**2/(p.d+.2)+(j===i?.45:0)+respiro;
       if(v<novo[j]){novo[j]=v;prev[j]=i}
     }
     passos.push(prev);custo=novo;
@@ -61,12 +120,14 @@ export function distribuir(frases,planos){
   for(let k=planos.length-1,j=n;k>=0;k--){
     const i=passos[k][j],p=planos[k];
     if(i!==j){
-      const tempo=Math.min(p.d,(ac[j]-ac[i])*1.55);
-      const sobra=Math.max(0,tempo-min[j]+min[i]);
-      let t=p.ini+(p.d-tempo)*(k===0?.08:.42);
+      const tempo=Math.min(p.d,(ac[j]-ac[i])*1.24);
+      const pausa=Math.min(.105,Math.max(0,tempo-(ac[j]-ac[i]))/Math.max(1,j-i));
+      const margem=Math.min(.11,Math.max(0,(tempo-(ac[j]-ac[i])-pausa*(j-i-1))/2));
+      const sobra=Math.max(0,tempo-min[j]+min[i]-pausa*(j-i-1)-2*margem);
+      let t=p.ini+margem+(p.d-tempo)*(n===1?.5:i===0?.12:j===n?.88:.5);
       for(let a=i;a<j;a++){
         const fim=t+(min[a+1]-min[a])+sobra*frases[a].peso/(ac[j]-ac[i]);
-        eventos.push({...frases[a],de:t,ate:Math.min(fim,p.ini+p.d),k});t=fim;
+        eventos.push({...frases[a],de:t,ate:Math.min(fim,p.ini+p.d),k});t=fim+pausa;
       }
     }
     j=i;
@@ -154,15 +215,18 @@ export function palco(amostras,alturas,larg,faixa){
   const base=lista.filter(a=>a.obj&&obj&&a.obj.every((q,k)=>Math.abs(q-obj[k])<.16));
   const estavel=base.length>=Math.max(2,Math.ceil(lista.length*.62));
   const possiveis=[];
-  if(estavel){
-    const box=[0,1,2,3].map(i=>base.reduce((s,a)=>s+a.obj[i],0)/base.length);
+  const trilha=trajeto(lista);
+  if(estavel||trilha){
+    const box=trilha?trilha[Math.floor((trilha.length-1)*.5)]:[0,1,2,3].map(i=>base.reduce((s,a)=>s+a.obj[i],0)/base.length);
     for(const [k,dir] of [[1,1],[3,-1]]){
-      const y=box[k]-dir*.077;
-      if(y>=.224&&y<=.735)possiveis.push({y,dir,box});
+      const limite=trilha?(dir===1?Math.min(...trilha.map(b=>b[k])):Math.max(...trilha.map(b=>b[k]))):box[k];
+      const y=limite-dir*.077;
+      if(y>=.224&&y<=.735)possiveis.push({y,dir,box,trilha,amostras:lista.length});
     }
   }
   const alturasBorda=lista.map(a=>a.superficie).filter(Number.isFinite);
-  if(alturasBorda.length>=Math.max(2,Math.ceil(lista.length*.7))&&Math.max(...alturasBorda)-Math.min(...alturasBorda)<.16){
+  if(alturasBorda.length>=Math.max(2,Math.ceil(lista.length*.7))&&(Math.max(...alturasBorda)-Math.min(...alturasBorda)<.16||
+      (Math.max(...alturasBorda)-Math.min(...alturasBorda)<.24&&alturasBorda.every((v,i)=>i===0||Math.abs(v-alturasBorda[i-1])<.046)))){
     const borda=Math.min(...alturasBorda);
     if(borda>=.238)possiveis.push({y:Math.max(.193,borda-.074),dir:1,
       superficie:lista.map(a=>a.superficie??null),compacto:borda<.295});
@@ -202,7 +266,8 @@ export function desenhar(g,tx,t,W,H,fonte,tinta,luz){
   const n=rows.flat().length,dur=Math.max(.05,tx.ate-tx.de),s=(t-tx.de)/dur;
   const max=tx.larg*W,dir=data.dir||1,cor=tx.cor;
   const luzAtiva=data.efeito==='lampada'||data.efeito==='corpoFeixe';
-  const fim=tx.saida==='sumir'?limitar((tx.ate-t)/Math.min(.24,.18*dur),0,1):1;
+  const entrada=data.entrada?Math.min(data.entrada,dur*.47):0;
+  const fim=tx.saida==='sumir'?limitar((tx.ate-t)/(entrada?.14:Math.min(.24,.18*dur)),0,1):1;
   const curva=p=>1-(1-limitar(p,0,1))**3;
   const dx=tx.x*W,dy=tx.y*H;
   g.save();g.translate(dx,dy);g.rotate(tx.rot*Math.PI/180);
@@ -216,6 +281,7 @@ export function desenhar(g,tx,t,W,H,fonte,tinta,luz){
     altura+=size*1.08;
     return {face,words,size};
   });
+  if(entrada)g.translate(deslocamento(data,s,(t-tx.de)/entrada,tx.x,ext/W)*W,0);
   let top=-altura/2;
   for(const {words,face,size} of specs){
     g.font=fonte(face,size);
@@ -227,9 +293,13 @@ export function desenhar(g,tx,t,W,H,fonte,tinta,luz){
     words.forEach((w,k)=>{
       // Artigos e preposições acompanham a palavra seguinte.
       const passo=k>0&&ponte.test(simples(words[k-1]))?indice-.83:indice;
-      const p=curva((s-.185*passo/Math.max(1,n-1))/.31);
+      const atraso=passo/Math.max(1,n-1);
+      const u=entrada?limitar(((t-tx.de)/entrada-.38*atraso)/.62,0,1):0;
+      const p=entrada?u*u*(3-2*u):curva((s-.185*atraso)/.31);
       const borda=data.superficie?.find(Number.isFinite);
-      const curso=borda?Math.max(.055,borda-tx.y+.018)*H-y:data.box?H*.107:size*.56;
+      const limite=data.trilha?caixaNoInstante(data,s)[dir===1?1:3]:null;
+      const curso=limite!=null?Math.max(.07,(limite-tx.y)*dir+.02)*H-dir*y:
+        borda?Math.max(.055,borda-tx.y+.018)*H-y:data.box?H*.107:size*.56;
       const folga=(dir>0?.82-tx.y:tx.y-.145)*H-dir*y-size*.55;
       const desloca=dir*(1-p)*Math.max(0,Math.min(curso,folga));
       g.save();
@@ -264,10 +334,7 @@ export function desenhar(g,tx,t,W,H,fonte,tinta,luz){
 // Calcula primeiro sem tocar nas mídias, para que cancelar preserve todos os cortes.
 export function montar(frases,originais,ajustar){
   const total=frases.reduce((s,f)=>s+f.peso,0);
-  const alocar=planos=>distribuir(frases,planos.map(({ini,d,ov},i)=>{
-    const entrada=(planos[i-1]?.ov||0)/2;
-    return {ini:ini+entrada,d:d-entrada-(ov||0)/2};
-  }));
+  const alocar=planos=>distribuir(frases,janelas(planos));
   if(ajustar&&originais.length&&originais.every(p=>!p.ov)){
     const curtos=originais.map(p=>({...p,d:Math.min(p.d,Math.max(1.65,1.16*total/originais.length))}));
     let s=0;
@@ -320,10 +387,86 @@ export function eixo(cena,amostras,largura,faixa){
     nota=nota/amostras.length+Math.abs(x-.5)*.24;
     if(nota<melhor){
       melhor=nota;
-      const sobFeixe=Math.abs(x-.5)>.14&&cena.superficie;
+      const sobFeixe=Math.abs(x-.5)>.14&&cena.y<.35&&larg<.4;
       opcao={...cena,x:sobFeixe?x+Math.sign(x-.5)*larg*.066:x,
         larg:x===.5?cena.larg:sobFeixe?larg*.85:larg,claro:tom/amostras.length>.69};
     }
   }
   return opcao;
+}
+
+// Uma pista de movimento pertence ao plano do objeto. Rejeitar saltos de identidade.
+const meio=b=>(b[0]+b[2])/2;
+function vizinhos(a,b){
+  return Math.abs(meio(b)-meio(a))<.14 && Math.abs(b[1]-a[1])<.095 &&
+    Math.abs(b[3]-a[3])<.095 && Math.abs((b[2]-b[0])-(a[2]-a[0]))<.12;
+}
+export function trajeto(amostras){
+  const caminho=[];
+  for(const q of amostras){
+    if(!q.obj||caminho.length&&!vizinhos(caminho.at(-1),q.obj))break;
+    caminho.push(q.obj);
+  }
+  if(caminho.length<3||caminho.length<amostras.length*.72)return null;
+  return caminho.map((b,i)=>b.map((v,k)=>
+    !i||i===caminho.length-1?v:(caminho[i-1][k]+2*v+caminho[i+1][k])/4));
+}
+export function caixaNoInstante(dados,fase){
+  const a=dados.trilha;
+  if(!a?.length)return dados.box;
+  const t=limitar(fase*(dados.amostras||a.length)-.5,0,a.length-1),i=Math.floor(t);
+  return a[i].map((v,k)=>v+(a[Math.min(i+1,a.length-1)][k]-v)*(t-i));
+}
+export function deslocamento(dados,fase,progresso,x,largura){
+  if(!dados.trilha||progresso>=1)return 0;
+  const delta=meio(caixaNoInstante(dados,fase))-meio(dados.box);
+  // Acompanhar só durante a entrada. A palavra se desprende e repousa.
+  const u=limitar((progresso-.48)/.52,0,1);
+  const folga=Math.max(0,Math.min(x-.097,.812-x)-largura/2);
+  return limitar(delta,-Math.min(.105,folga),Math.min(.105,folga))*(1-u*u*(3-2*u));
+}
+
+// Localizar o acento visual sem áudio. Os limites são dados pelo texto e pelo corte.
+// A falta de um pico confiável preserva o enquadramento temporal de partida.
+export function instante(dados,d,base,esq,dir,efeito,entrada){
+  if(dados.length<4||dir-esq<.08||d/dados.length>.55)return base;
+  const sinais=dados.map((a,i)=>{
+    if(i===0)return 0;
+    const b=dados[i-1],delta=(a.lum||0)-(b.lum||0);
+    const luz=efeito==='corpoSombra'?Math.max(0,-delta):
+      ['lampada','corpoFeixe'].includes(efeito)?Math.max(0,delta):Math.abs(delta)*.42;
+    const movimento=a.obj&&b.obj&&vizinhos(a.obj,b.obj)?Math.abs(meio(a.obj)-meio(b.obj))+Math.abs(a.obj[1]-b.obj[1]):0;
+    const superficie=Number.isFinite(a.superficie)&&Number.isFinite(b.superficie)?Math.abs(a.superficie-b.superficie):0;
+    // Um flash, corte interno ou tremor de quadro inteiro não é uma abertura.
+    if(Math.abs(delta)>.33||(a.agitacao||0)>.76)return 0;
+    const iluminacao=['lampada','corpoFeixe','corpoSombra'].includes(efeito);
+    if(iluminacao)return Math.min(.24,luz)*1.6+Math.min(.12,movimento)*.10;
+    return Math.min(.24,luz)+Math.min(.12,movimento)+Math.min(.08,superficie)*.65+
+      Math.min(.2,Math.max(0,(a.agitacao||0)-(b.agitacao||0)))*.21;
+  });
+  const mediana=[...sinais].sort((a,b)=>a-b)[Math.floor(sinais.length*.5)];
+  let melhor=base,nota=Math.max(.024,mediana*1.35);
+  for(let i=1;i<dados.length;i++){
+    const alvo=i*d/dados.length-entrada*.58;
+    const pos=limitar(alvo,esq,dir);
+    if(Math.abs(pos-alvo)>.15)continue;
+    const v=sinais[i]-.02*Math.abs(pos-base)/Math.max(.2,dir-esq)-Math.abs(pos-alvo)*.18;
+    if(v>nota){nota=v;melhor=pos}
+  }
+  return melhor;
+}
+
+// Um trecho automático pode ser reaberto até o limite do original. Se o usuário
+// já mudou uma borda, velocidade ou ordem, passam a valer as escolhas dele.
+export function fontes(planos,registro){
+  if(!registro||registro.length!==planos.length||planos.some(({c,ov},i)=>{
+    const r=registro[i];
+    return ov||c.id!==r.id||c.media!==r.media||c.ini!==r.de||c.fim!==r.ate||c.vel!==r.vel;
+  }))return null;
+  let t=0;
+  return planos.map((p,i)=>{
+    const {ini,fim}=registro[i],d=(fim-ini)/p.c.vel;
+    const original={...p,ini:t,d,c:{...p.c,ini,fim}};t+=d;
+    return original;
+  });
 }
