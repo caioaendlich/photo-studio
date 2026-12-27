@@ -17,7 +17,7 @@ import * as BK from './celular/backup.js';       // cópia de segurança de todo
 
 const $ = id => document.getElementById(id);
 // Diagnóstico local. O teste do aparelho exibe o relatório no próprio editor.
-const VERSAO = '20261227-gesto-1', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
+const VERSAO = '20261227-sentido-1', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
 function reg(msg) {
   const l = '[' + VERSAO + ' ' + SESSAO + ' +' + ((Date.now() - T0) / 1000).toFixed(1) + 's] ' + msg; console.log(l);
   try { const a = JSON.parse(localStorage.getItem('ms-video-log') || '[]'); a.push(new Date().toISOString().slice(11, 19) + ' ' + l); localStorage.setItem('ms-video-log', JSON.stringify(a.slice(-80))); } catch {}
@@ -1106,7 +1106,8 @@ function efeitosDePalavra(){
     ['corpoSombra','Projetar sombra'],['corpoFeixe','Feixe de luz'],['corpoRasgar','Rasgar'],['corpoFurar','Perfurar']];
 }
 function tintaEmMovimento(g,tx,t,vis,x,y,tam){
-  const dur=tx.ate-tx.de, u=clamp((t-tx.de)/Math.max(.01,Math.min(.86,dur*.61)),0,1);
+  const atraso=tx.manual?0:Math.min(tx.direcao?.atraso||0,Math.max(0,tx.ate-tx.de-.6));
+  const dur=tx.ate-tx.de-atraso, u=clamp((t-tx.de-atraso)/Math.max(.01,Math.min(.86,dur*.61)),0,1);
   const p=u*u*(3-2*u), peso=tx.anim, largura=g.measureText(vis).width;
   const centro=x+largura*(g.textAlign==='left'?.5:g.textAlign==='right'?-.5:0);
   const tinta=()=>tintaRelevo(g,vis,0,0,tam,tx.cor,luzTipografica,tx.estilo);
@@ -1132,7 +1133,7 @@ function tintaEmMovimento(g,tx,t,vis,x,y,tam){
     }
   }else if(peso==='corpoFeixe'){
     const z=(2*p-1)*(w+h*.7),l=g.createLinearGradient(z-h*.56,0,z+h*.56,0);
-    for(const [pos,cor] of [[0,'#95989d'],[.37,'#dfe6ed'],[.5,'#ffffff'],[.68,'#e4e8ef'],[1,'#b9babd']])l.addColorStop(pos,cor);
+    for(const [pos,cor] of [[0,'#d4d8dd'],[.37,'#dfe6ed'],[.5,'#ffffff'],[.68,'#e4e8ef'],[1,'#d4d8dd']])l.addColorStop(pos,cor);
     g.shadowColor='#000b';g.shadowBlur=h*.055*Math.abs(g.getTransform().a);g.fillStyle=l;g.fillText(vis,0,0);
     g.shadowColor='#fff';g.shadowBlur=h*.087*Math.abs(g.getTransform().a);
     g.beginPath();g.rect(z-.05*h,-h,.10*h,2*h);g.clip();g.fillStyle='#fff';g.fillText(vis,0,0);
@@ -1185,7 +1186,7 @@ function desenharTexto(tx, t, i, ctx = tela.getContext("2d")) {
   let texto = tx.caixaAlta ? tx.texto.toUpperCase() : tx.texto;
   ctx.save(); let tam = tx.tam; ctx.font = fonteCss(tx.fonte, tam);
   if (tx.caber) { const maior = tx.direcao ? ctx.measureText(texto).width : Math.max(...texto.split(/\s+/).map(p => ctx.measureText(p).width)); if (maior > W * tx.larg) { tam = tam * W * tx.larg / maior; ctx.font = fonteCss(tx.fonte, tam); } }
-  const linhas = quebrar(texto, W * tx.larg, ctx), lh = tam * (tx.fonte === F_SIXCAPS ? 1.0 : 1.08);
+  const linhas = tx.direcao&&!tx.manual&&tx.caber?[texto]:quebrar(texto, W * tx.larg, ctx), lh = tam * (tx.fonte === F_SIXCAPS ? 1.0 : 1.08);
   const larg = Math.max(1, ...linhas.map(l => ctx.measureText(l).width)), alt = linhas.length * lh;
   const cx = tx.x * W, cy = tx.y * H, rot = tx.rot * Math.PI / 180;
   hits.push({ id: tx.id, cx, cy, rot, w: larg, h: alt });
@@ -1276,9 +1277,14 @@ function legendaPadrao(g) { // padroes/legenda.json: Noto Sans ExtraCondensed Bl
   const L = P.leg, k = W / 1080, texto = g.ps.map(w => w.w).join(' ');
   const c = camadas(g.de + .01)[0]?.c, y = (c && c.legY != null && !L.yManual ? c.legY : L.y) * H, sombra = c && c.legSombra;
   let tam = L.tam * k; ctx.save(); ctx.font = fonteCss(L.fonte ?? F_LEG, tam);
-  const larg = ctx.measureText(texto).width; if (larg > W * .7) { tam *= W * .7 / larg; ctx.font = fonteCss(L.fonte ?? F_LEG, tam); }
+  const automatico=P.formato==='9:16'&&!L.yManual;
+  const {esq,dir}=faixaInstagram(y/H,.04);
+  const larguraMax=W*(automatico?Math.min(.7,dir-esq):.7);
+  const larg = ctx.measureText(texto).width; if (larg > larguraMax) { tam *= larguraMax / larg; ctx.font = fonteCss(L.fonte ?? F_LEG, tam); }
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
-  tintaRelevo(ctx,texto,W/2,y,tam,L.cor || '#fff',luzTipografica,'legenda',sombra);
+  // Só deslocar legendas largas que invadiriam a coluna de botões.
+  const cx=automatico?Math.min(W/2,dir*W-ctx.measureText(texto).width/2):W/2;
+  tintaRelevo(ctx,texto,cx,y,tam,L.cor || '#fff',luzTipografica,'legenda',sombra);
   ctx.restore();
 }
 
@@ -1474,7 +1480,12 @@ async function composicaoClipe(o, regra) {
 function corDePele(r, g, b) { return r > 95 && g > 40 && b > 20 && r > g && r > b && r - Math.min(g, b) > 15 && Math.abs(r - g) > 15; }
 // Cada medição usa a área ocupada pelo texto. O pior quadro importa quando a mão
 // atravessa a faixa por um instante. Um só encaixe por take evita texto saltando.
-const ALTURAS_STORY = [.118, .153, .19, .23, .28, .34, .45, .57, .63, .70, .76];
+// Limites de composição em 9:16, estimados nos três prints do Caio (Story, feed e Reels).
+// O recorte central do feed desloca o cabeçalho. A coluna de ações só ocupa a parte inferior.
+function faixaInstagram(y,meiaAltura=0){
+  return {esq:.09,dir:y+meiaAltura>=.54?.82:.91,topo:.145,base:.82};
+}
+const ALTURAS_STORY = [.21, .23, .28, .34, .45, .57, .63, .70, .76];
 function medirFaixasStory(d, w, h, anterior, alfa) {
   const resultado = {};
   for (const y of ALTURAS_STORY) {
@@ -1500,7 +1511,7 @@ function medirFaixasStory(d, w, h, anterior, alfa) {
   return resultado;
 }
 function encaixeStory(amostras, yManual) {
-  if (!amostras.length) return {legY:.70,legSombra:true,kwY:.23,kwCena:.153};
+  if (!amostras.length) return {legY:yManual??.70,legSombra:true,kwY:.23,kwCena:.21};
   const R={};
   for(const y of ALTURAS_STORY) {
     const ys=amostras.map(a=>a[y]), pico=k=>Math.max(...ys.map(a=>a[k]));
@@ -1514,11 +1525,13 @@ function encaixeStory(amostras, yManual) {
   function melhor(opcoes, custo) {
     return opcoes.reduce((a,b)=>custo(b)<custo(a)?b:a);
   }
-  const legY=yManual ?? melhor([.70,.63,.76,.57,.34],y=>R[y].frente+2*Math.abs(y-.7));
+  const legY=yManual ?? melhor([.70,.63,.76,.57,.34],y=>R[y].frente+2*Math.abs(y-.7)+
+    (amostras.some(a=>a.pose?.slice(0,11).some(p=>p&&Math.abs(p.y-y)<.082))?10:0));
   const livres=opcoes=>opcoes.filter(y=>Math.abs(y-legY)>.125);
-  const kwY=melhor(livres([.23,.28,.34,.45,.57]),y=>R[y].frente+Math.abs(y-.23)*.8);
-  const topo=livres([.153,.19,.23,.28,.34]);
-  const kwCena=topo.length?melhor(topo,y=>R[y].fundo+Math.abs(y-.153)*1.3):null;
+  const riscoRosto=y=>amostras.some(a=>a.pose?.slice(0,11).some(p=>p&&p.x>.04&&p.x<.96&&Math.abs(p.y-y)<.097))?10:0;
+  const kwY=melhor(livres([.23,.28,.34,.45,.57]),y=>R[y].frente+Math.abs(y-.23)*.8+riscoRosto(y));
+  const topo=livres([.21,.23,.28,.34]);
+  const kwCena=topo.length?melhor(topo,y=>R[y].fundo+Math.abs(y-.21)*1.3+riscoRosto(y)):null;
   // Se a silhueta engolir o título, só usar um plano frontal onde o gesto fica livre.
   return {legY,legSombra:R[legY]?.sombra??true,kwY,kwCena,
     kwTopoOcupado:kwCena===null||R[kwCena].pessoa>.48||R[kwCena].corPessoa>.24,
@@ -1570,7 +1583,7 @@ async function analisarClipe(c, usarMascara, postura) {
       amostras.push(medirFaixasStory(d,w,h,anterior,mk?mg.getImageData(0,0,w,h).data:null));
       if(postura)try{
         const ps=postura.detect(cv).landmarks[0];
-        if(ps)amostras.at(-1).pose=ps.slice(0,23).map((p,i)=>i>=11&&(p.visibility??1)>.45?{x:p.x,y:p.y}:null);
+        if(ps)amostras.at(-1).pose=ps.slice(0,23).map((p,i)=>(p.visibility??1)>.45?{x:p.x,y:p.y}:null);
       }catch{}
       anterior=d;
     }
@@ -1629,6 +1642,24 @@ function ideiaStory(termo){
   if(['light touch','bar hd','body hd','barra hd','neon'].includes(termo))return 'parede';
   return efeitosStory.get(termo)||'neutro';
 }
+// O sentido é da oração. Ligar a ação ao conceito pronunciado sem gerar texto novo.
+const alvosStory=new Set(('volume|luz|sombra|sombras|brilho|textura|profundidade|poros|linhas|marcas|espessura|largura|comprimento|contorno|movimento|contraste|firmeza|flacidez|cicatrizes|olheiras|proporcao|expressao|pele|curvatura|tamanho|qualidade da pele|textura da pele|expressao facial|luz natural|luz lateral|tempo de recuperacao|producao de colageno').split('|'));
+function relacaoStory(frase,i,n,termo){
+  if(!alvosStory.has(termo))return;
+  const verbos=/^(cresce(r|ndo)?|aument(a|ar|ando)|encolh(e|er|endo)|diminu(i|ir|indo)|reduz(ir)?|alarg(a|ar|ando)|estic(a|ar|ando)|along(a|ar)|espessar|engord(a|ar|ando)|entort(a|ar|ando)|curvar|rasg(a|ar|ando)|fur(a|ar|ando)|perfur(a|ar)|ilumin(a|ar)|acend(e|er))$/;
+  // Só conectores curtos, na mesma oração. Negação, vírgula ou outro objeto desfazem a ligação.
+  for(const passo of [-1,1]){
+    for(let j=passo<0?i-1:i+n;j>=0&&j<frase.length&&Math.abs(j-(passo<0?i:i+n-1))<=5;j+=passo){
+      const v=frase[j];
+      if(/[,.:;!?]$/.test(frase[passo<0?j:j-1].w)||duvidaFala(v))break;
+      if(verbos.test(v.k)&&efeitosStory.has(v.k)){
+        if(passo>0&&/^(a|o|as|os|um|uma)$/.test(frase[j+1]?.k))break;
+        return {acao:v.k,efeito:efeitosStory.get(v.k),indice:j};
+      }
+      if(!/^(o|a|os|as|um|uma|pouco|essa|esse|esta|este|seu|sua|de|da|do|vai|pode|mais|muito|bem|levemente)$/.test(v.k))break;
+    }
+  }
+}
 const limparTermo = w=>String(w).toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[^\p{L}\p{N}]/gu,'');
 function candidatosStory(ws, planos) {
   const lista=[], ocorrencias=new Map();
@@ -1645,6 +1676,18 @@ function candidatosStory(ws, planos) {
       b=a+1;
       while(b<fala.length&&!/[.!?…;]["”»)]*$/.test(fala[b-1].w)&&fala[b].de-fala[b-1].ate<=.7) b++;
       const frase=fala.slice(a,b), chaves=frase.map(w=>w.k);
+      const ligacoes=new Map(), ligados=new Set();
+      for(let j=0;j<frase.length;j++){
+        for(let m=Math.min(frase.length-j,4);m>=1;m--){
+          const termo=chaves.slice(j,j+m).join(' ');
+          if(!alvosStory.has(termo)||frase.slice(j,j+m-1).some(p=>/[,;:]$/.test(p.w)))continue;
+          const rel=relacaoStory(frase,j,m,termo);
+          if(rel&&!ligados.has(rel.indice)){
+            ligados.add(rel.indice);ligacoes.set(j,{...rel,m,termo});
+          }
+          j+=m-1;break;
+        }
+      }
       const pergunta=/\?["”»)]*$/.test(frase.at(-1).w);
       const resposta=!pergunta&&frase[0].de-perguntaAte<1.8;
       perguntaAte=pergunta?frase.at(-1).ate:-Infinity;
@@ -1656,14 +1699,18 @@ function candidatosStory(ws, planos) {
         }
         if(['nao','nunca','nem','sem','jamais','evitar','evite'].includes(k)){negado=true;continue}
         if(negado&&/^(quero|prefiro|busco|preservar|manter|melhorar|recuperar)$/.test(k)&&/[,]$/.test(frase[i-1]?.w)&&!['nao','nem','nunca'].includes(chaves[i-1])){negado=false;contraste=true}
-        if(!k||negado)continue;
+        if(!k||negado||ligados.has(i))continue;
+        const rel=ligacoes.get(i);
         let n=Math.min(4,frase.length-i),termo;
         for(;n;n--){
           termo=chaves.slice(i,i+n).join(' ');
           if(termosStory.has(termo)&&!frase.slice(i,i+n-1).some(p=>/[,;:]$/.test(p.w)))break;
         }
+        if(rel){n=rel.m;termo=rel.termo}
         const perto=chaves.slice(Math.max(0,i-5),i+6).join(' ');
         const relacionado=Object.hasOwn(CONTEXTO_KW,k)&&CONTEXTO_KW[k].test(perto);
+        if(/^(maior|menor|aumentar|aumento|crescer|reduzir|diminuir|tamanho|comprimento)$/.test(k)&&
+           /\b(preco|custo|valor|desconto|prazo|fila|agenda|horario|duvida|medo|erro|parte|idade|conta|atraso)\b/.test(perto))continue;
         if(k==='luz'&&/\b(conta|pagamento|pagar|cortaram)\b/.test(perto))continue;
         const virada=resposta||(k==='casamento'&&/\b(meu|minha|casar)\b/.test(perto));
         // Também reconhecer conceitos fora do vocabulário quando a fala os define e repete.
@@ -1673,18 +1720,20 @@ function candidatosStory(ws, planos) {
           n=1;termo=k;
         }
         const parte=frase.slice(i,i+n), ultimo=parte.at(-1);
+        if(!/[,;:]$/.test(ultimo.w)&&/^(nao|nunca|jamais)$/.test(chaves[i+n])){i+=n-1;continue}
         // Não ampliar uma palavra que o próprio reconhecedor marcou para conferir.
         if(parte.some(duvidaFala)){i+=n-1;continue}
         const texto=parte.map(p=>p.w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu,'')).join(' ');
         const foco=/\b(para|pra|quero|busco|preservar|manter|melhorar|recuperar|devolver|valorizar|mostrar)\b/.test(chaves.slice(Math.max(0,i-3),i).join(' '));
         const funcao=pergunta?'pergunta':virada?'resposta':contraste?'contraste':foco||definido?'objetivo':'apoio';
-        const peso=(foco?2:0)+(termosStory.get(termo)??(termo==='luz'&&!relacionado?9:7))+(relacionado?4:0)+(virada?9:0)+(contraste?5:0)+(definido?3:0)-(pergunta?2:0);
+        const peso=(rel?9:0)+(foco?2:0)+(termosStory.get(termo)??(termo==='luz'&&!relacionado?9:7))+(relacionado?4:0)+(virada?9:0)+(contraste?5:0)+(definido?3:0)-(pergunta?2:0);
         const limite=Math.min(fim,fala[b]?.de??fim);
+        const acao=rel?frase[rel.indice]:null;
         const de=Math.max(ini,frase[0].de-.18,Math.min(w.de-.08,Math.max(w.de-.48,limite-1.25)));
         const ritmo=pergunta?-.20:virada||contraste?.31:0;
-        const ate=Math.min(limite,Math.max(ultimo.ate+.65,de+Math.min(2.6,1.46+ritmo+texto.length*.05)));
+        const ate=Math.min(limite,Math.max(ultimo.ate+.65,(acao?.ate??0)+.44,de+Math.min(2.6,1.46+ritmo+texto.length*.05)));
         if(ate-de>=Math.min(1.38,.62+.016*texto.length)-.001&&ultimo.ate<=fim+.15)
-          lista.push({c,ini,d,de,ate,texto,termo,peso,pergunta,relacionado,virada,funcao});
+          lista.push({c,ini,d,de,ate,texto,termo,peso,pergunta,relacionado,virada,funcao,efeito:rel?.efeito,acao:rel?.acao,instante:acao?.de});
         i+=n-1;
       }
     }
@@ -1723,13 +1772,13 @@ function lugarStory(trecho,mapa,legY,mascara,letras,preferencia){
   const livre=y=>Math.abs(y-legY)>.125;
   const max=(y,k)=>Math.max(0,...trecho.map(a=>a[y]?.[k]??0));
   const costas=mascara&&!mapa.kwTopoOcupado;
-  let y=mapa.kwCena??.153;
-  if(y===.153&&max(y,'pessoa')>.065&&livre(.118)&&max(.118,'pessoa')<max(y,'pessoa'))y=.118;
+  const y=Math.max(.21,mapa.kwCena??.21);
+  const rosto=h=>trecho.some(a=>a.pose?.slice(0,11).some(p=>p&&Math.abs(p.y-h)<.097&&p.x>.04&&p.x<.96));
   const op=[];
-  if(costas&&livre(y)&&max(y,'pessoa')<=(letras<6?.09:.21))
+  if(costas&&livre(y)&&!rosto(y)&&max(y,'pessoa')<=(letras<6?.09:.21))
     op.push({plano:'fundo',atras:true,x:.5,y,nota:3-max(y,'movimento')});
   if(mascara&&trecho.length)for(const h of [.57,.45]){
-    if(!livre(h)||max(h,'gesto')>=.30||max(h,'pele')>=.25||max(h,'pessoa')<=.23||
+    if(!livre(h)||rosto(h)||max(h,'gesto')>=.30||max(h,'pele')>=.25||max(h,'pessoa')<=.23||
        max(h,'movimento')>=.55||max(h,'claro')>=.36||max(h,'luz')>=.69)continue;
     const vao=vaoStory(trecho,h);
     if(vao===null)continue;
@@ -1739,8 +1788,10 @@ function lugarStory(trecho,mapa,legY,mascara,letras,preferencia){
     op.push({plano:'torax',atras:false,x:vao?.x??.5,y:h,larg,nota});
   }
   const frente=mapa.kwY??.23;
-  if(livre(frente)&&!mapa.kwFrenteOcupada&&!(frente>=.45&&vaoStory(trecho,frente)===null))
-    op.push({plano:'livre',atras:false,x:.5,y:frente,nota:1});
+  const abertura=frente>=.45?vaoStory(trecho,frente):undefined;
+  if(livre(frente)&&!rosto(frente)&&!mapa.kwFrenteOcupada&&abertura!==null&&
+      (!abertura||abertura.larg>=Math.max(.18,letras*.029)))
+    op.push({plano:'livre',atras:false,x:abertura?.x??.5,y:frente,larg:abertura?.larg,nota:1});
   const nota=o=>o.nota+(preferencia===o.plano?6:0);
   return op.sort((a,b)=>nota(b)-nota(a))[0];
 }
@@ -1754,7 +1805,7 @@ function comporDestaque(f,est,pico) {
   const mapa=trecho.length?encaixeStory(trecho,c.legY):c;
   const cena=est===KW.cena, mascara=!!(leitura?.mascara??c.kwMascara);
   const maior=cena&&pico&&!pergunta&&peso>=9;
-  const motivo=ideiaStory(termo);
+  const motivo=f.efeito||ideiaStory(termo);
   const pref=maior?preferenciasStory()[motivo]:null;
   const lugar=lugarStory(trecho,mapa,c.legY??.70,cena&&mascara,texto.length,pref?.plano);
   if(!lugar)return null;
@@ -1768,12 +1819,19 @@ function comporDestaque(f,est,pico) {
     else if(proposto==='inflar'&&ate-de>=1.7)anim='inflar';
     else if(proposto.startsWith('corpo')||['aproximar','surgir','nenhuma'].includes(proposto))anim=proposto;
   }
-  const larg=Math.min(lugar.larg??est.larg,est.larg);
+  // Conservar o centro escolhido pela postura. Reservar a excursão do efeito nos extremos.
+  const faixa=faixaInstagram(y,.09);
+  const extra=anim==='corpoRasgar'?.21:anim==='corpoSombra'?.15:anim.startsWith('corpo')?.055:0;
+  const limite=Math.min(lugar.larg??est.larg,est.larg,2*Math.min(x-faixa.esq,faixa.dir-x));
+  tam=Math.min(tam,Math.floor(1920*Math.min(y-faixa.topo,faixa.base-y)/(anim==='corpoCurvar'?.89:.65)));
+  const larg=limite-2*extra*tam/1080;
+  if(larg<.13||tam<55||larg*1080<texto.length*19)return null;
   if(plano==='torax')tam=Math.min(tam,Math.floor(1080*larg/(.408*texto.length)));
   return {kw:true,atras,texto,fonte:anim==='parede'?1:est.fonte,tam,cor:'#ffffff',cor2:'#000000',
     estilo:est.estilo,alinh:'center',caixaAlta:anim==='parede'?false:est.caixaAlta,caber:true,larg,
     x,y,sombraPlano:'fundo',rot:0,anim,fundoClaro:max('tomCentro')>.44,potencia:.54,saida:'sumir',de,ate,
-    direcao:{motivo,plano,funcao:f.funcao,pico:maior}};
+    direcao:{motivo,plano,funcao:f.funcao,pico:maior,acao:f.acao,
+      atraso:f.acao?Math.max(0,Math.min(ate-de-.68,f.instante-de)):0}};
 }
 function painelDirecao(o){
   if(!o.direcao)return '';
@@ -1782,6 +1840,7 @@ function painelDirecao(o){
   const lembrada=preferenciasStory()[motivo];
   const gravavel=['aproximar','surgir','nenhuma','parede','lampada','inflar',...efeitosDePalavra().map(([a])=>a)].includes(o.anim);
   return '<h4>Direção · '+esc(nome)+'</h4><p class="nota">'+esc(funcao)+' · '+(o.atras?'atrás da pessoa':o.y>=.4?'à frente do tórax':'à frente')+
+    (o.direcao.acao?' · '+esc(o.direcao.acao)+' → '+esc(o.texto):'')+
     '. Guardar aplica este movimento e a preferência de plano a outros destaques deste tipo quando houver espaço.</p><div class="row2">'+
     (gravavel?'<button data-b="guardarDirecao">Guardar direção</button>':'')+
     (lembrada?'<button data-b="esquecerDirecao">Esquecer direção</button>':'')+'</div>';
