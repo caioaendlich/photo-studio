@@ -94,3 +94,70 @@ const luz=Array.from({length:15},(_,i)=>({lum:i<6?.1:.22}));
 assert(Math.abs(br.instante(luz,3,.3,0,2,'lampada',.4)-.968)<.001);
 assert.equal(br.instante(luz,3,.3,0,2,'corpoSombra',.4),.3);
 console.log('Ritmo, pausas, tempo legível, limites, corte protegido, movimento e luz OK');
+
+// A mesma mão pode sustentar uma palavra neutra ou uma fonte de luz.
+const gesto=vao=>{
+  const p=[];
+  for(const i of [0,1]){
+    p[11+i]={x:.28+i*.44,y:.39};
+    p[15+i]={x:.25+i*.5,y:.61};
+    p[19+i]={x:.5+(i-.5)*vao,y:.60};
+  }
+  return {gesto:br.lerGesto(p),pose:[]};
+};
+const abrindo=[.10,.15,.29,.37,.42,.42].map(gesto);
+assert(br.abertura(abrindo,1.6,0,.8,.3)>0);
+assert.equal(br.abertura(abrindo.slice().reverse(),1.6,0,.8,.3),null);
+assert.equal(br.entreMaos(abrindo.map(()=>gesto(.12)),.4,false),null);
+assert.equal(br.entreMaos(abrindo.map(q=>({...q,pose:[{x:.5,y:.53}]})),.4,false),null);
+const noTorax=br.entreMaos(abrindo,.4,false);
+assert(Math.abs(noTorax.y-.531)<.001);
+const px=new Uint8ClampedArray(w*h*4);
+for(let i=0;i<px.length;i+=4)px.set([190,120,85,255],i);
+br.recorteMaos(px,w,h,br.maosEm(noTorax.maos,1));
+assert.equal(px[4*(97*w+22)+3],255);
+assert.equal(px[4*(97*w+45)+3],0);
+const par=()=>[
+  {...noTorax,anim:'cineBroll',saida:'sumir',de:.09,ate:1.59,
+   roteiro:{take:0,maos:noTorax.maos,entrada:.30,efeito:'lampada',direcao:true}},
+  {x:.31,y:.32,larg:.35,anim:'cineBroll',saida:'sumir',de:1.77,ate:3.27,
+   roteiro:{take:1,superficie:[.45,.43],entrada:.30,direcao:true}}
+];
+const dupla=par(),corte=1.68;
+assert(br.emite(dupla[0])&&!br.emite(dupla[1]));
+const ler=t=>t.ate-t.de-t.roteiro.entrada-(t.roteiro.saida||.14);
+const antes=dupla.map(ler);
+br.ligarCortes(dupla,takes(corte,corte));
+assert(dupla[0].roteiro.chegada);
+const ponto=dupla.map(t=>br.posicao(t,corte));
+for(const k of ['x','y','escala'])assert(Math.abs(ponto[0][k]-ponto[1][k])<1e-6);
+assert(dupla.every((t,i)=>Math.abs(ler(t)-antes[i])<1e-6));
+for(const caso of ['transição','longe','rosto','silêncio']){
+  const ps=takes(corte,corte),ts=par();
+  if(caso==='transição')ps[0].ov=.1;
+  if(caso==='longe')ts[1].roteiro.superficie=[.30];
+  if(caso==='rosto')ts[0].roteiro.rostos=[[.5,.52]];
+  if(caso==='silêncio')ts[1].de=2.1;
+  br.ligarCortes(ts,ps);
+  assert(!ts[0].roteiro.chegada&&!ts[1].roteiro.partida);
+}
+assert.equal(br.buscarPassagem(dupla[0],Array(8).fill({}),3,.09,1,1.68),null);
+assert(br.buscarPassagem(dupla[0],Array(8).fill({superficie:.48}),3,.09,1,1.68)>0);
+console.log('Gesto, recorte, emissão, corte compartilhado e salvaguardas OK');
+const grade=ativa=>{
+  const mapa=new Float32Array(24*32*3);
+  for(let j=0;j<mapa.length;j+=3){
+    const x=j/3%24;
+    mapa[j+1]=ativa&&x>=8&&x<16?1:(x===12?1:0);
+    mapa[j+2]=1;
+  }
+  return {mapa};
+};
+const futuro=br.eixo({y:.29,larg:.7},[grade(false),grade(false),grade(true)],.45,()=>({esq:.09,dir:.91}),true);
+assert(Math.abs(futuro.x-.5)-futuro.larg/2>1/6);
+assert.deepEqual(br.linhas('NA PELE',true),[['NA'],['PELE']]);
+const lateral=par();
+lateral[1].x=futuro.x;lateral[1].roteiro.estreito=true;
+br.ligarCortes(lateral,takes(corte,corte));
+assert(lateral[1].roteiro.partida);
+console.log('Expansão tardia, margem e recomposição lateral OK');

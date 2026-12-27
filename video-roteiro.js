@@ -249,8 +249,9 @@ export function palco(amostras,alturas,larg,faixa){
 }
 
 // Duas linhas com pesos diferentes, entrada em cascata e repouso comum.
-export function linhas(s){
+export function linhas(s,estreito=false){
   const ws=s.trim().split(/\s+/);
+  if(estreito&&ws.length===2)return [[ws[0]],[ws[1]]];
   if(ws.length<2||chars(s)<12)return [ws];
   let ponto=1,custo=Infinity;
   for(let i=1;i<ws.length;i++){
@@ -261,16 +262,21 @@ export function linhas(s){
   return [ws.slice(0,ponto),ws.slice(ponto)];
 }
 
-export function desenhar(g,tx,t,W,H,fonte,tinta,luz){
-  const data=tx.roteiro,rows=linhas(tx.caixaAlta?tx.texto.toUpperCase():tx.texto);
+export function emite(tx){
+  return tx.anim==='cineBroll'&&tx.roteiro?.direcao&&['lampada','corpoFeixe'].includes(tx.roteiro.efeito)
+    && !['oco','janela'].includes(tx.estilo);
+}
+export function desenhar(g,tx,t,W,H,fonte,tinta,luz,soFonte=false){
+  const data=tx.roteiro,rows=linhas(tx.caixaAlta?tx.texto.toUpperCase():tx.texto,data.estreito);
   const n=rows.flat().length,dur=Math.max(.05,tx.ate-tx.de),s=(t-tx.de)/dur;
   const max=tx.larg*W,dir=data.dir||1,cor=tx.cor;
   const luzAtiva=data.efeito==='lampada'||data.efeito==='corpoFeixe';
   const entrada=data.entrada?Math.min(data.entrada,dur*.47):0;
-  const fim=tx.saida==='sumir'?limitar((tx.ate-t)/(entrada?.14:Math.min(.24,.18*dur)),0,1):1;
+  const estado=posicao(tx,t);
+  const fim=tx.saida==='sumir'?limitar((tx.ate-t)/(entrada?(data.saida||.14):Math.min(.24,.18*dur)),0,1):1;
   const curva=p=>1-(1-limitar(p,0,1))**3;
-  const dx=tx.x*W,dy=tx.y*H;
-  g.save();g.translate(dx,dy);g.rotate(tx.rot*Math.PI/180);
+  const dx=estado.x*W,dy=estado.y*H;let origem=null;
+  g.save();g.translate(dx,dy);g.rotate(tx.rot*Math.PI/180);g.scale(estado.escala,estado.escala);
   g.textAlign='left';g.textBaseline='middle';
   let indice=0,altura=0,ext=0;
   const specs=rows.map((words,j)=>{
@@ -278,10 +284,11 @@ export function desenhar(g,tx,t,W,H,fonte,tinta,luz){
     let size=tx.tam*(lead?.55:1);
     g.font=fonte(face,size);
     size*=Math.min(1,max/Math.max(1,g.measureText(words.join(' ')).width+words.length*2));
+    g.font=fonte(face,size);ext=Math.max(ext,g.measureText(words.join(' ')).width);
     altura+=size*1.08;
     return {face,words,size};
   });
-  if(entrada)g.translate(deslocamento(data,s,(t-tx.de)/entrada,tx.x,ext/W)*W,0);
+  if(entrada&&!data.partida)g.translate(deslocamento(data,s,(t-tx.de)/entrada,tx.x,ext/W)*W,0);
   let top=-altura/2;
   for(const {words,face,size} of specs){
     g.font=fonte(face,size);
@@ -301,7 +308,7 @@ export function desenhar(g,tx,t,W,H,fonte,tinta,luz){
       const curso=limite!=null?Math.max(.07,(limite-tx.y)*dir+.02)*H-dir*y:
         borda?Math.max(.055,borda-tx.y+.018)*H-y:data.box?H*.107:size*.56;
       const folga=(dir>0?.82-tx.y:tx.y-.145)*H-dir*y-size*.55;
-      const desloca=dir*(1-p)*Math.max(0,Math.min(curso,folga));
+      const desloca=data.partida||data.maos?0:dir*(1-p)*Math.max(0,Math.min(curso,folga));
       g.save();
       g.globalAlpha=fim*limitar(p*2.3,0,1);
       const principal=indice===data.foco;
@@ -313,21 +320,40 @@ export function desenhar(g,tx,t,W,H,fonte,tinta,luz){
         principal&&data.efeito==='corpoReduzir'?1+.08*(1-p):.964+.036*p;
       g.translate(x+larg[k]/2,y+desloca-dir*(1-fim)*8);
       g.scale(escala,escala);
-      if(principal&&luzAtiva){
-        const raio=size*1.75,brilho=g.createRadialGradient(0,0,0,0,0,raio);
+      if(soFonte){
+        if(principal){
+          const tr=g.getTransform();
+          origem={x:tr.e/g.canvas.width,y:tr.f/g.canvas.height,alpha:g.globalAlpha,
+            raio:limitar((larg[k]*.44+size*.45)*estado.escala/W,.10,.30)};
+          g.fillStyle='#fff';g.fillText(w,-larg[k]/2,0);
+        }
+        g.restore();indice++;x+=larg[k]+space;return;
+      }
+      // O WebKit desloca a sombra de fillText com escala fracionária.
+      // Usar tamanho em pixels físicos e guardar só a rotação da palavra.
+      let tintaPx=size,xTinta=-larg[k]/2;
+      if(data.direcao){
+        const tr=g.getTransform(),fator=Math.hypot(tr.a,tr.b);
+        tintaPx=size*fator;
+        g.setTransform(tr.a/fator,tr.b/fator,tr.c/fator,tr.d/fator,tr.e,tr.f);
+        g.font=fonte(face,tintaPx);
+        xTinta=-g.measureText(w).width/2;
+      }
+      if(principal&&luzAtiva&&(!data.direcao||tx.potencia!==0)){
+        const raio=tintaPx*1.75,brilho=g.createRadialGradient(0,0,0,0,0,raio);
         brilho.addColorStop(0,'rgba(255,247,228,'+(.16*Math.sin(Math.PI*p))+')');
         brilho.addColorStop(1,'rgba(255,247,228,0)');
         g.fillStyle=brilho;g.fillRect(-raio,-raio,2*raio,2*raio);
         g.shadowColor='rgba(255,247,228,'+(.75*Math.sin(Math.PI*p))+')';
-        g.shadowBlur=size*.33;g.fillStyle=cor;g.fillText(w,-larg[k]/2,0);
+        g.shadowBlur=tintaPx*.33;g.fillStyle=cor;g.fillText(w,xTinta,0);
         g.shadowBlur=0;
       }
-      tinta(g,w,-larg[k]/2,0,size,cor,luz,tx.estilo);
+      tinta(g,w,xTinta,0,tintaPx,cor,luz,tx.estilo);
       g.restore();indice++;x+=larg[k]+space;
     });
   }
   g.restore();
-  return {id:tx.id,cx:dx,cy:dy,rot:tx.rot*Math.PI/180,w:ext,h:altura};
+  return soFonte?origem:{id:tx.id,cx:dx,cy:dy,rot:tx.rot*Math.PI/180,w:ext*estado.escala,h:altura*estado.escala};
 }
 
 // Em uma montagem nova, dá ao texto a duração de leitura e reserva um respiro.
@@ -368,7 +394,7 @@ export function mapa(d,w,h,alfa){
   }
   return out;
 }
-export function eixo(cena,amostras,largura,faixa){
+export function eixo(cena,amostras,largura,faixa,integrar=false){
   if(!amostras.length||cena.box||cena.atras||largura>.59)return cena;
   const f=faixa(cena.y,.17),larg=Math.min(cena.larg,largura+.025);
   const ini=f.esq+.015+larg/2,fim=f.dir-.015-larg/2;
@@ -387,9 +413,28 @@ export function eixo(cena,amostras,largura,faixa){
     nota=nota/amostras.length+Math.abs(x-.5)*.24;
     if(nota<melhor){
       melhor=nota;
-      const sobFeixe=Math.abs(x-.5)>.14&&cena.y<.35&&larg<.4;
-      opcao={...cena,x:sobFeixe?x+Math.sign(x-.5)*larg*.066:x,
-        larg:x===.5?cena.larg:sobFeixe?larg*.85:larg,claro:tom/amostras.length>.69};
+      // Se a faixa livre é lateral, manter a margem externa e liberar o eixo da ação.
+      const sobFeixe=Math.abs(x-.5)>.14&&cena.y<.35&&larg<(integrar ? .53 : .4);
+      let util=sobFeixe?larg*.85:larg;
+      if(integrar&&sobFeixe){
+        // Uma expansão tardia pode sumir na média. Examinar a pior amostra de
+        // cada coluna desde a margem livre, sem perseguir o reflexo a cada quadro.
+        const esq=x<.5,borda=x+(esq?-1:1)*larg/2;
+        for(let k=0;k<12;k++){
+          const distancia=k/24-(esq?borda:1-borda);
+          if(distancia<.21||distancia>util+.025)continue;
+          if(amostras.some(q=>{
+            let energia=0,n=0;
+            for(let y=Math.floor((cena.y-.05)*32);y<Math.ceil((cena.y+.05)*32);y++){
+              const j=(y*24+(esq?k:23-k))*3;
+              energia+=q.mapa[j+1];n+=q.mapa[j+2];
+            }
+            return energia>.42*Math.max(1,n);
+          })){util=Math.max(.21,distancia-.018);break}
+        }
+      }
+      opcao={...cena,x:x+Math.sign(x-.5)*(larg-util)/2,
+        larg:x===.5?cena.larg:util,claro:tom/amostras.length>.69};
     }
   }
   return opcao;
@@ -469,4 +514,150 @@ export function fontes(planos,registro){
     const original={...p,ini:t,d,c:{...p.c,ini,fim}};t+=d;
     return original;
   });
+}
+
+// O tórax é o plano de repouso. Os pulsos e as juntas dos dedos delimitam o
+// primeiro plano. Armazenamos só as posições usadas, sem imagens ou rosto.
+const suave=x=>{x=limitar(x,0,1);return x*x*(3-2*x)};
+const interp=(a,b,u)=>a+(b-a)*u;
+const mediana=a=>[...a].sort((x,y)=>x-y)[Math.floor(a.length/2)];
+export function lerGesto(p){
+  if(!p?.[11]||!p[12]||!p[15]||!p[16])return null;
+  const ombro=Math.abs(p[11].x-p[12].x),altura=(p[11].y+p[12].y)*.5;
+  if(ombro<.19||ombro>.88||altura<.17||altura>.62)return null;
+  const maos=[0,1].map(i=>{
+    const pulso=p[15+i],ponta=p[19+i]||p[17+i]||p[21+i];
+    if(!ponta||[pulso,ponta].some(v=>v.x<.025||v.x>.975||v.y<altura-.045||v.y>.795))return null;
+    return [pulso.x,pulso.y,ponta.x,ponta.y];
+  });
+  if(maos.some(m=>!m))return null;
+  maos.sort((a,b)=>a[0]-b[0]);
+  const [a,b]=maos;
+  if(b[0]-a[0]<.16||Math.abs(a[3]-b[3])>.115)return null;
+  const x=(a[2]+b[2])/2,y=(a[3]+b[3])/2;
+  if(Math.abs(x-(p[11].x+p[12].x)*.5)>ombro*.45||y<altura+.048)return null;
+  return {x,y,vao:b[2]-a[2],maos,altura};
+}
+export function abertura(dados,d,esq,dir,entrada){
+  if(dados.length<4||d/dados.length>.31)return null;
+  let melhor=null,nota=0;
+  for(let i=1;i<dados.length-1;i++){
+    const a=dados[i-1].gesto,b=dados[i].gesto,c=dados[i+1].gesto;
+    if(!a||!b||!c||c.vao<.245||Math.abs(a.x-c.x)>.135)continue;
+    const t=(i+.5)*d/dados.length-entrada*.55;
+    const ganho=c.vao-a.vao;
+    if(ganho<.078||b.vao<a.vao-.025||t<esq-.10||t>dir+.10)continue;
+    const valor=ganho+Math.min(.5,c.vao)*.33;
+    if(valor>nota){nota=valor;melhor=limitar(t,esq,dir)}
+  }
+  return melhor;
+}
+export function entreMaos(lista,largura,duas){
+  const quadros=lista.map(q=>q.gesto);
+  const validos=quadros.filter(Boolean);
+  if(validos.length<Math.max(3,quadros.length*.62)||!quadros.slice(0,2).some(Boolean))return null;
+  const abertos=validos.filter(g=>g.vao>.23);
+  if(abertos.length<Math.max(2,quadros.length*.32)||largura>.62)return null;
+  const x=mediana(abertos.map(g=>g.x)),maior=mediana(abertos.map(g=>g.vao));
+  if(Math.max(...validos.map(g=>Math.abs(x-g.x)))>.145)return null;
+  const larguraUtil=Math.min(.54,maior+.076,2*Math.min(x-.102,.805-x));
+  if(larguraUtil<.22||larguraUtil<largura*.69)return null;
+  const y=mediana(abertos.map(g=>g.y))-(duas?.096:.069);
+  if(y<.254||y>.68||y<mediana(validos.map(g=>g.altura))+.032)return null;
+  if(lista.some(q=>q.pose?.some(p=>p&&Math.abs(p.y-y)<.105&&Math.abs(p.x-x)<larguraUtil/2+.04)))return null;
+  const trilha=quadros.map(g=>g?g.maos.flat().map(q=>Math.round(q*10000)/10000):null);
+  return {x,y,larg:larguraUtil,dir:1,maos:trilha,claro:false,atras:false};
+}
+export function maosEm(maos,fase){
+  if(!maos?.length)return null;
+  const u=limitar(fase*maos.length-.5,0,maos.length-1),i=Math.floor(u);
+  const a=maos[i],b=maos[Math.ceil(u)];
+  if(!a||!b)return u-i<.5?a:b;
+  return a.map((q,k)=>interp(q,b[k],u-i));
+}
+// A cor só é avaliada perto dos pulsos. A máscara segue a imagem do próprio quadro.
+export function recorteMaos(pixels,w,h,pontos){
+  for(let i=0;i<w*h;i++){
+    const j=4*i,x=(i%w+.5)/w,y=((i/w|0)+.5)/h;
+    let peso=0;
+    for(const k of [0,4]){
+      const u=x-pontos[k],v=(y-pontos[k+1])*h/w;
+      const dx=pontos[k+2]-pontos[k],dy=(pontos[k+3]-pontos[k+1])*h/w;
+      const p=limitar((u*dx+v*dy)/(dx*dx+dy*dy+.00001),-.16,1.43);
+      peso=Math.max(peso,1-suave((Math.hypot(u-p*dx,v-p*dy)-.049)/.047));
+    }
+    const r=pixels[j],g=pixels[j+1],b=pixels[j+2];
+    const pele=suave((r-b-6)/18)*suave((r-g-2)/12)*suave((r-31)/34);
+    pixels[j+3]=Math.round(255*peso*pele);
+  }
+}
+// A ligação usa duas margens do corte. Mantém a leitura de cada frase em seu take.
+export function ligarCortes(textos,planos){
+  for(let i=1;i<textos.length;i++){
+    const a=textos[i-1],b=textos[i],ra=a.roteiro,rb=b.roteiro;
+    const k=ra.take;
+    if(rb.take!==k+1||!planos[k+1]||planos[k].ov||b.de-a.ate>.39||b.de<a.ate-.001)continue;
+    const corte=planos[k+1].ini;
+    if(a.ate>corte+.001||b.de<corte-.001)continue;
+    if(![ra,rb].some(r=>r.maos||r.trilha||r.superficie||r.box))continue;
+    const ancora=(t,fase)=>{
+      const r=t.roteiro,mao=maosEm(r.maos,fase),cx=caixaNoInstante(r,fase);
+      const altura=fase?r.superficie?.at(-1):r.superficie?.[0];
+      if(mao)return [(mao[2]+mao[6])*.5,(mao[3]+mao[7])*.5];
+      if(cx)return [meio(cx),cx[r.dir===1?1:3]];
+      return [t.x,altura??t.y];
+    };
+    const de=ancora(a,1),para=ancora(b,0);
+    if(rb.superficie)para[0]=de[0];
+    else if(ra.superficie)de[0]=para[0];
+    if(Math.abs(de[1]-para[1])>.205||Math.abs(de[0]-para[0])>.36)continue;
+    const x=limitar((de[0]+para[0])/2,.097+.285*Math.max(a.larg,b.larg),.812-.285*Math.max(a.larg,b.larg));
+    const y=limitar((de[1]+para[1])/2,.22,.73);
+    if([a,b].some(t=>Math.abs(t.x-x)>(t.roteiro.estreito&&t.roteiro.superficie?.length ? .31 : .25)||Math.abs(t.y-y)>.32||t.roteiro.rostos?.some(([fx,fy])=>
+        Math.abs(x-fx)<.21&&Math.abs(y-fy)<.087)))continue;
+    const ponto=[x,y],fim=a.ate,inicio=b.de;
+    // Preencher somente o intervalo que já era livre, sem cortar uma palavra.
+    ra.chegada=ponto;rb.partida=ponto;ra.saida=.14+corte-fim;
+    rb.entrada+=inicio-corte;a.ate=corte;b.de=corte;
+  }
+}
+export function posicao(tx,t){
+  const r=tx.roteiro,dur=Math.max(.05,tx.ate-tx.de),fase=(t-tx.de)/dur;
+  const abriu=suave((t-tx.de)/Math.max(.01,r.entrada||.3));
+  const saiu=tx.saida==='sumir'?suave(1-(tx.ate-t)/(r.saida||.14)):0;
+  const mao=maosEm(r.maos,fase);
+  const origem=r.partida||(mao?[(mao[2]+mao[6])/2,(mao[3]+mao[7])/2]:null);
+  const destino=r.chegada;
+  const eixo=interp(interp(origem?.[0]??tx.x,tx.x,abriu),destino?.[0]??tx.x,saiu);
+  const y=interp(interp(origem?.[1]??tx.y,tx.y,abriu),destino?.[1]??tx.y,saiu);
+  const inicio=r.partida?.54:mao?limitar((mao[6]-mao[2])*2.3,.46,.85):1;
+  const escala=interp(inicio,1,abriu)*(1-(destino?.46:0)*saiu);
+  const m=tx.larg*escala/2;
+  const x=(origem||destino)&&abriu-saiu<1?limitar(eixo,.09+m,(y+.065>=.54?.82:.91)-m):eixo;
+  return {x,y,escala,fase,abriu,saiu};
+}
+
+// Ao escolher o segundo trecho, comparar sua primeira superfície com o fim
+// do gesto anterior. Uma superfície contínua oferece a largura inteira.
+export function buscarPassagem(anterior,busca,duracao,folga,sobra,d){
+  const r=anterior?.roteiro;
+  if(!r||!busca.length||sobra<.12)return null;
+  const mao=maosEm(r.maos,1),caixa=caixaNoInstante(r,1);
+  const fim=mao?(mao[3]+mao[7])/2:caixa?caixa[r.dir===1?1:3]:r.superficie?.at(-1);
+  if(!Number.isFinite(fim))return null;
+  const passo=duracao/busca.length;
+  if(passo>.51)return null;
+  let melhor=null,menor=Infinity;
+  for(let i=0;i<busca.length-1;i++){
+    const a=busca[i],b=busca[i+1],t=(i+.5)*passo-folga;
+    if(t<-.11||t>sobra||!Number.isFinite(a.superficie)||!Number.isFinite(b.superficie)||
+      Math.abs(a.superficie-b.superficie)>.06||Math.abs(a.superficie-fim)>.19)continue;
+    const trecho=busca.slice(i,i+Math.ceil(d/passo));
+    const estaveis=trecho.filter(q=>Number.isFinite(q.superficie)&&q.superficie>=.238);
+    if(estaveis.length<trecho.length*.75)continue;
+    const custo=Math.abs(a.superficie-fim)+Math.abs(t-sobra*.3)*.032+
+      (a.agitacao||0)*.14+(1-estaveis.length/trecho.length)*.2;
+    if(custo<menor){menor=custo;melhor=limitar(t,0,sobra)}
+  }
+  return melhor;
 }

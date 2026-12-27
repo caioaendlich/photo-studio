@@ -90,7 +90,7 @@ precision highp float;
 in vec2 uv;out vec4 outColor;
 uniform sampler2D filme,mask,glyph;
 uniform vec4 plano;
-uniform float distancia,aspecto,op;
+uniform float distancia,aspecto,op,protecao;
 uniform vec4 lamp;
 uniform vec3 tinta;
 float G(float x){return exp(-x*x);}
@@ -164,7 +164,19 @@ void main(){
   float tintaPerto=textureLod(glyph,uv,faixa).a;
   float tintaFora=textureLod(glyph,uv,faixa+1.68).a;
   float retorno=tintaPerto*.55+tintaFora*1.33;
-  if(op==1.){
+  if(op==3.){
+   // B-roll. A mesma tinta afeta o tecido e as mãos. A pessoa entre a
+   // fonte e o fundo bloqueia o retorno, preservando a luz original da cena.
+   float bordo=abs(a-textureLod(mask,uv,2.2).a);
+   float campo=retorno*.85+perto*.58+longe*.13;
+   float pele=smoothstep(.025,.16,c.r-c.b)*smoothstep(.018,.13,c.r-c.g);
+   float protecaoRosto=smoothstep(protecao-.025,protecao+.025,y);
+   float roupa=mix(.80,1.34,pele)+bordo*.48;
+   float paredeLivre=.17*(1.-sombra(lamp.xy,.25));
+   float intensidade=lamp.w*campo*mix(paredeLivre,roupa,a)*protecaoRosto;
+   expo*=vec3(1.)+tinta*intensidade*.95;
+   extra+=tinta*intensidade*.10;
+  }else if(op==1.){
    float aceso=retorno+.44*perto+.25*longe;
    expo*=mix(vec3(1.),vec3(1.)+tinta*aceso*mix(.10,.55,a),lamp.w);
    extra+=tinta*lamp.w*aceso*(.022+.108*a);
@@ -193,7 +205,7 @@ function criar(){
   gl.attachShader(p,s);gl.deleteShader(s);
  }
  gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));gl.useProgram(p);
- const u=Object.fromEntries(['plano','distancia','aspecto','lamp','op','tinta'].map(k=>[k,gl.getUniformLocation(p,k)]));
+ const u=Object.fromEntries(['plano','distancia','aspecto','lamp','op','tinta','protecao'].map(k=>[k,gl.getUniformLocation(p,k)]));
  const tex=['filme','mask','glyph'].map((nome,i)=>{
   gl.uniform1i(gl.getUniformLocation(p,nome),i);
   const q=gl.createTexture();gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,q);
@@ -204,17 +216,18 @@ function criar(){
  cv.addEventListener('webglcontextlost',e=>{e.preventDefault();motor=null});
  return {cv,gl,u,tex,glyph:document.createElement("canvas")};
 }
-export function aplicar(ctx,mask,estado,tx,t,W,fonte){
+export function aplicar(ctx,mask,estado,tx,t,W,fonte,projetar=null){
  const {cv,gl,u,tex}=motor ||= criar(), tela=ctx.canvas;
  if(gl.isContextLost())throw Error('GPU indisponível');
  if(cv.width!==tela.width||cv.height!==tela.height){cv.width=tela.width;cv.height=tela.height;gl.viewport(0,0,cv.width,cv.height)}
- const {glyph}=motor;
+ const {glyph}=motor;let emissao=null;
  if(tx){
    const h=Math.round(cv.height*512/cv.width);
    if(glyph.width!==512||glyph.height!==h){glyph.width=512;glyph.height=h}
    const g=glyph.getContext('2d');g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,512,h);
    g.scale(512/W,512/W);
-   titulo(g,{...tx,saida:'nenhuma'},t,W,h*W/512,fonte);
+   if(projetar)emissao=projetar(g);
+   else titulo(g,{...tx,saida:'nenhuma'},t,W,h*W/512,fonte);
  }
  for(let i=0;i<3;i++){
   gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,tex[i]);
@@ -224,9 +237,17 @@ export function aplicar(ctx,mask,estado,tx,t,W,fonte){
  }
  const {modo,lado,f,forca,desloc}=estado;
  gl.uniform4f(u.plano,modo,lado,f,forca);gl.uniform1f(u.distancia,desloc);gl.uniform1f(u.aspecto,cv.height/cv.width);
+ if(projetar){
+   const e=emissao;
+   const fase=(t-tx.de)/Math.max(.1,tx.roteiro.entrada);
+   const forca=(e?.alpha||0)*(tx.potencia??.8)*(.68+.45*sino((fase-.95)/.38));
+   gl.uniform4f(u.lamp,e?.x??0,e?.y??0,e?.raio??.12,forca);
+   gl.uniform1f(u.op,3);gl.uniform1f(u.protecao,tx.roteiro.protecao||0);
+ }else{
  const lum=tx?luzTexto(tx,t).ganho:0;
  gl.uniform4f(u.lamp,tx?.x??0,tx?.y??0,tx?Math.max(.12,Math.min(.56,tx.tam/W*(1+.16*tx.texto.length))):.2,lum);
  gl.uniform1f(u.op,tx?.anim==='lampada'?1:2);
+ }
  const cor=/^#[0-9a-f]{6}$/i.test(tx?.cor)?tx.cor:'#ffffff';
  gl.uniform3fv(u.tinta,[1,3,5].map((x,i)=>parseInt(cor.slice(x,x+2),16)/255*[1,.88,.71][i]));
  gl.drawArrays(gl.TRIANGLES,0,3);

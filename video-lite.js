@@ -18,7 +18,7 @@ import * as BK from './celular/backup.js';       // cópia de segurança de todo
 
 const $ = id => document.getElementById(id);
 // Diagnóstico local. O teste do aparelho exibe o relatório no próprio editor.
-const VERSAO = '202612271437', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
+const VERSAO = '202612271459', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
 function reg(msg) {
   const l = '[' + VERSAO + ' ' + SESSAO + ' +' + ((Date.now() - T0) / 1000).toFixed(1) + 's] ' + msg; console.log(l);
   try { const a = JSON.parse(localStorage.getItem('ms-video-log') || '[]'); a.push(new Date().toISOString().slice(11, 19) + ' ' + l); localStorage.setItem('ms-video-log', JSON.stringify(a.slice(-80))); } catch {}
@@ -318,7 +318,14 @@ function videoDe(c) {
   let v = V[c.id];
   if (!v) { v = document.createElement('video'); v.playsInline = true; v.setAttribute('playsinline', ''); v.muted = true; v.preload = 'auto';
     v.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover'; v.src = M[c.media].prox || M[c.media].url; caixaVideos.appendChild(v); v.load(); v.onseeked = () => pedirDesenho();
-    v.addEventListener('loadeddata', () => { const l = [...camadas(st.t), ...brollsEm(st.t)].find(l => l.c.id === c.id); if (l && !st.tocando) v.currentTime = l.local; pedirDesenho(); }); V[c.id] = v; }
+    v.addEventListener('loadeddata', () => {
+      // Na exportação o relógio pertence ao codificador. A agulha da prévia
+      // não pode iniciar outra busca enquanto chega a primeira imagem.
+      if(st.exportando||V[c.id]!==v)return;
+      const l = [...camadas(st.t), ...brollsEm(st.t)].find(l => l.c.id === c.id);
+      if(l&&!st.tocando)v.currentTime=l.local;
+      pedirDesenho();
+    }); V[c.id] = v; }
   return v;
 }
 function soltarVideo(id) { const v = V[id]; if (!v) return; try { v.pause(); v.removeAttribute('src'); v.load(); } catch {} v.remove(); delete V[id]; }
@@ -914,7 +921,10 @@ function desenhar(t = st.t, exportando = false) {
   if (!exportando && st.sel?.tipo === 'texto') { const h = hits.find(h => h.id === st.sel.id); if (h) { ctx.save(); ctx.translate(h.cx, h.cy); ctx.rotate(h.rot); ctx.strokeStyle = '#fff'; ctx.lineWidth = 3; ctx.setLineDash([12, 10]); ctx.strokeRect(-h.w / 2 - 18, -h.h / 2 - 14, h.w + 36, h.h + 28); ctx.restore(); } }
   if (!exportando) atualizarTempo();
 }
-let pedido = 0; function pedirDesenho() { if (pedido || st.tocando) return; pedido = requestAnimationFrame(() => { pedido = 0; desenhar(); }); }
+let pedido = 0; function pedirDesenho() {
+  if (pedido || st.tocando || st.exportando) return;
+  pedido = requestAnimationFrame(() => { pedido = 0; if(!st.exportando)desenhar(); });
+}
 
 // A luz de fundo fica sob o assunto e os títulos, sem mudar a pele.
 const planoLuz=document.createElement('canvas');
@@ -956,13 +966,15 @@ function acabamentoStory(t,cs,exportando){
   const take=cs[cs.trans?.p>=.5?1:0];
   const apoio=brollsEm(t).at(-1);
   const ativo=take && !ehAD(take.c);
-  const luz=ativo && P.textos.find(tx=>fonteLuz(tx)&&t>=tx.de&&t<tx.ate);
+  const manual=ativo&&P.textos.find(tx=>fonteLuz(tx)&&t>=tx.de&&t<tx.ate);
+  const escrita=ativo&&!manual&&P.textos.find(tx=>BR.emite(tx)&&tx.potencia!==0&&t>=tx.de&&t<tx.ate);
+  const luz=manual||escrita;
   const cfg=ativo && LT.comPlano(take.c);
   const mistura=apoio?alfaBroll(apoio.c,t):0;
   const usarApoio=mistura>0 && LT.comPlano(apoio.c);
   const aplica=ativo && (cfg||luz||usarApoio);
-  const recorte=aplica && (luz||requerRecorteLuz(take.c));
-  const precisa=atras.length||recorte;
+  const recorte=aplica && (manual||requerRecorteLuz(take.c));
+  const precisa=atras.length||recorte||(escrita&&escrita.roteiro.corpo);
   if (precisa && !seg && !segP) segmentador().then(s => s ? pedirDesenho() : status('Recorte indisponível. Luz e profundidade exigem o modelo de pessoa.',true));
   if (!precisa || !previaLeve() || exportando) ultimaMascara = null;
   if (precisa && seg) {
@@ -984,14 +996,15 @@ function acabamentoStory(t,cs,exportando){
       const base=LT.estado(take.c,...relogioLuz(take,t));
       const entrada=cs.trans?(cs.trans.p<.5?1-2*cs.trans.p:2*cs.trans.p-1):1;
       base.forca*=entrada*(1-mistura);
-      if(cfg||luz) LT.aplicar(ctx,frente,base,emCena,t,W,luz?fonteCss(luz.fonte,luz.tam):'');
+      const projetar=escrita?g=>BR.desenhar(g,escrita,t,W,H,fonteCss,null,null,true):null;
+      if(cfg||luz) LT.aplicar(ctx,frente,base,emCena,t,W,luz?fonteCss(luz.fonte,luz.tam):'',projetar);
       if(usarApoio){
         const b=apoio.c, l=LT.estado(b,t-b.de,b.ate-b.de);
         l.forca*=mistura;LT.aplicar(ctx,null,l,null,t,W);
       }
       erroLuz='';
     } catch(e){
-      if(exportando||st.exportando) throw e;
+      if((exportando||st.exportando)&&(!escrita||cfg||usarApoio)) throw e;
       if(!erroLuz){erroLuz=e.message;status('Luz indisponível. '+erroLuz,true)}
     }
   } else if(recorte && (exportando||st.exportando)) throw Error('Falha ao separar a pessoa para a luz de cena.');
@@ -1008,7 +1021,9 @@ function acabamentoStory(t,cs,exportando){
   P.textos.forEach((tx,i) => {
     if ((frente && ehAtras(tx)) || t < tx.de || t >= tx.ate) return;
     if(tx===luz)tx=emCena;
-    if((tx.roteiro?.box||tx.roteiro?.superficie)&&tx.anim==='cineBroll'&&t-tx.de<(tx.roteiro.entrada||(tx.ate-tx.de)*.52)){
+    const r=tx.roteiro;
+    if((r?.maos||r?.box||r?.superficie)&&tx.anim==='cineBroll'&&
+        (t-tx.de<(r.entrada||(tx.ate-tx.de)*.52)||(r.chegada&&tx.ate-t<r.saida))){
       const mask=mascaraBroll(tx.roteiro,(t-tx.de)/(tx.ate-tx.de));
       if(mask)return textoEmPlano(tx,t,i,mask);
     }
@@ -1418,7 +1433,7 @@ function textoEmPlano(tx,t,i,mask) {
   fgG.save();
   if(tx.anim==='cineBroll'&&tx.roteiro?.automatico&&tx.roteiro.entrada){
     // Dissolver apenas a oclusão, antes do repouso. A máscara manual é soberana.
-    const fase=(t-tx.de)/tx.roteiro.entrada;
+    const fase=Math.min((t-tx.de)/tx.roteiro.entrada,tx.roteiro.chegada?(tx.ate-t)/tx.roteiro.saida:Infinity);
     fgG.globalAlpha=clamp((1-fase)/.32,0,1);
   }
   if (tx.sombraPlano!=='off') {
@@ -1606,7 +1621,21 @@ async function analisarClipe(c, usarMascara, postura, broll=false) {
           leitura.pose=rosto.detect(cv).faceLandmarks.flatMap(ps=>[ps[10],ps[33],ps[263],ps[1],ps[152]]);
         }catch{}
       }
-      if(postura)try{
+      if(broll&&postura){
+        const candidato=leitura.pose?.length||leitura[.45].pessoa>.12||
+          (leitura[.28].pele>.04&&leitura[.57].pele>.018);
+        if(candidato&&!postura.tentou&&!cancelar){
+          postura.tentou=true;postura.modelo=await posturaStory();
+        }
+        if(postura.modelo)try{
+          const ps=postura.modelo.detect(cv).landmarks[0];
+          if(ps){
+            const pontos=ps.slice(0,23).map(p=>(p.visibility??1)>.45?{x:p.x,y:p.y}:null);
+            leitura.gesto=BR.lerGesto(pontos);
+            if(!leitura.pose?.length&&leitura.gesto)leitura.pose=pontos.slice(0,11).filter(Boolean);
+          }
+        }catch{}
+      }else if(postura)try{
         const ps=postura.detect(cv).landmarks[0];
         if(ps)amostras.at(-1).pose=ps.slice(0,23).map((p,i)=>(p.visibility??1)>.45?{x:p.x,y:p.y}:null);
       }catch{}
@@ -2298,7 +2327,7 @@ tela.addEventListener('pointermove', e => {
     let nx = g.ini.x + dx, ny = g.ini.y + dy;
     if (g.alvo === 'texto') { st.guias = {}; if (Math.abs(nx - .5) < .02) { nx = .5; st.guias.v = 1; } if (Math.abs(ny - .5) < .015) { ny = .5; st.guias.h = 1; } }
     else { st.guias = {}; if (Math.abs(nx) < .015) { nx = 0; st.guias.v = 1; } if (Math.abs(ny) < .01) { ny = 0; st.guias.h = 1; } }
-    if(g.alvo==='texto'&&(nx!==o.x||ny!==o.y))fixarDestaque(o);
+    if(g.alvo==='texto'&&(nx!==o.x||ny!==o.y)){fixarDestaque(o);soltarCena(o)}
     o.x = nx; o.y = ny;
   } else if (ps.length >= 2 && g.d0) {
     const [a, b] = ps, d = Math.hypot(b.x - a.x, b.y - a.y), ang = Math.atan2(b.y - a.y, b.x - a.x), c = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
@@ -2434,7 +2463,7 @@ function atualizarPainel() {
   else if (f === 'fonte' && o) h = `<h4>Fonte</h4><div class="fontes">${FONTES.map((ft, i) => `<button class="fonte${o.fonte === i ? ' on' : ''}" data-fonte="${i}" style="font:${ft[1]} 18px '${ft[0]}'">${ft[2]}</button>`).join('')}</div>`;
   else if (f === 'estiloTexto' && o) h = `<h4>Posição deste texto</h4>${chips('plano', [['frente','Na frente'],['pessoa','Atrás da pessoa'],['objeto','Atrás do objeto']], o.poligono || o.roteiro?.box || o.roteiro?.superficie ? 'objeto' : ehAtras(o) ? 'pessoa' : 'frente')}${(o.poligono || o.roteiro?.box || o.roteiro?.superficie || ehAtras(o)) ? '<h4>Sombra sobre as letras</h4>'+chips('sombraPlano', [['off','Sem sombra'],['perto','Contato'],['fundo','Profunda']],o.sombraPlano || 'perto') : ''}<h4>Kit editorial</h4>${chips('kit', Object.entries(KIT).map(([k, v]) => [k, v.nome]), o.kit || '')}<h4 style="margin-top:12px">Estilo</h4>${chips('estilo', EST_TEXTO, o.estilo)}${['contorno', 'caixaCor', 'oco'].includes(o.estilo) ? '<p class="nota" style="margin-top:10px">Cor do ' + (o.estilo === 'caixaCor' ? 'fundo' : 'contorno') + '</p>' + paleta('cor2', o.cor2) : ''}${o.estilo === 'oco' ? '<h4 style="margin-top:12px">Direção</h4>' + chips('vertical', [[true, 'Vertical'], [false, 'Horizontal']], o.vertical !== false) + '<p class="nota">A cor do texto é a parte cheia; a cor do contorno aparece sobre a pessoa.</p>' : ''}${o.estilo === 'janela' ? '<p class="nota" style="margin-top:10px">A cor do texto é a da faixa. Arraste o texto para a esquerda ou a direita para trocar o lado.</p>' : ''}`;
   else if (f === 'corTexto' && o) h = `<h4>Cor do texto</h4>${paleta('cor', o.cor)}<p class="nota" style="margin-top:10px">Cor do contorno ou da caixa</p>${paleta('cor2', o.cor2)}`;
-  else if (f === 'animacao' && o) h = painelDirecao(o)+`<h4>Entrada</h4>${chips('anim', o.roteiro?[[ 'cineBroll','Texto em cena'],...ANIM_IN]:ANIM_IN, o.anim)}${fonteLuz(o)?sl('potencia','Emissão',.1,1.3,.05,o.potencia??1)+(o.anim==='lampada'?chips('segueTronco',[[false,'Fixa'],[true,'Seguir tronco']],!!o.segueTronco):''):''}${o.anim === 'onda' ? painelOnda(o) : ''}<h4 style="margin-top:12px">Saída</h4>${chips('saida', [['nenhuma', 'Corte'], ['sumir', 'Sumir']], o.saida)}`;
+  else if (f === 'animacao' && o) h = painelDirecao(o)+`<h4>Entrada</h4>${chips('anim', o.roteiro?[[ 'cineBroll','Texto em cena'],...ANIM_IN]:ANIM_IN, o.anim)}${BR.emite(o)?sl('potencia','Luz na cena',0,1.3,.05,o.potencia??.8):fonteLuz(o)?sl('potencia','Emissão',.1,1.3,.05,o.potencia??1)+(o.anim==='lampada'?chips('segueTronco',[[false,'Fixa'],[true,'Seguir tronco']],!!o.segueTronco):''):''}${o.anim === 'onda' ? painelOnda(o) : ''}<h4 style="margin-top:12px">Saída</h4>${chips('saida', [['nenhuma', 'Corte'], ['sumir', 'Sumir']], o.saida)}`;
   else if (f === 'legenda') { const L = P.leg;
     if (!P.palavras.length) h = `<h4>Legendas automáticas</h4><p class="nota">O app ouve os takes no próprio aparelho e escreve palavra por palavra, já no tempo da fala. Na primeira vez baixa o modelo de fala.</p>${chips('modelo', [['base', 'Rápida (~80 MB)'], ['small', 'Mais precisa (~250 MB)']], st.modelo || 'base')}<button class="exp" data-b="gerarLeg" style="width:100%;justify-content:center;margin-top:10px">${ic('legenda')} Gerar legendas</button>`;
     else h = `<button data-b="verDuvidas">Conferir fala e comparar roteiro</button><h4>Legendas <span><button data-b="gerarLeg">Gerar de novo</button></span></h4>${chips('lEstilo', EST_LEG, L.estilo)}${chips('lppl', [[1, '1 palavra'], [2, '2'], [3, '3'], [4, '4'], [6, '6']], L.ppl)}
@@ -2521,6 +2550,7 @@ $('painel').addEventListener('change', e => { const el = e.target; if (el.datase
   aprender(el.dataset.orig, el.value); el.dataset.orig = el.value; });
 $('painel').addEventListener('input', e => {
   const k = e.target.dataset.k, o = selObj();
+  if(o?.roteiro&&['rotT','de','ate','x','y'].includes(k))soltarCena(o);
   if(o?.kw&&['tam','rotT','larg','potencia','cor','cor2','de','ate','x','y'].includes(k))fixarDestaque(o);
   if (e.target.id === 'pTexto' && o) { fixarDestaque(o); o.texto = e.target.value; if(o.roteiro)Object.assign(o.roteiro,intencaoBR(o.texto)); desenharTL(); pedirDesenho(); clearTimeout(st.tCommit); st.tCommit = setTimeout(commit, 600); return; }
   if (e.target.dataset.g !== undefined) { if (e.target.dataset.orig === undefined) e.target.dataset.orig = e.target.defaultValue; editarTrecho(e.target); clearTimeout(st.tCommit); st.tCommit = setTimeout(() => { commit(); desenharTL(); }, 600); return; }
@@ -2583,7 +2613,7 @@ $('painel').addEventListener('click', e => {
     if(o?.kw&&['anim','estilo','fonte','caixaAlta','cor','atras','saida','alinh','caber'].includes(k))fixarDestaque(o);
     if (k === 'anim' && (v === 'onda'||LT.emissor({anim:v})) && ['oco','janela'].includes(o.estilo)) o.estilo = 'suave';
     if (k === 'estilo' && (v === 'oco' || v === 'janela') && (o.anim === 'onda'||LT.emissor(o))) o.anim = 'nenhuma';
-    if (k === 'estilo' && v === 'oco') { delete o.poligono;if(o.roteiro){delete o.roteiro.trilha;delete o.roteiro.automatico;delete o.roteiro.box;delete o.roteiro.superficie;} if (o.kw) { delete o.kw; o.manual = true; } }
+    if (k === 'estilo' && v === 'oco') { soltarCena(o);delete o.poligono;if(o.roteiro){delete o.roteiro.trilha;delete o.roteiro.automatico;delete o.roteiro.box;delete o.roteiro.superficie;} if (o.kw) { delete o.kw; o.manual = true; } }
     if(k==='ambModo'){ if(v==='off') delete o.ambiente; else o.ambiente=novoAmbiente(v,o.ambiente); }
     else if(k==='ambMover'){ const a=o.ambiente; a.fim=v?{x:a.x,y:a.y}:null; }
     else if (k === 'volP') o.vol = v; else if (k === 'tr') o.tr.tipo = v; else if (k === 'formato') mudarFormato(v);
@@ -2648,8 +2678,14 @@ $('painel').addEventListener('click', e => {
   commit(); atualizarPainel(); desenharTL(); irPara(st.t);
 });
 
+function soltarCena(tx){
+  const r=tx?.roteiro;
+  if(!r)return;
+  delete r.maos;delete r.partida;delete r.chegada;
+}
 // O objeto é um contorno fixo na tela. Nenhum modelo roda para essa opção.
 function aplicarPlano(tx, plano, pontos) {
+  soltarCena(tx);
   if(tx.roteiro){delete tx.roteiro.trilha;delete tx.roteiro.automatico;delete tx.roteiro.box;delete tx.roteiro.superficie;tx.roteiro.dir=1;}
   if (tx.kw) { delete tx.kw; tx.manual = true; }
   tx.atras = plano === 'pessoa';
@@ -3691,6 +3727,9 @@ async function exportarQuadros({ vc, ac }, e) {
         catch (e) { LX.falhou = true; reg('exportação: leitura direta falhou (' + (e?.message || e) + '), voltando a buscar no vídeo'); for (const id in QX) delete QX[id]; delete ult[l.c.id]; } }
       const v = videoDe(l.c); if (!v.paused) v.pause(); await prontoV(v);
       if (ult[l.c.id] !== q) { ult[l.c.id] = q; buscas++; await seekExato(v, Math.min(l.local + .001, Math.max(0,v.duration-.0001)));
+        if(v.seeking)await esperar(v,'seeked',2000);
+        if(v.readyState<2)await esperar(v,'loadeddata',2000);
+        if(v.seeking||v.readyState<2)throw Error('O take ainda não entregou a imagem em '+fmt(t)+'. Reabra a mídia e tente novamente.');
         const sg = assinatura(v); if (v._sgExp === sg) { iguais++; if (!primIgual) primIgual = l.ini + l.local; } v._sgExp = sg; } }   // diagnóstico: imagem igual à da busca anterior = quadro congelado
     desenhar(t, true);
     const fr = new VideoFrame(tela, { timestamp: Math.round(k * 1e6 / fps), duration: Math.round(1e6 / fps) }); ve.encode(fr, { keyFrame: k % (fps * 2) === 0 }); fr.close();
@@ -3799,6 +3838,12 @@ function mascaraBroll(dados,fase){
   const {width:w,height:h}=contornoBR;
   pincelBR.drawImage(tela,0,0,w,h);
   const frame=pincelBR.getImageData(0,0,w,h);
+  if(dados.maos){
+    const pontos=BR.maosEm(dados.maos,fase);
+    if(!pontos)return null;
+    BR.recorteMaos(frame.data,w,h,pontos);
+    pincelBR.putImageData(frame,0,0);return contornoBR;
+  }
   if(superficie){
     const prevista=superficie[Math.floor(fase*superficie.length)]??superficie.find(Number.isFinite);
     const borda=BR.superficie(frame.data,w,h,null,prevista);
@@ -3843,6 +3888,7 @@ function abrirBroll(){
   $('textoRoteiro').value=rascunhosBR.get(P)??P.brollTexto?.texto??'';
   $('ajustarLinha').style.display=podeAjustar?'block':'none';
   $('cortesRoteiro').checked=novo&&podeAjustar;
+  if($('direcaoRoteiro'))$('direcaoRoteiro').checked=P.brollTexto?.direcao??true;
   $('mudoRoteiro').checked=!!novo||P.clipes.every(c=>!c.vol);
   $('ajudaRoteiro').textContent=P.textos.some(t=>t.roteiro)?
     'Refazer substitui os blocos deste roteiro, inclusive os editados.'+(podeAjustar?' Marque Ajustar cortes para voltar a usar a duração original.':' Seus cortes serão mantidos.'):
@@ -3869,6 +3915,8 @@ async function montarRoteiro(){
   $('roteiroBroll').close();
   cancelar=false;storyRodando=true;parar();
   const textos=[],cortes=[];
+  const direcao=$('direcaoRoteiro')?.checked??true;
+  const corpo=direcao&&ls('ms-video-sem-recorte')!=='1'?{}:null;
   try{
     progresso('Story com B-roll','Lendo luz e profundidade…',.04);
     await Promise.all([document.fonts.load(fonteCss(7,64)),document.fonts.load(fonteCss(1,118))]).catch(()=>{});
@@ -3881,18 +3929,21 @@ async function montarRoteiro(){
       let deslocamento=sobra*.3;
       progresso('Story com B-roll','Luz e movimento · take '+(k+1)+' de '+plano.planos.length,.1+.85*k/plano.planos.length);
       if(entradas.length&&plano.ajustar&&sobra>.3&&durC(c)<=12){
-        const busca=await analisarClipe(c,false,null,'busca');
+        const busca=await analisarClipe(c,false,corpo,'busca');
         if(cancelar||original!==P)return;
         const e=entradas[0],folga=e.de-ini;
-        const momento=BR.instante(busca,durC(c),deslocamento+folga,folga,folga+sobra,intencaoBR(e.texto).efeito,e.entrada);
-        deslocamento=clamp(momento-folga,0,sobra);
+        const momento=BR.abertura(busca,durC(c),folga,folga+sobra,e.entrada)??BR.instante(busca,durC(c),deslocamento+folga,folga,folga+sobra,intencaoBR(e.texto).efeito,e.entrada);
+        const anterior=textos.at(-1);
+        const trechoLigado=direcao&&anterior?.roteiro.take===k-1&&e.de-anterior.ate<=.39?
+          BR.buscarPassagem(anterior,busca,durC(c),folga,sobra,d):null;
+        deslocamento=trechoLigado??clamp(momento-folga,0,sobra);
       }
       const inicio=c.ini+deslocamento*c.vel;
       const corte=sobra<.00001?{ini:c.ini,fim:c.fim}:{ini:inicio,fim:Math.min(c.fim,inicio+d*c.vel)};
       if(mudo)corte.vol=0;
       cortes.push(corte);
       if(!entradas.length)continue;
-      const dados=await analisarClipe({...c,...corte},recorte,null,true);
+      const dados=await analisarClipe({...c,...corte},recorte,corpo,true);
       if(cancelar||original!==P)return;
       if(!dados.length)throw Error('Não consegui ler o take '+(k+1)+'. Confira a mídia no editor.');
       for(const e of entradas){
@@ -3903,8 +3954,8 @@ async function montarRoteiro(){
         if(entradas.length===1&&d-dur>.35){
           const inicio=ini+(plano.planos[k-1]?.ov||0)/2;
           const fim=ini+d-(plano.planos[k].ov||0)/2;
-          de=ini+BR.instante(dados,d,e.de-ini,Math.max(inicio,e.de-.8)-ini,
-            Math.min(fim-dur,e.de+.8)-ini,intencao.efeito,entrada);
+          const esq=Math.max(inicio,e.de-.8)-ini,dir=Math.min(fim-dur,e.de+.8)-ini;
+          de=ini+(BR.abertura(dados,d,esq,dir,entrada)??BR.instante(dados,d,e.de-ini,esq,dir,intencao.efeito,entrada));
         }
         const ate=de+dur;
         const trecho=dados.filter((_,i)=>ini+i*d/dados.length<ate&&ini+(i+1)*d/dados.length>de);
@@ -3915,27 +3966,34 @@ async function montarRoteiro(){
           pincelBR.font=fonteCss(fina?7:1,tam*(fina?.55:1));
           return pincelBR.measureText(ws.join(' ')).width/W;
         }));
-        const g=BR.eixo(cena,trecho,larg,faixaInstagram);
+        const g=BR.entreMaos(trecho,larg,BR.linhas(texto).length>1)||BR.eixo(cena,trecho,larg,faixaInstagram,direcao);
+        const estreito=direcao&&!g.maos&&g.larg<larg*.74&&g.y>.235&&texto.trim().split(/\s+/).length===2;
+        const rostos=trecho.flatMap(q=>q.pose||[]).filter(Boolean).map(p=>[p.x,p.y]);
+        const pessoa=!!g.maos||!!rostos.length||trecho.some(q=>q[.45]?.pessoa>.22&&q[.28]?.pessoa>.12);
+        const protecao=rostos.length?Math.min(.9,.03+Math.max(...rostos.map(q=>q[1]))):pessoa?.38:0;
         textos.push({id:novoId('t'),texto,de,ate,manual:true,fonte:1,tam,larg:g.larg,x:g.x,y:g.y,
           cor:g.claro?'#151619':'#ffffff',cor2:'#000000',estilo:'suave',alinh:'center',rot:0,
           caixaAlta:false,atras:g.atras,sombraPlano:'fundo',anim:'cineBroll',saida:'sumir',
           roteiro:{...intencao,entrada,automatico:true,dir:g.dir,box:g.box,superficie:g.superficie,
+            direcao,estreito,maos:g.maos,take:k,rostos,corpo:pessoa&&recorte,protecao,
             trilha:g.trilha,amostras:g.amostras}});
       }
     }
     if(cancelar||original!==P)return;
+    if(direcao)BR.ligarCortes(textos,plano.planos);
+    for(const tx of textos){delete tx.roteiro.rostos;delete tx.roteiro.take}
     const fontes=plano.ajustar?plano.planos.map(({c},i)=>({
       id:c.id,media:c.media,vel:c.vel,ini:c.ini,fim:c.fim,de:cortes[i].ini,ate:cortes[i].fim
     })):P.brollTexto?.fontes;
     P.clipes.forEach((c,k)=>Object.assign(c,cortes[k]));
     P.textos=P.textos.filter(t=>!t.roteiro).concat(textos);
-    P.brollTexto={texto:plano.texto,fontes};rascunhosBR.delete(P);
+    P.brollTexto={texto:plano.texto,fontes,direcao};rascunhosBR.delete(P);
     st.sel=null;commit();atualizarTudo();irPara(textos[0].de+(textos[0].ate-textos[0].de)*.56);
     status('Story montado. Toque no texto para editar.');
   }catch(err){
     if(P===original){$('erroRoteiro').textContent=err.message;$('roteiroBroll').showModal()}
   }finally{
-    storyRodando=false;progresso();
+    corpo?.modelo?.close();storyRodando=false;progresso();
     if(cancelar&&original===P&&!$('roteiroBroll').open)$('roteiroBroll').showModal();
   }
 }
