@@ -61,7 +61,11 @@ export function titulo(g,tx,t,W,H,fonte){
        g.fillText(l,0,(a-b)/2);g.restore();x+=av[j]});
    }
    if(!incha){
-     g.save();g.fillStyle=tx.cor;g.shadowColor=parede?'#ffe8be':'#fff5d8';g.shadowBlur=n*px*(parede?.24:.13);g.globalAlpha*=.74;tinta();g.restore();
+     g.save();g.fillStyle=tx.cor;g.shadowColor=parede?'#ffe8be':'#fff5d8';g.shadowBlur=n*px*(parede?.24:.13);g.globalAlpha*=tx.fundoClaro?.34:.74;tinta();g.restore();
+   }
+   if(tx.fundoClaro){
+     g.save();g.shadowColor='#100e0bd6';g.shadowBlur=n*px*.073;
+     g.fillStyle=tx.cor;tinta();g.restore();
    }
    g.save();g.shadowColor=parede?'#100e0a92':'#09090e8a';g.shadowBlur=n*px*.041;
    g.shadowOffsetY=px*n*(parede?.029:.022);g.shadowOffsetX=px*n*.013;
