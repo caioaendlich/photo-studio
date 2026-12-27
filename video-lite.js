@@ -19,7 +19,7 @@ const $ = id => document.getElementById(id);
 /* ================= registro de diagnóstico (pedido de Caio, 02/12/2026) =================
    Cada etapa vai, na hora, para um canal reservado (ntfy.sh) que o Claude lê pelo Mac, e fica também no aparelho.
    Só dado técnico: etapa, tempo, memória, tamanho e formato do vídeo, erro. Nunca o vídeo, o nome do arquivo ou o texto da fala. */
-const VERSAO = '20261226-luz-1', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
+const VERSAO = '20261227-story-1', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
 function reg(msg) {
   const l = '[' + VERSAO + ' ' + SESSAO + ' +' + ((Date.now() - T0) / 1000).toFixed(1) + 's] ' + msg; console.log(l);
   try { const a = JSON.parse(localStorage.getItem('ms-video-log') || '[]'); a.push(new Date().toISOString().slice(11, 19) + ' ' + l); localStorage.setItem('ms-video-log', JSON.stringify(a.slice(-80))); } catch {}
@@ -1249,10 +1249,31 @@ const KW = {
 const STOP_KW = new Set('a o os as um uma e de do da dos das em no na nos nas que para pra por com se eu voce ele ela isso este esta aqui ali ja mais muito so gente'.split(' '));
 const FRACA_KW = new Set('maravilhoso maravilhosa incrivel lindo linda otimo otima bom boa legal demais super primeiro primeira segundo segunda ultimo ultima estou estava estamos esta estao sou somos foi foram vou vai vamos tem tenho temos ter fazer faz fiz feito fica ficou pode podem posso quero queria acho achei sabe saber muito tambem todo toda todos todas mundo hoje amanha agora logo depois antes sempre ainda entao porque quando onde como essa esse esses essas aquele aquela coisa coisas dia dias'.split(' '));
 const BONUS_KW = new Set('nao nunca sempre importante atencao resultado diferenca pele colageno textura cicatrizacao avaliacao laser'.split(' '));
+// A relação com a fala vale mais que o comprimento da palavra. Respeitar fim de frase e pausa.
+const CONTEXTO_KW = {
+  luz: /\b(devolv\w*|pontos|sombra\w*|ilumin\w*|apaga\w*|rosto|reflet\w*|incid\w*)\b/,
+  textura: /\b(pele|melhor\w*|suav\w*|poros)\b/,
+  neon: /\b(laser|co2|tratamento|pele|sessoes|tecnica)\b/,
+  laser: /\b(fracionado|profund\w*|sessoes|cicatrizes)\b/,
+  colageno: /\b(estimul\w*|produ\w*|fibras)\b/,
+};
+function destaqueNaFrase(ws, i, termo) {
+  const regra = Object.hasOwn(CONTEXTO_KW, termo) && CONTEXTO_KW[termo];
+  if (!regra) return false;
+  for (const passo of [-1, 1]) {
+    for (let j = i + passo; ws[j] && Math.abs(i - j) <= 5; j += passo) {
+      const k = Math.min(j, j - passo);
+      if (/[.!?…]$/.test(ws[k].w) || ws[k+1].de - ws[k].ate > .7) break;
+      if (regra.test(String(ws[j].w).toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, ''))) return true;
+    }
+  }
+  return false;
+}
 function pesoKW(ws, i) { // hierarquia, não proibição (regra de Caio 12/11): nome próprio, número e termo técnico ganham
   const raw = String(ws[i].w || '').replace(/[^\p{L}\p{N}]/gu, ''), lim = raw.toLocaleLowerCase('pt-BR').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   if (!lim || STOP_KW.has(lim)) return 0; if (FRACA_KW.has(lim)) return 1;
   const prop = /^\p{Lu}/u.test(raw) && i > 0 && !/[.!?]$/.test(ws[i - 1].w), dig = /\d/.test(lim);
+  if (destaqueNaFrase(ws, i, lim)) return 22;
   if (lim.length < 4 && !prop && !dig) return 0;
   let v = Math.min(lim.length, 10) + (BONUS_KW.has(lim) ? 6 : 0) + (dig ? 6 : 0) + (prop ? 9 : 0);
   if (/(ndo|ar|er|ir)$/.test(lim) && !prop && !BONUS_KW.has(lim)) v -= 5;
@@ -2242,10 +2263,13 @@ function mudarFormato(f) { P.formato = f; [W, H] = FORMATOS[f]; ajustarTela(); }
 /* ---------- legenda automática ---------- */
 // Motores de fala, do melhor para o mais leve. Se o Safari derrubar a página com um deles aberto, o app passa sozinho
 // para o seguinte e guarda a escolha no aparelho (o iPhone de Caio, Safari 26.6, cai com o onnxruntime novo).
-const MOTORES = [{ motor: 'v2', modelo: 'base', palavra: true }, { motor: 'v2', modelo: 'tiny', palavra: true }, { motor: 'v3', modelo: 'tiny', palavra: false }];
+const MOTORES = [{ motor: 'v2', modelo: 'base', palavra: true }, { motor: 'v2', modelo: 'tiny', palavra: true }, { motor: 'v3', modelo: 'tiny', palavra: false },
+  { motor: 'v2', modelo: 'tiny', palavra: false }]; // última tentativa sem o custo do alinhamento palavra a palavra
 const ls = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} return null; };
 try { if (localStorage.getItem('ms-video-motor-v') !== '2') { localStorage.setItem('ms-video-motor-i', '0'); localStorage.setItem('ms-video-motor-v', '2'); } } catch {}   // a lista de motores mudou em 11/12: volta ao primeiro (base)
-const motorAtual = () => { const f = (location.search.match(/[?&]motor=(\d)/) || [])[1]; return clamp(+(f ?? ls('ms-video-motor-i') ?? 0) || 0, 0, MOTORES.length); };
+// Um índice antigo fora da lista podia impedir até uma nova tentativa manual.
+const indiceMotor = n => Number.isInteger(+n) ? clamp(+n, 0, MOTORES.length - 1) : 0;
+const motorAtual = () => indiceMotor(new URLSearchParams(location.search).get('motor') ?? ls('ms-video-motor-i'));
 function ouvirNoWorker(audio, cfg) { // Whisper num worker: a memória do modelo volta inteira ao terminar
   return new Promise((ok, falha) => {
     let w; try { w = new Worker(new URL('celular/legenda-worker.js', import.meta.url), { type: 'module' }); } catch (e) { return falha(e); }
@@ -2277,7 +2301,7 @@ async function envelopeDaLinha() { // som da linha do tempo a 16 kHz, só para a
 }
 function limparFalaAgora(env) { // pausas detectadas pelo som e erros de fala (tentativa repetida, começo abandonado, éé/hum), sempre onde o som está quieto
   const r = PD.limparFala(P, layout, env); P.falaLimpa = true; P.cortesFala = {pausas:r.pausas, erros:r.erros}; limparVideos();
-  for (const x of r.lista || []) reg('corte de erro (' + x.motivo + ') ' + x.iv[0].toFixed(2) + '–' + x.iv[1].toFixed(2) + ' s: "' + x.txt.slice(0, 80) + '"');
+  for (const x of r.lista || []) reg('corte de erro (' + x.motivo + ') ' + x.iv[0].toFixed(2) + '–' + x.iv[1].toFixed(2) + ' s');
   if (!env) reg('fala limpa sem o envelope do som (cortes só pelas palavras)');
   if (P.ritmo?.ativo) PD.gerarRitmo(P, layout(), total(), pesoKW);
   reg('fala limpa: ' + r.erros + ' erro(s), ' + r.pausas + ' pausa(s)'); commit(); atualizarTudo(); return r;
@@ -2453,7 +2477,6 @@ async function gerarLegendas0({ silencioso = false } = {}) {
     const origem = nuvem ? nuvem.fonte : (chaveSessao ? 'Reserva local · ' : 'Local · ') + cfg.modelo;
     if (cancelar) throw new Error('cancelado');
     if (!ws) {
-      if (mi >= MOTORES.length) throw new Error('Modelo local indisponível. Confira a conexão e a chave da API.');
       etapa = 'abrir o modelo de fala (' + modelo + ')';
       diarioLeg(String(mi));
       progresso('Legendas', 'Abrindo o modelo de fala no aparelho…', 0);
@@ -3195,11 +3218,11 @@ history.replaceState(null, ''); migrar().then(mostrarProjetos).then(() => { // s
   }
   try { const d = JSON.parse(ls('ms-video-etapa') || 'null'), leg = ls('ms-video-leg'), proj = ls('ms-video-retomar'); if (!d && !leg) return;
     ls('ms-video-etapa', null); ls('ms-video-leg', null); ls('ms-video-retomar', null);
-    const linhas = JSON.parse(ls('ms-video-log') || '[]'); reg('QUEDA ANTERIOR ao ' + (d?.e || 'legendar') + (leg !== null ? ' com o motor ' + leg : '') + ' · últimas linhas: ' + linhas.slice(-14, -2).map(l => l.replace(/^\S+ \[\S+ (\S+ \S+)\] /, '$1 ')).join(' | ').slice(0, 3000));
-    if (leg !== null) ls('ms-video-motor-i', String(+leg + 1)); else if (d && /recorte|pessoa/.test(d.e)) ls('ms-video-sem-recorte', '1');
+    const linhas = JSON.parse(ls('ms-video-log') || '[]'); reg('QUEDA ANTERIOR ao ' + (d?.e || 'legendar') + (leg !== null ? ' com o motor ' + leg : '') + ' · últimas linhas: ' + linhas.slice(-14, -2).filter(l => !l.includes('corte de erro')).map(l => l.replace(/^\S+ \[\S+ (\S+ \S+)\] /, '$1 ')).join(' | ').slice(0, 3000));
+    if (leg !== null) ls('ms-video-motor-i', String(indiceMotor(+leg + 1))); else if (d && /recorte|pessoa/.test(d.e)) ls('ms-video-sem-recorte', '1');
     // retoma sozinho o story no mesmo projeto, com o motor seguinte (no máximo 3 retomadas em 10 minutos)
     const r = JSON.parse(ls('ms-video-retomadas') || '[]').filter(t => Date.now() - t < 6e5);
-    if (proj && d && Date.now() - d.t < 6e5 && r.length < 3) { r.push(Date.now()); ls('ms-video-retomadas', JSON.stringify(r)); reg('retomando o story sozinho (tentativa ' + r.length + ')');
+    if (proj && d && Date.now() - d.t < 6e5 && r.length < 3 && (leg === null || (!new URLSearchParams(location.search).has('motor') && +leg < MOTORES.length - 1))) { r.push(Date.now()); ls('ms-video-retomadas', JSON.stringify(r)); reg('retomando o story sozinho (tentativa ' + r.length + ')');
       status('O iPhone fechou a página no meio. Retomando o story com outro motor de fala…', false, 6000); abrirProjeto(proj).then(() => { if (P.clipes.length) modoStory({ retomar: true }); }); }
     else if (!d || Date.now() - d.t < 864e5) aviso('O app fechou no meio do story', 'Da última vez o iPhone fechou a página ao ' + (d?.e || 'escrever a legenda') + '. O registro técnico já foi enviado ao Claude. O projeto está guardado: abra-o e toque em Story > Montar o story.'); } catch (e) { reg('ERRO na retomada: ' + (e?.message || e)); } });
 
