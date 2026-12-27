@@ -194,10 +194,21 @@ a.pj-card{text-decoration:none;display:block}
 #objetoVideo button:disabled{opacity:.45}
 #falaAntes{margin:auto;background:#171b17;color:white;padding:16px;border:1px solid #465343;border-radius:20px;width:min(94vw,550px);max-height:90dvh;overflow:auto}
 #falaAntes small{color:#cefa79}
+#falaAntes h3:focus{outline:none}
+#falaAntes form{margin:0}
 #falaAntes p{font-size:14px;margin:10px 0}
 #falaLista{max-height:42dvh;overflow:auto;display:flex;flex-wrap:wrap;gap:4px}
 #falaLista input{min-width:44px;max-width:100%;font:16px system-ui;padding:7px 5px;border:0;border-radius:7px;background:#2d342e;color:white;min-height:42px}
 #falaAntes button{width:100%;margin-top:10px;background:#303630;color:white;padding:12px;border-radius:12px;min-height:44px}
+#falaLista section{width:100%;min-width:0;background:#222824;border-radius:14px;padding:8px 12px 12px;box-sizing:border-box}
+#falaLista section p{color:#cdd3ce;overflow-wrap:anywhere}
+#falaLista strong{color:#d3f79b}
+#falaLista section.conferida strong{color:white}
+#falaLista section.conferida{box-shadow:inset 3px 0 #b8ed77}
+#falaLista section div,#falaAntes .falaOp{display:flex;gap:8px}
+#falaLista input,#falaAntes textarea{width:100%;box-sizing:border-box;font-size:16px;color:white;background:#101410;border:0;border-radius:9px;padding:10px}
+#falaAntes details summary{padding:13px 0;color:#d2e6bc;font-size:15px}
+#resultado #ouvirDuvidas{display:block;margin:3px auto 0;padding:8px 18px;min-height:44px;color:#d9f9b6;background:#2c3928;border:0;border-radius:22px;font-size:14px}
 #falaAntes button[value=montar]{background:#c8f776;color:#121710}
 #temporario,#resultado{font:12px/1.35 system-ui;padding:5px 12px;text-align:center;background:#172014;color:#cee7b6}
 #temporario{background:#37290d;color:#ffe1a2}
@@ -234,7 +245,7 @@ dialog::backdrop{background:#000a}
  <dialog id="discoDialog" style="padding:0;width:100vw;height:100dvh;max-width:100vw;max-height:100dvh;border:0;background:#101010;color:white">
  <div style="padding: max(10px,env(safe-area-inset-top)) 12px 8px;display:flex;justify-content:space-between;align-items:center"><span>Prisma · Salve a animação para importar</span><button type="button" id="sairDisco">Fechar</button></div>
  <iframe title="Prisma · Antes e depois" id="discoFrame" style="width:100%;flex:1;min-height:0;border:0"></iframe></dialog>
-  <div class="pj-opcoes"><label class="rever"><input type="checkbox" id="revisarFala"> Conferir a fala antes dos cortes</label>
+  <div class="pj-opcoes"><label class="rever"><input type="checkbox" id="revisarFala"> Ouvir dúvidas antes dos cortes</label>
   <button id="motorLegenda">Legenda · no aparelho</button></div>
  <dialog id="nuvem">
   <form method="dialog">
@@ -266,10 +277,15 @@ dialog::backdrop{background:#000a}
 <dialog id="falaAntes">
  <form method="dialog">
   <h3 autofocus tabindex="-1">Confira a fala</h3><small id="falaMotor"></small>
-  <p>Toque para corrigir. Apagar uma palavra altera só a legenda.</p>
+  <div class="falaOp"><button id="soDuvidas" type="button">Dúvidas</button><button id="todaFala" type="button">Fala inteira</button></div>
+  <details><summary>Comparar com meu roteiro</summary>
+    <textarea id="falaRef" rows="3" aria-label="Roteiro falado" placeholder="Cole só o texto falado"></textarea>
+    <button type="button" id="compararFala">Ver diferenças</button>
+  </details>
+  <p id="falaAviso" role="status"></p>
   <div id="falaLista"></div>
-  <button value="montar">Aplicar cortes e montar</button>
-  <button value="voltar">Manter vídeo sem cortes</button>
+  <button id="salvarFala" value="montar">Aplicar cortes e montar</button>
+  <button id="voltarFala" value="voltar">Manter vídeo sem cortes</button>
  </form>
 </dialog>
 <div class="app" id="app" hidden>

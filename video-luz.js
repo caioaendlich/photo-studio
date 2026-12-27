@@ -166,11 +166,11 @@ void main(){
   float retorno=tintaPerto*.55+tintaFora*1.33;
   if(op==1.){
    float aceso=retorno+.44*perto+.25*longe;
-   expo*=mix(vec3(1.),vec3(.51+.12*a)+tinta*aceso*mix(.19,.78,a),lamp.w);
+   expo*=mix(vec3(1.),vec3(1.)+tinta*aceso*mix(.10,.55,a),lamp.w);
    extra+=tinta*lamp.w*aceso*(.022+.108*a);
   }else if(op==2.){
    float luz=(.94*retorno+.29*perto+.14*longe)*(1.-a);
-   expo*=mix(vec3(1.),vec3(.58+.42*a)+tinta*luz*.42,lamp.w);
+   expo*=mix(vec3(1.),vec3(1.)+tinta*luz*.42,lamp.w);
    extra+=tinta*luz*lamp.w*.15;
   }
  }

@@ -18,6 +18,39 @@ function cortes(a, sr) { // trechos de até 29 s, cortando no ponto mais silenci
     out.push([ini, fim]); ini = fim; }
   return out;
 }
+// Sinal relativo do decodificador local. Só são guardados caracteres e margens,
+// jamais tensores ou trechos de áudio. Outras versões podem não expor logits.
+function medirEscolhas(tr) {
+  const letras=[], valores=[];
+  const normal=s=>s.toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]/gu,'');
+  function observar(beams) {
+    try {
+      const b=beams[0],id=b.output_token_ids.at(-1), tensor=b.prev_model_outputs?.logits;
+      if(!tensor)return;
+      const chars=normal(tr.tokenizer.decode([id],{skip_special_tokens:true}));
+      if(!chars)return;
+      const z=tensor.data,ini=z.length-tensor.dims.at(-1),v=z[ini+id];
+      if(!Number.isFinite(v))return;
+      let soma=0;
+      for(let j=ini;j<z.length;j++)if(z[j]>v-20)soma+=Math.exp(z[j]-v);
+      const nota=Math.round(100/soma);
+      for(const ch of chars){letras.push(ch);valores.push(nota)}
+    } catch {} // uma métrica opcional nunca pode interromper a legenda
+  }
+  function alinhar(ws) {
+    const txt=letras.join('');let pos=0;
+    for(const w of ws){
+      const x=normal(w.w); if(!x)continue;
+      const i=txt.indexOf(x,pos);
+      if(i<0||i>pos+12)continue;
+      pos=i+x.length;
+      const v=valores.slice(i,pos);
+      w.sinal=Math.min(...v);
+      w.media=Math.round(v.reduce((a,b)=>a+b,0)/v.length);
+    }
+  }
+  return {observar,alinhar};
+}
 self.onmessage = async ev => {
   const { audio, modelo, base, motor, semPalavra } = ev.data, sr = 16000, diz = (etapa, extra = {}) => self.postMessage({ etapa, mb: mb(), ...extra });
   try {
@@ -40,15 +73,20 @@ self.onmessage = async ev => {
     const op = { language: 'portuguese', task: 'transcribe' }, ws = [], cs = cortes(audio, sr);
     for (let k = 0; k < cs.length; k++) { const [a, b] = cs[k], t0 = a / sr, T1 = (b - a) / sr, tre = audio.subarray(a, b); let w = null, modo = 'palavra';
       self.postMessage({ ouvindo: k / cs.length, k, n: cs.length });
-      if (palavra) try { const r = await tr(tre, { ...op, return_timestamps: 'word' });
+      const sinais=medirEscolhas(tr);
+      const medir=motor==='v2'?{callback_function:sinais.observar}:{};
+      if (palavra) try { const r = await tr(tre, { ...op, ...medir, return_timestamps: 'word' });
         w = (r.chunks || []).map(c => ({ w: c.text.trim(), de: c.timestamp[0] ?? 0, ate: c.timestamp[1] ?? ((c.timestamp[0] ?? 0) + .3) })).filter(x => x.w); } catch (e) { diz('trecho ' + (k + 1) + ': palavra a palavra falhou: ' + (e.message || e)); w = null; }
       if (!w || !plausivel(w, T1)) { modo = 'frase'; w = [];
-        const r = await tr(tre, { ...op, return_timestamps: true }); let ant = '';
+        const outros=medirEscolhas(tr);
+        const r = await tr(tre, { ...op, ...(motor==='v2'?{callback_function:outros.observar}:{}), return_timestamps: true }); let ant = '';
         for (const c of (r.chunks || [{ text: r.text, timestamp: [0, T1] }])) { const txt = c.text.trim(); if (!txt || txt === ant) continue; ant = txt;
           const ps = txt.split(/\s+/).filter(Boolean), x = c.timestamp[0] || 0, y = Math.min(T1, c.timestamp[1] ?? x + ps.length * .35), pes = ps.map(p => p.length + 2), tot = pes.reduce((p, q) => p + q, 0); let acc = 0;
           ps.forEach((p, i) => { const de = x + (y - x) * acc / tot; acc += pes[i]; w.push({ w: p, de, ate: x + (y - x) * acc / tot }); }); }
+        outros.alinhar(w);
         if (!plausivel(w, T1)) w = w.filter((x, i) => !repetidoEm(w, i)); }
-      for (const x of w) if (x.de < T1) ws.push({ w: x.w, de: t0 + x.de, ate: t0 + Math.min(T1, Math.max(x.ate, x.de + .08)) });
+      else sinais.alinhar(w);
+      for (const x of w) if (x.de < T1) ws.push({ ...x, de: t0 + x.de, ate: t0 + Math.min(T1, Math.max(x.ate, x.de + .08)) });
       diz('trecho ' + (k + 1) + ' de ' + cs.length + ' ouvido (' + modo + ', ' + w.length + ' palavras)'); }
     self.postMessage({ ok: true, ws, mb: mb() });
   } catch (e) { self.postMessage({ erro: (e && e.message) || String(e), mb: mb() }); }

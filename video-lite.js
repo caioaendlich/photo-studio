@@ -17,7 +17,7 @@ import * as BK from './celular/backup.js';       // cópia de segurança de todo
 
 const $ = id => document.getElementById(id);
 // Diagnóstico local. O teste do aparelho exibe o relatório no próprio editor.
-const VERSAO = '20261227-contexto-1', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
+const VERSAO = '20261227-fala-1', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
 function reg(msg) {
   const l = '[' + VERSAO + ' ' + SESSAO + ' +' + ((Date.now() - T0) / 1000).toFixed(1) + 's] ' + msg; console.log(l);
   try { const a = JSON.parse(localStorage.getItem('ms-video-log') || '[]'); a.push(new Date().toISOString().slice(11, 19) + ' ' + l); localStorage.setItem('ms-video-log', JSON.stringify(a.slice(-80))); } catch {}
@@ -975,6 +975,9 @@ function acabamentoStory(t,cs,exportando){
     if (mk) frente = mkAtual = mk;
   }
   const emCena=LT.ancora(luz,frente);
+  // A esfera de luz do título recebe a cena já exposta. O retrato permanece
+  // contínuo, inclusive nos instantes em que o ganho da palavra passa por zero.
+  if(ativo&&retrato?.retrato)luzRetrato(retrato);
   if(aplica && (!recorte||frente)){
     try {
       const base=LT.estado(take.c,...relogioLuz(take,t));
@@ -991,7 +994,7 @@ function acabamentoStory(t,cs,exportando){
       if(!erroLuz){erroLuz=e.message;status('Luz indisponível. '+erroLuz,true)}
     }
   } else if(recorte && (exportando||st.exportando)) throw Error('Falha ao separar a pessoa para a luz de cena.');
-  else if(retrato?.retrato && !aplica) luzRetrato(retrato);
+
   hits = [];
   if (P.palavras.length || P.textos.some(tx=>t>=tx.de && t<tx.ate))
     luzTipografica = luzDaCena(ctx.canvas,W,H,true);
@@ -1522,7 +1525,11 @@ registrarTermos(7,'textura|colageno|cicatrizes|poros|flacidez|naturalidade|exage
 registrarTermos(5,'volume|sombra|movimento|expressao|sorriso|pele|resultado|diferenca|avaliacao|detalhe|casamento|sexta|viagem|vitoria|reflexo');
 const limparTermo = w=>String(w).toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[^\p{L}\p{N}]/gu,'');
 function candidatosStory(ws, planos) {
-  const lista=[];
+  const lista=[], ocorrencias=new Map();
+  for(const w of ws){
+    const k=limparTermo(w.w);
+    if(!duvidaFala(w)&&k.length>=5)ocorrencias.set(k,(ocorrencias.get(k)||0)+1);
+  }
   for(const {c,ini,d,ov=0} of planos) {
     if(ehAD(c)||c.respiro) continue;
     const fim=ini+d-ov;
@@ -1539,6 +1546,7 @@ function candidatosStory(ws, planos) {
           contraste=negado||k!=='e';negado=false;
         }
         if(['nao','nunca','nem','sem','jamais','evitar','evite'].includes(k)){negado=true;continue}
+        if(negado&&/^(quero|prefiro|busco|preservar|manter|melhorar|recuperar)$/.test(k)&&/[,]$/.test(frase[i-1]?.w)&&!['nao','nem','nunca'].includes(chaves[i-1])){negado=false;contraste=true}
         if(!k||negado)continue;
         let n=Math.min(4,frase.length-i),termo;
         for(;n;n--){
@@ -1551,12 +1559,15 @@ function candidatosStory(ws, planos) {
         // Também reconhecer conceitos fora do vocabulário quando a fala os define e repete.
         const definido=/\b(segredo|foco|objetivo|diferenca|chama) (e |o |a ){0,2}$/.test(chaves.slice(0,i).join(' ')+' ');
         if(!n){
-          if(!relacionado&&!(definido&&k.length>=5&&chaves.indexOf(k)!==chaves.lastIndexOf(k)&&!FRACA_KW.has(k))) continue;
+          if(!relacionado&&!(definido&&ocorrencias.get(k)>=2&&!FRACA_KW.has(k)&&!/^\p{Lu}/u.test(w.w)&&!/[0-9]/.test(k))) continue;
           n=1;termo=k;
         }
         const parte=frase.slice(i,i+n), ultimo=parte.at(-1);
+        // Não ampliar uma palavra que o próprio reconhecedor marcou para conferir.
+        if(parte.some(duvidaFala)){i+=n-1;continue}
         const texto=parte.map(p=>p.w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu,'')).join(' ');
-        const peso=(termosStory.get(termo)??7)+(relacionado?4:0)+(virada?9:0)+(contraste?5:0)+(definido?3:0)-(pergunta?2:0);
+        const foco=/\b(para|pra|quero|busco|preservar|manter|melhorar|recuperar|devolver|valorizar|mostrar)\b/.test(chaves.slice(Math.max(0,i-3),i).join(' '));
+        const peso=(foco?2:0)+(termosStory.get(termo)??7)+(relacionado?4:0)+(virada?9:0)+(contraste?5:0)+(definido?3:0)-(pergunta?2:0);
         const limite=Math.min(fim,fala[b]?.de??fim);
         const de=Math.max(ini,frase[0].de-.18,Math.min(w.de-.08,Math.max(w.de-.48,limite-1.25)));
         const ate=Math.min(limite,Math.max(ultimo.ate+.65,de+Math.min(2.6,1.46+texto.length*.05)));
@@ -1615,6 +1626,7 @@ function aplicarPalavrasChave() {
   for(const f of candidatosStory(P.palavras,layout())) {
     if(escolhas.length>=maxN)break;
     if((auto&&f.peso<7)||usados.has(f.termo))continue;
+    if(auto&&(P.camadas||[]).some(l=>l.de<f.ate&&l.ate>f.de))continue;
     if(P.textos.some(x=>x.de<f.ate&&x.ate>f.de))continue;
     if(escolhas.some(t=>t.de<f.ate+.3&&t.ate>f.de-.3||Math.abs(t.de-f.de)<(auto?3.6:1.5)))continue;
     const tx=comporDestaque(f,est,!escolhas.length);
@@ -2160,7 +2172,7 @@ function atualizarPainel() {
   else if (f === 'animacao' && o) h = `<h4>Entrada</h4>${chips('anim', ANIM_IN, o.anim)}${fonteLuz(o)?sl('potencia','Emissão',.1,1.3,.05,o.potencia??1)+(o.anim==='lampada'?chips('segueTronco',[[false,'Fixa'],[true,'Seguir tronco']],!!o.segueTronco):''):''}${o.anim === 'onda' ? painelOnda(o) : ''}<h4 style="margin-top:12px">Saída</h4>${chips('saida', [['nenhuma', 'Corte'], ['sumir', 'Sumir']], o.saida)}`;
   else if (f === 'legenda') { const L = P.leg;
     if (!P.palavras.length) h = `<h4>Legendas automáticas</h4><p class="nota">O app ouve os takes no próprio aparelho e escreve palavra por palavra, já no tempo da fala. Na primeira vez baixa o modelo de fala.</p>${chips('modelo', [['base', 'Rápida (~80 MB)'], ['small', 'Mais precisa (~250 MB)']], st.modelo || 'base')}<button class="exp" data-b="gerarLeg" style="width:100%;justify-content:center;margin-top:10px">${ic('legenda')} Gerar legendas</button>`;
-    else h = `<h4>Legendas <span><button data-b="gerarLeg">Gerar de novo</button></span></h4>${chips('lEstilo', EST_LEG, L.estilo)}${chips('lppl', [[1, '1 palavra'], [2, '2'], [3, '3'], [4, '4'], [6, '6']], L.ppl)}
+    else h = `<button data-b="verDuvidas">Conferir fala e comparar roteiro</button><h4>Legendas <span><button data-b="gerarLeg">Gerar de novo</button></span></h4>${chips('lEstilo', EST_LEG, L.estilo)}${chips('lppl', [[1, '1 palavra'], [2, '2'], [3, '3'], [4, '4'], [6, '6']], L.ppl)}
       ${sl('lTam', 'Tamanho', 40, 160, 1, L.tam, v => Math.round(v))}${sl('lY', 'Altura', .1, .92, .005, L.y)}${chips('lCaixa', [[true, 'CAIXA ALTA'], [false, 'Como falado']], L.caixaAlta)}
       <p class="nota" style="margin-top:10px">Cor do texto</p>${paleta('lCor', L.cor)}<p class="nota">Cor da palavra falada</p>${paleta('lCorAtiva', L.corAtiva)}
       ${L.estilo !== 'editorial' ? `<p class="nota">Fonte</p><div class="fontes">${FONTES.map((ft, i) => `<button class="fonte${L.fonte === i ? ' on' : ''}" data-lfonte="${i}" style="font:${ft[1]} 18px '${ft[0]}'">${ft[2]}</button>`).join('')}</div>` : ''}
@@ -2292,7 +2304,7 @@ $('painel').addEventListener('click', e => {
     }
     atualizarPainel();return;
   }
-  if (b.dataset.b === 'sugSim' || b.dataset.b === 'sugNao') { const w = P.palavras.find(x => x.id === b.dataset.w); if (w) { if (b.dataset.b === 'sugSim') { const antes = w.w; w.w = w.sug; aprender(antes, w.w); } delete w.sug; commit(); desenharTL(); pedirDesenho(); atualizarPainel(); } return; }
+  if (b.dataset.b === 'sugSim' || b.dataset.b === 'sugNao') { const w = P.palavras.find(x => x.id === b.dataset.w); if (w) { if (b.dataset.b === 'sugSim') { const antes = w.w; w.w = w.sug; w.conferida=true; aprender(antes, w.w); } delete w.sug; commit(); desenharTL(); pedirDesenho(); atualizarPainel(); } return; }
   if (b.dataset.b === 'aprApagar') { const a = aprLer(); delete a[b.dataset.k]; aprSalvar(a); atualizarPainel(); return; }
   if (b.dataset.c === 'comp') return composicaoClipe(o, b.dataset.v);
   if (b.dataset.c) { const k = b.dataset.c, raw = b.dataset.v, v = raw === 'true' ? true : raw === 'false' ? false : isNaN(+raw) ? raw : +raw;
@@ -2361,6 +2373,7 @@ $('painel').addEventListener('click', e => {
   else if (a === 'rGerar') { PD.gerarRitmo(P, layout(), total(), pesoKW); status(P.ritmo.eventos.length + ' zooms no ritmo.'); }
   else if (a === 'rAqui') { P.ritmo.eventos = P.ritmo.eventos.filter(e => Math.abs(e.t - st.t) >= .3); P.ritmo.eventos.push({ t: st.t, w: '', manual: true }); P.ritmo.eventos.sort((x, y) => x.t - y.t); }
   else if (a.startsWith('rTirar:')) { P.ritmo.eventos.splice(+a.slice(7), 1); }
+  else if (a === 'verDuvidas') return revisarTrechos();
   else if (a === 'soPalavras') { aplicarPalavrasChave(); resumoStory(); }
   else if (a === 'escolherMusica') return $('arqMusica').click();
   else if (a === 'mAqui') P.musica.de = st.t;
@@ -2575,42 +2588,161 @@ async function ouvirNuvem(audio) {
 }
 
 // A revisão mantém os tempos do áudio original até confirmar a montagem.
-function conferirFala(ws, origem) {
-  const modal = $('falaAntes'), lista = $('falaLista');
-  progresso();
-  $('falaMotor').textContent = origem;
-  const campos = ws.map((w,i)=>{
-    const el = document.createElement('input');
-    el.value = w.w;
-    el.setAttribute('aria-label','Palavra '+(i+1));
-    el.autocomplete = 'off';
-    el.onfocus = () => el.select();
-    el.oninput = () => { el.style.width = Math.min(28,Math.max(4,el.value.length+2))+'ch'; };
-    el.oninput();
-    return el;
+// A seleção é uma triagem, não uma probabilidade de a frase estar correta.
+const falaSensivel=k=>/^(nao|sem|nunca|nem|sim|menos|mais|um|dois|tres|quatro|cinco|seis|sete|oito|nove|dez|cem|mil|mg|ml|unidades)$|\d/.test(k);
+function duvidaFala(w) {
+  if(w.conferida)return false;
+  const k=limparTermo(w.w);
+  const sensivel=falaSensivel(k);
+  return !!(w.sug||w.trocada||w.incerta||/^[\-‐]/u.test(w.w)||
+    w.sinal<18||(!w.expressaoExata&&w.media<39)||(sensivel&&w.sinal<62));
+}
+function duvidasFala(ws,planos=[]) {
+  const faixas=[];
+  ws.forEach((w,i)=>{
+    if(!duvidaFala(w))return;
+    const f=faixas.at(-1);
+    if(f&&i-f.b<=2&&w.ate-ws[f.a].de<3.4&&w.de-ws[f.b].ate<.62&&
+       !ws.slice(f.b,i).some(x=>/[.!?]$/.test(x.w))&&
+       !planos.some(x=>x.ini>ws[f.b].de&&x.ini<=w.de))f.b=i;
+    else faixas.push({a:i,b:i});
   });
-  lista.replaceChildren(...campos);
-  modal.returnValue = '';
+  return faixas;
+}
+// Usa as partes iguais como âncoras. O roteiro nunca substitui a fala sem um toque.
+function compararRoteiro(ws,ref) {
+  const tokens=ref.trim().split(/\s+/).filter(Boolean);
+  const a=ws.map(w=>limparTermo(w.w)), b=tokens.map(limparTermo);
+  if(!a.length||!b.length||Math.max(a.length,b.length)>1200)return null;
+  const dp=Array.from({length:a.length+1},()=>new Uint16Array(b.length+1));
+  for(let i=a.length-1;i>=0;i--)for(let j=b.length-1;j>=0;j--)
+    dp[i][j]=a[i]&&a[i]===b[j]?1+dp[i+1][j+1]:Math.max(dp[i+1][j],dp[i][j+1]);
+  if(dp[0][0]<.55*Math.max(a.length,b.length))return null;
+  const out=[];let u=0,v=0;
+  function trecho(i,j){
+    if(i===u&&j===v)return;
+    let inicio=u,fim=i-1,opc=tokens.slice(v,j);
+    if(i===u){
+      if(i<a.length){fim=i;opc.push(ws[i].w)}
+      else {inicio--;opc.unshift(ws[inicio].w)}
+    }
+    out.push({a:inicio,b:fim,opcao:opc.join(' ')});
+  }
+  for(let i=0,j=0;i<a.length&&j<b.length;){
+    if(a[i]&&a[i]===b[j]){trecho(i,j);u=++i;v=++j}
+    else if(dp[i+1][j]>=dp[i][j+1])i++;else j++;
+  }
+  trecho(a.length,b.length);
+  // Um segundo desvio adjacente pode compartilhar a palavra usada como âncora.
+  if(out.some((f,i)=>i&&out[i-1].b>=f.a))return null;
+  return out;
+}
+function atualizarFala(ws,edicoes) {
+  const out=ws.slice();
+  for(const {a,b,texto} of edicoes.slice().sort((u,v)=>v.a-u.a)){
+    const nomes=texto.trim().split(/\s+/).filter(Boolean);
+    const inicio=ws[a].de,dur=ws[b].ate-inicio;
+    const novos=nomes.map((w,i)=>{
+      const mesmo=nomes.length===b-a+1;
+      const parte=mesmo?{...ws[a+i]}:{de:inicio+dur*i/nomes.length,ate:inicio+dur*(i+1)/nomes.length,id:novoId('w')};
+      delete parte.sug;delete parte.trocada;
+      return {...parte,w,conferida:true};
+    });
+    out.splice(a,b-a+1,...novos);
+  }
+  return out;
+}
+function conferirFala(ws, origem, depois=false) {
+  const modal=$('falaAntes'), lista=$('falaLista'), aviso=$('falaAviso'), ref=$('falaRef');
+  progresso();parar();
+  $('falaMotor').textContent=origem;
+  $('salvarFala').textContent=depois?'Aplicar correções':'Aplicar cortes e montar';
+  $('voltarFala').textContent=depois?'Cancelar':'Manter vídeo sem cortes';
+  ref.value='';ref.parentElement.open=false;
+  const editados=new Map(), iniciais=duvidasFala(ws,layout());
+  let tocando=[], rodando=0;
+  function pararTrecho(){
+    rodando++;
+    for(const fonte of tocando)try{fonte.stop()}catch{}
+    tocando=[];
+  }
+  async function ouvir(a,b){
+    pararTrecho();const chave=rodando;
+    try {
+      if(!await garantirAC())throw Error();
+      await prepararAudio();
+      if(chave!==rodando||!modal.open)return;
+      const de=Math.max(0,ws[a].de-.53), ate=Math.min(total(),ws[b].ate+.48);
+      const t=AC.currentTime+.05;
+      tocando=agendarAudio(AC,de,t,AC.destination,{semMusica:true});
+      for(const s of tocando)s.stop(t+ate-de);
+    } catch {aviso.textContent='Não consegui tocar este trecho. Confira se o arquivo original está disponível.'}
+  }
+  function botao(rotulo,acao){
+    const b=document.createElement('button');b.type='button';b.textContent=rotulo;b.onclick=acao;return b;
+  }
+  function montar(faixas,titulo){
+    lista.replaceChildren();aviso.textContent=titulo;
+    for(const {a,b,opcao} of faixas){
+      const box=document.createElement('section'), contexto=document.createElement('p');
+      const juntar=(i,j)=>ws.slice(i,j).map(w=>w.w).join(' ');
+      const valor=juntar(a,b+1), key=a+'-'+b;
+      const forte=document.createElement('strong');forte.textContent=valor;
+      contexto.append(juntar(Math.max(0,a-2),a)+' ',forte,' '+juntar(b+1,b+3));
+      const campo=document.createElement('input');campo.setAttribute('aria-label','Fala em '+ws[a].de.toFixed(1)+' segundos');
+      campo.value=editados.get(key)?.texto??valor;campo.autocomplete='off';
+      const barra=document.createElement('div');
+      const gravar=()=>{
+        editados.set(key,{a,b,texto:campo.value});
+        box.classList.add('conferida');
+      };
+      campo.oninput=gravar;
+      campo.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();campo.blur()}};
+      const confirmar=botao('Está certo',()=>{gravar();confirmar.textContent='Conferido'});
+      barra.append(botao('▶ Ouvir '+Math.max(0,ws[a].de).toFixed(1).replace('.',',')+' s',()=>ouvir(a,b)),confirmar);
+      box.append(contexto,campo,barra);
+      const sugestao=opcao??(a===b?ws[a].sug:null);
+      if(sugestao!=null)box.append(botao(sugestao?'Usar “'+sugestao+'”':'Remover da legenda',()=>{campo.value=sugestao;gravar()}));
+      lista.append(box);
+    }
+    lista.scrollTop=0;
+  }
+  function trocar(faixas,titulo){
+    if(editados.size){aviso.textContent='Aplique as correções antes de trocar de lista.';return}
+    pararTrecho();montar(faixas,titulo);
+  }
+  const avisoCurto=iniciais.length?'Trechos para ouvir. Pode haver outros erros.':ws.some(w=>w.sinal!=null)?'Nenhum trecho sinalizado. Ainda pode haver erros.':'Este motor não informou a confiança. Compare com o roteiro ou abra a fala inteira.';
+  $('soDuvidas').onclick=()=>trocar(iniciais,avisoCurto);
+  $('todaFala').onclick=()=>trocar(ws.map((_,i)=>({a:i,b:i})),'Toda a fala. Apagar uma palavra altera só a legenda.');
+  $('compararFala').onclick=()=>{
+    const dif=compararRoteiro(ws,ref.value);
+    if(!dif){aviso.textContent='Confira se o texto corresponde a este vídeo e tem até 1.200 palavras.';return}
+    trocar(dif,dif.length?'Diferenças de palavras. Ouça antes de substituir.':'As palavras coincidem, ignorando pontuação e acentos.');
+  };
+  montar(iniciais,avisoCurto);
+  modal.returnValue='';
   return new Promise(resolve=>{
-    modal.onclose = () => {
-      const montar = modal.returnValue === 'montar';
-      if (montar || modal.returnValue === "voltar") {
-        const editadas = campos.flatMap((el,i)=>{
-          const w = ws[i], partes = el.value.trim().split(/\s+/).filter(Boolean);
-          const d = (w.ate-w.de)/partes.length;
-          return partes.map((v,k)=>({...w,w:v,de:w.de+k*d,ate:w.de+(k+1)*d}));
-        });
-        if (editadas.length) ws.splice(0,ws.length,...editadas);
-        else { lista.replaceChildren(); resolve(false); return; }
+    modal.onclose=()=>{
+      pararTrecho();const montar=modal.returnValue==='montar';
+      if(montar||(!depois&&modal.returnValue==='voltar')){
+        const edicoes=[...editados.values()];
+        const novas=atualizarFala(ws,edicoes);
+        if(novas.length){
+          for(const {a,b,texto} of edicoes)if(a===b&&texto.trim()&&limparTermo(texto)!==limparTermo(ws[a].w)){
+            if(falaSensivel(limparTermo(texto))||falaSensivel(limparTermo(ws[a].w)))continue;
+            const vis=ws.slice(Math.max(0,a-1),b+2);
+            aprender(vis.map(v=>v.w).join(' '),vis.map(v=>v===ws[a]?texto:v.w).join(' '));
+          }
+          ws.splice(0,ws.length,...novas);
+        }
       }
-      lista.replaceChildren();
+      lista.replaceChildren();ref.value='';modal.onclose=null;
+      $('todaFala').onclick=$('soDuvidas').onclick=$('compararFala').onclick=null;
       resolve(montar);
     };
     modal.showModal();
-    lista.scrollTop=0;
   });
 }
-
 let legRodando = false, ultimaLimpeza = null;
 async function gerarLegendas(o = {}) { if (legRodando) return false; cancelar = false; legRodando = true; try { return await gerarLegendas0(o); } finally { legRodando = false; } }
 async function gerarLegendas0({ silencioso = false } = {}) {
@@ -2650,7 +2782,11 @@ async function gerarLegendas0({ silencioso = false } = {}) {
       ws = await ouvirNoWorker(audio, cfg);
       diarioLeg(null);
     }
-    ws = ws.filter(w => w.de < T); ws.forEach(w => { w.ate = Math.min(T, Math.max(w.ate, w.de + .08)); w.w = w.w.replace(/\blazer\b/gi, m => m[0] === 'L' ? 'Laser' : 'laser'); }); ws = corrigirTermos(ws); ws = corrigirVocab(ws); ws = aplicarAprendido(ws);
+    ws = ws.filter(w => w.de < T); ws.forEach((w,i) => {
+      w.ate = Math.min(T, Math.max(w.ate, w.de + .08));
+      if(limparTermo(w.w)==='lazer'&&ws.slice(Math.max(0,i-4),i+5).some(v=>/^(co2|fracionado|ablativo|disparo|pulsado)$/.test(limparTermo(v.w))))
+        w.w=w.w.replace(/lazer/i,m=>m[0]==='L'?'Laser':'laser');
+    }); ws = corrigirTermos(ws); ws = corrigirVocab(ws); ws = aplicarAprendido(ws);
     if (!ws.length) throw new Error('Sem palavras reconhecidas.');
     if (silencioso && ($('revisarFala').checked || (chaveSessao && !nuvem))) {
       if (!await conferirFala(ws, origem)) {
@@ -2675,6 +2811,7 @@ async function gerarLegendas0({ silencioso = false } = {}) {
 // Termos do consultório que o modelo de fala pequeno erra (Caio, 07/12/2026: "bar e HD" no lugar de Body HD).
 // Cada regra troca uma sequência de palavras por outra, mantendo o tempo da primeira à última palavra trocada.
 const TERMOS = [
+  [/^rejuv[eê]\s*-?necer$/i,'rejuvenescer'],
   [/^(bar(e|i)?|bad|bari|body|bode|bóde|bodi|bori|boi)\s+(e\s+)?(hd|agá\s*dê|aga\s*de|h\.?d\.?)$/i, 'Body HD'],
   [/^(rennova|renova|renóva|re\s*nova)$/i, 'Rennova'],
   [/^(neon|néon|nion|neom)$/i, 'NEON'],
@@ -2695,8 +2832,10 @@ function corrigirTermos(ws) {
     let feito = false;
     for (let n = 4; n >= 1 && !feito; n--) { if (i + n > ws.length) continue;
       const pedaco = ws.slice(i, i + n), txt = pedaco.map(w => w.w.replace(/[.,!?;:…"]+$/u, '')).join(' '), pont = (ws[i + n - 1].w.match(/[.,!?;:…"]+$/u) || [''])[0];
+      if(pedaco.slice(1).some((x,j)=>x.de-pedaco[j].ate>.5||/[.!?]$/.test(pedaco[j].w)))continue;
       for (const [re, novo] of TERMOS) if (re.test(txt)) { const ps = novo.split(' '), a = pedaco[0].de, b = pedaco[n - 1].ate;
-        ps.forEach((p, k) => out.push({ ...pedaco[0], w: p + (k === ps.length - 1 ? pont : ''), de: a + (b - a) * k / ps.length, ate: a + (b - a) * (k + 1) / ps.length }));
+        const expressaoExata=n>1&&ps.length===n&&ps.every((p,j)=>limparTermo(p)===limparTermo(pedaco[j].w));
+        ps.forEach((p, k) => out.push({ ...pedaco[Math.min(k,n-1)], expressaoExata, w: p + (k === ps.length - 1 ? pont : ''), de: a + (b - a) * k / ps.length, ate: a + (b - a) * (k + 1) / ps.length }));
         i += n - 1; feito = true; break; } }
     if (!feito) out.push(ws[i]);
   }
@@ -2711,10 +2850,10 @@ function corrigirTermos(ws) {
    - um par (errado → certo) só vira troca automática depois de corrigido em 3 projetos diferentes e sem recusa;
    - antes disso aparece como sugestão para aceitar com um toque;
    - desfazer uma troca automática conta como recusa; com 2 recusas o par sai;
-   - palavra curta (até 4 letras) só troca se uma palavra vizinha já esteve junto nas correções;
+   - a troca exige vizinhança compatível e destino único. Números e negações ficam fora;
    - reescrita de trecho (mais de 2 palavras mudadas ou número de palavras diferente) não ensina nada;
    - a lista de pares fica visível no painel da legenda e pode ser apagada. */
-const VOCAB = ['bioestimulador', 'bioestimuladores', 'hialurônico', 'colágeno', 'preenchimento', 'preenchedor', 'toxina', 'botulínica', 'ultrassom', 'microfocado',
+const VOCAB = ['rejuvenescer', 'rejuvenescimento', 'rejuvenesce', 'estratégicos', 'artificial', 'bioestimulador', 'bioestimuladores', 'hialurônico', 'colágeno', 'preenchimento', 'preenchedor', 'toxina', 'botulínica', 'ultrassom', 'microfocado',
   'melasma', 'rosácea', 'flacidez', 'mandíbula', 'glabela', 'periorbital', 'perioral', 'nasolabial', 'dermatologista', 'anestésico', 'betametasona', 'skinbooster',
   'exossomos', 'hipercromia', 'cicatriz', 'cicatrizes', 'endolaser', 'Ultraformer', 'Rennova', 'Lutronic', 'Profhilo', 'Evofill', 'Sculptra', 'Radiesse', 'Elleva',
   'fracionado', 'ablativo', 'microagulhamento', 'harmonização', 'rinomodelação', 'olheira', 'olheiras', 'papada', 'glúteo', 'glúteos', 'quadríceps', 'panturrilha',
@@ -2728,7 +2867,7 @@ function corrigirVocab(ws) { let n = 0;
   for (const w of ws) { const m = w.w.match(/^([^\p{L}]*)([\p{L}]+)([^\p{L}]*)$/u); if (!m) continue; const nu = semAcento(m[2]); if (nu.length < 6) continue;
     if (VOCAB_N.some(([v]) => v === nu)) { const certo = VOCAB_N.find(([v]) => v === nu)[1]; if (m[2] !== certo && m[2].toLowerCase() !== certo.toLowerCase()) { w.w = m[1] + certo + m[3]; n++; } continue; }
     let melhor = null, md = 9; for (const [v, orig] of VOCAB_N) { const d = dist(nu, v); if (d < md) { md = d; melhor = orig; } }
-    if (melhor && md <= (nu.length >= 10 ? 2 : 1) && !soTerminacao(nu, semAcento(melhor))) { const certo = /^\p{Lu}/u.test(m[2]) && melhor === melhor.toLowerCase() ? melhor[0].toUpperCase() + melhor.slice(1) : melhor; w.w = m[1] + certo + m[3]; w.vocab = m[2]; n++; } }
+    if (melhor && md <= (nu.length >= 10 ? 2 : 1) && !soTerminacao(nu, semAcento(melhor))) { const certo = /^\p{Lu}/u.test(m[2]) && melhor === melhor.toLowerCase() ? melhor[0].toUpperCase() + melhor.slice(1) : melhor; if(md===2||w.sinal<18)w.sug=m[1]+certo+m[3];else {w.w = m[1] + certo + m[3]; w.vocab = m[2]; n++;} } }
   if (n) reg('legenda: ' + n + ' palavra(s) ajustada(s) pelo vocabulário do consultório'); return ws; }
 const APR = 'ms-leg-aprendido';
 const aprLer = () => { try { return JSON.parse(ls(APR) || '{}'); } catch { return {}; } };
@@ -2739,7 +2878,7 @@ function aprender(antes, depois) { // antes/depois: textos de um mesmo trecho
   if (!A.length || A.length !== D.length) return; const dif = A.map((x, i) => i).filter(i => chaveW(A[i]) !== chaveW(D[i]));
   if (!dif.length || dif.length > 2 || dif.length > A.length / 2) return;
   const a = aprLer(), proj = projAtual || 'sem-projeto';
-  for (const i of dif) { const de = chaveW(A[i]), para = D[i].replace(/[.,!?;:…"]+$/u, ''); if (!de || !chaveW(para)) continue;
+  for (const i of dif) { const de = chaveW(A[i]), para = D[i].replace(/[.,!?;:…"]+$/u, ''); if (!de || !chaveW(para) || falaSensivel(de)||falaSensivel(chaveW(para))) continue;
     const inv = Object.values(a).find(p => p.de === chaveW(para) && chaveW(p.para) === de); if (inv) { inv.recusas = (inv.recusas || 0) + 1; if (inv.recusas >= 2) delete a[inv.de + '>' + chaveW(inv.para)]; reg('legenda: troca "' + inv.de + ' → ' + inv.para + '" recusada'); continue; }
     const k = de + '>' + chaveW(para), p = a[k] || (a[k] = { de, para, projetos: [], vizinhos: [], recusas: 0 });
     p.para = para; if (!p.projetos.includes(proj)) p.projetos.push(proj);
@@ -2747,8 +2886,15 @@ function aprender(antes, depois) { // antes/depois: textos de um mesmo trecho
     reg('legenda: aprendendo "' + de + ' → ' + para + '" (' + p.projetos.length + ' de 3 projetos)'); }
   aprSalvar(a); }
 function aplicarAprendido(ws) { const a = aprLer(), pares = Object.values(a); if (!pares.length) return ws; let auto = 0, sug = 0;
-  ws.forEach((w, i) => { const k = chaveW(w.w), p = pares.find(p => p.de === k); if (!p) return;
-    const viz = [ws[i - 1], ws[i + 1]].filter(Boolean).map(x => chaveW(x.w)), contexto = k.length > 4 || viz.some(v => p.vizinhos.includes(v));
+  ws.forEach((w, i) => {
+    const k=chaveW(w.w);
+    if(falaSensivel(k)||w.conferida)return;
+    const viz=[ws[i-1],ws[i+1]].filter(Boolean).map(x=>chaveW(x.w));
+    const validos=pares.filter(p=>p.de===k&&!p.recusas&&!falaSensivel(chaveW(p.para)));
+    const proximos=validos.filter(p=>viz.some(v=>v.length>3&&p.vizinhos.includes(v)));
+    const contexto=proximos.length===1;
+    const p=contexto?proximos[0]:validos.length===1?validos[0]:null;
+    if(!p)return;
     const pont = (w.w.match(/[.,!?;:…"]+$/u) || [''])[0];
     if (p.projetos.length >= 3 && !p.recusas && contexto) { w.trocada = w.w; w.w = p.para + pont; auto++; }
     else { w.sug = p.para + pont; sug++; } });
@@ -3537,11 +3683,27 @@ $('variar').onclick = () => {
   }
 };
 
+async function revisarTrechos(){
+  if(!P.palavras.length||storyRodando||legRodando)return;
+  const ws=P.palavras.slice();
+  if(!await conferirFala(ws,P.motorLegenda||'Legenda',true))return;
+  if(JSON.stringify(ws)===JSON.stringify(P.palavras))return;
+  P.palavras=ws;
+  if(P.story)aplicarPalavrasChave();
+  commit();atualizarTudo();pedirDesenho();salvarEmFundo();
+  if(P.story)resumoStory();
+}
 function resumoStory() {
   const r = P.cortesFala || {};
   const estilo = EST_LEG.find(([k]) => k === P.leg.estilo)?.[1] || '';
   $('resultado').textContent = [P.motorLegenda, estilo, 'Pausas: ' + (r.pausas||0), 'Retomadas e hesitações: ' + (r.erros||0), 'Destaques: ' + P.textos.filter(t=>t.kw || t.manual).length].join(' · ');
-  if(P.story?.kwMax<0&&P.palavras.length&&!P.textos.length) $('resultado').textContent+=' · Só legenda. Selecione o clipe na fala e toque em Destaque.';
+  if(P.palavras.length){
+    const n=duvidasFala(P.palavras,layout()).length;
+    const b=document.createElement('button');b.id='ouvirDuvidas';b.type='button';
+    b.textContent=n?'Ouvir '+n+(n===1?' trecho':' trechos'):'Conferir fala';
+    b.onclick=revisarTrechos;
+    $('resultado').append(b);
+  }
 }
 
 
