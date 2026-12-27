@@ -1,0 +1,329 @@
+// Texto autoral sobre a montagem. Independente do áudio, da legenda e do recorte manual.
+const limitar=(v,a,b)=>Math.min(b,Math.max(a,v));
+const simples=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
+const ponte=/^(a|o|as|os|um|uma|de|da|do|das|dos|no|na|nos|nas|em|com|que|e|eu|nao|nem|meu|minha|seu|sua|por|para|pra|pelo|pela|sem|ou|mas|se|ao|aos|te|me|mais|menos|ate)$/;
+const termina=w=>/[.!?…]["”’)]*$/.test(w);
+const pausa=w=>/[,;:]["”’)]*$/.test(w);
+const chars=s=>[...s].length;
+const tempo=s=>.55+Math.max(chars(s)/17,s.split(' ').length*.255)+(termina(s)?.20:pausa(s)?.12:0);
+
+// A quebra minimiza palavras órfãs. Não separar uma negação, uma unidade ou o nome de um método.
+function ligadas(a,b) {
+  return ponte.test(simples(a)) || /^(light touch|bar hd|barra hd|acido hialuronico|toxina botulinica|sao paulo|luz natural|laser fracionado|laser co2|qualidade da)$/.test(simples(a)+' '+simples(b))
+   || (/\d$/.test(a)&&/^(ml|mg|mm|cm|anos|dias|horas|%)\b/i.test(b));
+}
+export function blocos(texto){
+  const out=[];
+  for(const linha of texto.trim().split(/\r?\n+/)){
+    const ws=linha.match(/\S+/gu)||[];
+    if(!ws.length)continue;
+    const custo=Array(ws.length+1).fill(Infinity),ate=[];
+    custo[ws.length]=0;
+    for(let i=ws.length-1;i>=0;i--){
+      for(let j=i;j<Math.min(i+7,ws.length);j++){
+        const s=ws.slice(i,j+1).join(' '),n=chars(s),fim=j+1===ws.length;
+        if(n>34&&j>i)break;
+        let c=1+((n-21)/13)**2+(n>28?.5:0);
+        if(!fim&&ligadas(ws[j],ws[j+1]))c+=9;
+        if(!fim&&pausa(ws[j]))c-=.85;
+        if(j===i&&!termina(ws[j])&&ws.length>1)c+=1.7;
+        if(c+custo[j+1]<custo[i]){custo[i]=c+custo[j+1];ate[i]=j+1}
+        if(termina(ws[j]))break;
+      }
+    }
+    for(let i=0;i<ws.length;i=ate[i]){
+      const s=ws.slice(i,ate[i]).join(' ');
+      out.push({texto:s,peso:tempo(s)});
+    }
+  }
+  return out;
+}
+
+// Partição contígua por take, sem atravessar cortes. Permite um intervalo de imagem limpa.
+export function distribuir(frases,planos){
+  const n=frases.length,ac=[0],min=[0];
+  for(const f of frases){ac.push(ac.at(-1)+f.peso);min.push(min.at(-1)+Math.max(.83,f.peso*.72))}
+  const total=planos.reduce((v,p)=>v+p.d,0),ideal=ac[n];
+  if(!n||!total||total<min[n]-.001)return [];
+  let custo=Array(n+1).fill(Infinity);custo[0]=0;
+  const passos=[];
+  for(const p of planos){
+    const novo=Array(n+1).fill(Infinity),prev=[];
+    for(let j=0;j<=n;j++)for(let i=j;i>=0;i--){
+      if(min[j]-min[i]>p.d+.001)break;
+      const q=ac[j]-ac[i],v=custo[i]+(q-p.d*ideal/total)**2/(p.d+.2)+(j===i?.45:0);
+      if(v<novo[j]){novo[j]=v;prev[j]=i}
+    }
+    passos.push(prev);custo=novo;
+  }
+  if(!Number.isFinite(custo[n]))return [];
+  const eventos=[];
+  for(let k=planos.length-1,j=n;k>=0;k--){
+    const i=passos[k][j],p=planos[k];
+    if(i!==j){
+      const tempo=Math.min(p.d,(ac[j]-ac[i])*1.55);
+      const sobra=Math.max(0,tempo-min[j]+min[i]);
+      let t=p.ini+(p.d-tempo)*(k===0?.08:.42);
+      for(let a=i;a<j;a++){
+        const fim=t+(min[a+1]-min[a])+sobra*frases[a].peso/(ac[j]-ac[i]);
+        eventos.push({...frases[a],de:t,ate:Math.min(fim,p.ini+p.d),k});t=fim;
+      }
+    }
+    j=i;
+  }
+  return eventos.sort((a,b)=>a.de-b.de);
+}
+
+// Máscara por contraste de cor contra a periferia. Limita o recorte a uma região
+// conexa. Não supõe que toda diferença de cor represente uma pessoa ou uma mão.
+const dist=(d,i,r,g,b)=>Math.max(Math.abs(d[i]-r),Math.abs(d[i+1]-g),Math.abs(d[i+2]-b));
+export function objeto(d,w,h,alfa=null,alvo=null){
+  const hist=new Map(),n=w*h;
+  for(let y=0;y<h;y+=3)for(let x=0;x<w;x+=3){
+    if(x>w*.1&&x<w*.9&&y>h*.11&&y<h*.89)continue;
+    const i=(y*w+x)*4,key=(d[i]>>5)*64+(d[i+1]>>5)*8+(d[i+2]>>5),v=hist.get(key)||[0,0,0,0];
+    v[0]++;for(let a=0;a<3;a++)v[1+a]+=d[i+a];hist.set(key,v);
+  }
+  const bg=[...hist.values()].sort((a,b)=>b[0]-a[0])[0];
+  if(!bg||bg[0]<n*.006)return null;
+  const r=bg[1]/bg[0],g=bg[2]/bg[0],b=bg[3]/bg[0];
+  const map=new Uint8Array(n),queue=new Int32Array(n);
+  for(let i=0;i<n;i++)if(dist(d,4*i,r,g,b)>53)map[i]=1;
+  let best=null,nota=-Infinity;
+  for(let i=0;i<n;i++){
+    if(!map[i])continue;
+    let u=0,v=1,x1=w,x2=0,y1=h,y2=0,cor=0,humano=0;
+    queue[0]=i;map[i]=0;
+    while(u<v){
+      const j=queue[u++],x=j%w,y=(j/w)|0;
+      x1=Math.min(x1,x);x2=Math.max(x2,x);y1=Math.min(y1,y);y2=Math.max(y2,y);
+      cor+=dist(d,j*4,r,g,b);
+      if(alfa&&alfa[j*4+3]>135)humano++;
+      if(x&&map[j-1]){map[j-1]=0;queue[v++]=j-1}
+      if(x+1<w&&map[j+1]){map[j+1]=0;queue[v++]=j+1}
+      if(y&&map[j-w]){map[j-w]=0;queue[v++]=j-w}
+      if(y+1<h&&map[j+w]){map[j+w]=0;queue[v++]=j+w}
+    }
+    if(v<n*.022||v>n*.52||humano>v*.45||cor/v<70||x2-x1<w*.11||y2-y1<h*.09||
+       x2-x1>w*.96||y2-y1>h*.97||v<(x2-x1)*(y2-y1)*.22)continue;
+    const box=[x1/w,y1/h,x2/w,y2/h];
+    const delta=alvo?box.reduce((sum,q,i)=>sum+Math.abs(q-alvo[i]),0):0;
+    if(delta>.54)continue;
+    const score=Math.sqrt(v/n)-delta;
+    if(score>nota){nota=score;best={box,indices:queue.slice(0,v),r,g,b}}
+  }
+  return best;
+}
+
+// A superfície de uma mesa, tecido ou horizonte pode atravessar a largura toda.
+// Procura uma borda contínua em colunas independentes. O consenso rejeita reflexos
+// localizados. Recalcular só perto da altura prevista durante a entrada.
+export function superficie(d,w,h,alfa=null,prevista=null){
+  const centro=prevista==null?null:Math.round(prevista*h);
+  const de=Math.max(3,centro==null?Math.floor(.238*h):centro-Math.ceil(h*.08));
+  const ate=Math.min(h-3,centro==null?Math.floor(.77*h):centro+Math.ceil(h*.08));
+  const pontos=[],hist=new Float32Array(h),raio=Math.ceil(.035*h);
+  for(let x=0;x<w;x++){
+    let melhor=0,pos=0;
+    for(let y=de;y<ate;y++){
+      const i=((y-2)*w+x)*4,j=i+16*w;
+      if(alfa&&alfa[i+3]>135)continue;
+      const forca=dist(d,i,d[j],d[j+1],d[j+2]);
+      const nota=Math.min(160,forca)/(1+(centro==null?(y-de)*4:Math.abs(y-centro)*12)/h);
+      if(forca>34&&nota>melhor){melhor=nota;pos=y}
+    }
+    pontos.push(pos);
+    if(pos&&x>w*.08&&x<w*.92)
+      for(let y=pos-raio;y<=pos+raio;y++)hist[y]+=1-Math.abs(y-pos)/(raio+1);
+  }
+  let pico=de;
+  for(let y=de+1;y<ate;y++)if(hist[y]>hist[pico])pico=y;
+  if(hist[pico]<w*(centro==null?.32:.23))return null;
+  const perfil=pontos.map((y,x)=>{
+    const vizinhos=pontos.slice(Math.max(0,x-3),x+4).filter(v=>Math.abs(v-pico)<raio*1.7).sort((a,b)=>a-b);
+    return vizinhos[vizinhos.length>>1]||pico;
+  });
+  return {y:pico/h,perfil};
+}
+
+// Ombro, silhueta ou objeto conduzem a entrada. O texto termina em área livre.
+export function palco(amostras,alturas,larg,faixa){
+  const lista=amostras.length?amostras:[{}];
+  let best;
+  const obj=lista.find(a=>a.obj)?.obj;
+  const base=lista.filter(a=>a.obj&&obj&&a.obj.every((q,k)=>Math.abs(q-obj[k])<.16));
+  const estavel=base.length>=Math.max(2,Math.ceil(lista.length*.62));
+  const possiveis=[];
+  if(estavel){
+    const box=[0,1,2,3].map(i=>base.reduce((s,a)=>s+a.obj[i],0)/base.length);
+    for(const [k,dir] of [[1,1],[3,-1]]){
+      const y=box[k]-dir*.077;
+      if(y>=.224&&y<=.735)possiveis.push({y,dir,box});
+    }
+  }
+  const alturasBorda=lista.map(a=>a.superficie).filter(Number.isFinite);
+  if(alturasBorda.length>=Math.max(2,Math.ceil(lista.length*.7))&&Math.max(...alturasBorda)-Math.min(...alturasBorda)<.16){
+    const borda=Math.min(...alturasBorda);
+    if(borda>=.238)possiveis.push({y:Math.max(.193,borda-.074),dir:1,
+      superficie:lista.map(a=>a.superficie??null),compacto:borda<.295});
+  }
+  for(const a of [...possiveis,...alturas.map(y=>({y,dir:1}))]){
+    const {y,box}=a,f=faixa(y,.17),margem=a.compacto?.046:.062;
+    if(y<f.topo+margem||y>f.base-margem)continue;
+    const faixaY=alturas.reduce((k,q)=>Math.abs(q-y)<Math.abs(k-y)?q:k);
+    const largura=Math.min(larg,f.dir-f.esq-.024);
+    const x=limitar(box?(box[0]+box[2])/2:.5,f.esq+.012+largura/2,f.dir-.012-largura/2);
+    const risco=lista.some(q=>q.pose?.some(p=>p&&Math.abs(p.y-y)<.113&&Math.abs(p.x-x)<largura/2+.055));
+    const max=k=>Math.max(0,...lista.map(q=>q[faixaY]?.[k]||0));
+    const pessoa=max('pessoa'),pele=max('pele'),luz=max('luz');
+    const atras=!a.superficie&&!box&&!risco&&pessoa>.035&&pessoa<.26&&pele<.09;
+    const custo=(risco?16:0)+pele*5+pessoa*1.45+max('bordas')+max('movimento')*.48+
+      Math.abs(y-.40)*.42-(box?.65:a.superficie?.58:atras?.19:0);
+    if(!best||custo<best.custo)best={...a,custo,x,larg:largura,atras,claro:luz>.70};
+  }
+  return best;
+}
+
+// Duas linhas com pesos diferentes, entrada em cascata e repouso comum.
+export function linhas(s){
+  const ws=s.trim().split(/\s+/);
+  if(ws.length<2||chars(s)<12)return [ws];
+  let ponto=1,custo=Infinity;
+  for(let i=1;i<ws.length;i++){
+    const a=ws.slice(0,i).join(' '),b=ws.slice(i).join(' ');
+    const v=Math.abs(chars(a)*.68-chars(b))+(ligadas(ws[i-1],ws[i])?11:0)+(chars(b)>16?6:0);
+    if(v<custo){ponto=i;custo=v}
+  }
+  return [ws.slice(0,ponto),ws.slice(ponto)];
+}
+
+export function desenhar(g,tx,t,W,H,fonte,tinta,luz){
+  const data=tx.roteiro,rows=linhas(tx.caixaAlta?tx.texto.toUpperCase():tx.texto);
+  const n=rows.flat().length,dur=Math.max(.05,tx.ate-tx.de),s=(t-tx.de)/dur;
+  const max=tx.larg*W,dir=data.dir||1,cor=tx.cor;
+  const luzAtiva=data.efeito==='lampada'||data.efeito==='corpoFeixe';
+  const fim=tx.saida==='sumir'?limitar((tx.ate-t)/Math.min(.24,.18*dur),0,1):1;
+  const curva=p=>1-(1-limitar(p,0,1))**3;
+  const dx=tx.x*W,dy=tx.y*H;
+  g.save();g.translate(dx,dy);g.rotate(tx.rot*Math.PI/180);
+  g.textAlign='left';g.textBaseline='middle';
+  let indice=0,altura=0,ext=0;
+  const specs=rows.map((words,j)=>{
+    const lead=rows.length>1&&!j,face=lead?7:tx.fonte;
+    let size=tx.tam*(lead?.55:1);
+    g.font=fonte(face,size);
+    size*=Math.min(1,max/Math.max(1,g.measureText(words.join(' ')).width+words.length*2));
+    altura+=size*1.08;
+    return {face,words,size};
+  });
+  let top=-altura/2;
+  for(const {words,face,size} of specs){
+    g.font=fonte(face,size);
+    const space=g.measureText(' ').width,larg=words.map(w=>g.measureText(w).width);
+    const width=larg.reduce((a,b)=>a+b,0)+(words.length-1)*space;
+    ext=Math.max(ext,width);
+    let x=tx.alinh==='left'?-max/2:tx.alinh==='right'?max/2-width:-width/2;
+    const y=top+size*.54;top+=size*1.08;
+    words.forEach((w,k)=>{
+      // Artigos e preposições acompanham a palavra seguinte.
+      const passo=k>0&&ponte.test(simples(words[k-1]))?indice-.83:indice;
+      const p=curva((s-.185*passo/Math.max(1,n-1))/.31);
+      const borda=data.superficie?.find(Number.isFinite);
+      const curso=borda?Math.max(.055,borda-tx.y+.018)*H-y:data.box?H*.107:size*.56;
+      const folga=(dir>0?.82-tx.y:tx.y-.145)*H-dir*y-size*.55;
+      const desloca=dir*(1-p)*Math.max(0,Math.min(curso,folga));
+      g.save();
+      g.globalAlpha=fim*limitar(p*2.3,0,1);
+      const principal=indice===data.foco;
+      if(principal&&data.efeito==='corpoSombra'){
+        g.shadowColor='rgba(0,0,0,.62)';g.shadowBlur=size*.16;
+        g.shadowOffsetX=-luz.x*size*.15*(1-p);g.shadowOffsetY=-luz.y*size*.15*(1-p);
+      }
+      const escala=principal&&/Crescer|Alargar|Espessar|Alongar|inflar/.test(data.efeito)?.81+.19*p:
+        principal&&data.efeito==='corpoReduzir'?1+.08*(1-p):.964+.036*p;
+      g.translate(x+larg[k]/2,y+desloca-dir*(1-fim)*8);
+      g.scale(escala,escala);
+      if(principal&&luzAtiva){
+        const raio=size*1.75,brilho=g.createRadialGradient(0,0,0,0,0,raio);
+        brilho.addColorStop(0,'rgba(255,247,228,'+(.16*Math.sin(Math.PI*p))+')');
+        brilho.addColorStop(1,'rgba(255,247,228,0)');
+        g.fillStyle=brilho;g.fillRect(-raio,-raio,2*raio,2*raio);
+        g.shadowColor='rgba(255,247,228,'+(.75*Math.sin(Math.PI*p))+')';
+        g.shadowBlur=size*.33;g.fillStyle=cor;g.fillText(w,-larg[k]/2,0);
+        g.shadowBlur=0;
+      }
+      tinta(g,w,-larg[k]/2,0,size,cor,luz,tx.estilo);
+      g.restore();indice++;x+=larg[k]+space;
+    });
+  }
+  g.restore();
+  return {id:tx.id,cx:dx,cy:dy,rot:tx.rot*Math.PI/180,w:ext,h:altura};
+}
+
+// Em uma montagem nova, dá ao texto a duração de leitura e reserva um respiro.
+// Calcula primeiro sem tocar nas mídias, para que cancelar preserve todos os cortes.
+export function montar(frases,originais,ajustar){
+  const total=frases.reduce((s,f)=>s+f.peso,0);
+  const alocar=planos=>distribuir(frases,planos.map(({ini,d,ov},i)=>{
+    const entrada=(planos[i-1]?.ov||0)/2;
+    return {ini:ini+entrada,d:d-entrada-(ov||0)/2};
+  }));
+  if(ajustar&&originais.length&&originais.every(p=>!p.ov)){
+    const curtos=originais.map(p=>({...p,d:Math.min(p.d,Math.max(1.65,1.16*total/originais.length))}));
+    let s=0;
+    for(const p of curtos){p.ini=s;s+=p.d}
+    let eventos=alocar(curtos);
+    if(!eventos.length)eventos=alocar(originais);
+    if(!eventos.length)return null;
+    s=0;
+    const planos=originais.map((p,k)=>{
+      const peso=eventos.reduce((s,e)=>s+(e.k===k?e.peso:0),0);
+      const d=Math.min(p.d,peso?peso*1.12:1.15);
+      const ini=s;s+=d;return {...p,ini,d};
+    });
+    const remontados=alocar(planos);
+    if(remontados.length)return {planos,eventos:remontados};
+  }
+  const eventos=alocar(originais);
+  return eventos.length?{planos:originais,eventos}:null;
+}
+
+// Guardar só energia visual e luminosidade por célula, nunca imagens do take no projeto.
+export function mapa(d,w,h,alfa){
+  const out=new Float32Array(24*32*3);
+  for(let y=1;y<h;y+=2)for(let x=1;x<w;x+=2){
+    const i=(y*w+x)*4,j=(Math.floor(y*32/h)*24+Math.floor(x*24/w))*3;
+    const l=(d[i]*.213+d[i+1]*.715+d[i+2]*.072)/255;
+    const borda=dist(d,i,d[i-4],d[i-3],d[i-2])+dist(d,i,d[i-w*4],d[i-w*4+1],d[i-w*4+2]);
+    out[j]+=l;
+    out[j+1]+=Math.min(2,borda/90)+Math.max(0,l-.68)*3+(alfa?alfa[i+3]/255:0);
+    out[j+2]++;
+  }
+  return out;
+}
+export function eixo(cena,amostras,largura,faixa){
+  if(!amostras.length||cena.box||cena.atras||largura>.59)return cena;
+  const f=faixa(cena.y,.17),larg=Math.min(cena.larg,largura+.025);
+  const ini=f.esq+.015+larg/2,fim=f.dir-.015-larg/2;
+  let melhor=Infinity,opcao=cena;
+  for(const x of [limitar(.5,ini,fim),ini,fim]){
+    let nota=0,tom=0;
+    for(const q of amostras){
+      let peso=0,cor=0,n=0;
+      for(let y=Math.floor((cena.y-.047)*32);y<Math.ceil((cena.y+.047)*32);y++)
+        for(let k=Math.floor((x-largura/2)*24);k<Math.ceil((x+largura/2)*24);k++){
+          const j=(y*24+k)*3;
+          cor+=q.mapa[j];peso+=q.mapa[j+1];n+=q.mapa[j+2];
+        }
+      nota+=peso/Math.max(n,1);tom+=cor/Math.max(n,1);
+    }
+    nota=nota/amostras.length+Math.abs(x-.5)*.24;
+    if(nota<melhor){
+      melhor=nota;
+      const sobFeixe=Math.abs(x-.5)>.14&&cena.superficie;
+      opcao={...cena,x:sobFeixe?x+Math.sign(x-.5)*larg*.066:x,
+        larg:x===.5?cena.larg:sobFeixe?larg*.85:larg,claro:tom/amostras.length>.69};
+    }
+  }
+  return opcao;
+}

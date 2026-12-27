@@ -128,7 +128,19 @@ body.editor .voltaProj{display:inline-flex}body.editor .brand{display:none}body:
 .projetos{flex:1 1 auto;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:14px 14px max(20px,env(safe-area-inset-bottom))}
 .projetos[hidden],.app[hidden]{display:none}
 .pj-copia{display:grid;gap:8px;margin:22px 0 8px;padding-top:14px;border-top:1px solid #ffffff1a}.pj-copia small{opacity:.6;font-size:12px}.pj-copia button,.pj-rest{background:#1b1d1c;border:1px solid #ffffff22;color:inherit;border-radius:12px;padding:12px;font:inherit;text-align:center;cursor:pointer}
-.pj-novos{display:grid;grid-template-columns:1fr 1fr;gap:10px}.pj-novo.rapido{grid-column:1/-1}
+.pj-novos{display:grid;grid-template-columns:1fr 1fr;gap:10px}#abrirDisco{grid-column:1/-1}
+.pj-novos .pj-novo.roteiro{background:linear-gradient(142deg,#354149,#1b2126 67%);border-color:#53636f}
+#roteiroBroll{background:#171a1d;color:#f6f7fa;border:1px solid #40464a;border-radius:24px;width:min(92vw,450px);max-height:88dvh;overflow:auto;margin:auto;padding:22px;text-align:left}
+#roteiroBroll::backdrop{background:#020508c7}
+#roteiroBroll h2{margin:0 0 12px;font-size:21px;letter-spacing:-.4px}
+#roteiroBroll p{font-size:14px;line-height:1.44;margin:10px 0;color:#c4cacf}
+#roteiroBroll textarea{box-sizing:border-box;width:100%;background:#0f1113;color:white;resize:vertical;border:1px solid #464c50;border-radius:12px;font:16px/1.42 system-ui;padding:12px;user-select:text;-webkit-user-select:text}
+#roteiroBroll label{display:block;font-size:15px;padding:10px 0}
+#roteiroBroll input{vertical-align:middle;accent-color:#c4dcea;width:18px;height:18px;margin-right:9px}
+#roteiroBroll button{width:100%;font:600 16px system-ui;border-radius:24px;min-height:46px;background:transparent;color:#d4dce3}
+#roteiroBroll #montarRoteiro{background:#f0f4f7;color:#10161c;margin-top:12px}
+#roteiroBroll #montarRoteiro:disabled{opacity:.46}
+#roteiroBroll #erroRoteiro{color:#ffceaa}
 .pj-ola{display:flex;flex-direction:column;gap:4px;margin:4px 2px 2px}.pj-ola b{font-size:24px;letter-spacing:-.3px}.pj-ola small{color:var(--mu);font-size:13px}
 a.pj-novo{text-decoration:none}.pj-novo.foto{background:#1a1c1f;border-color:#34383d}
 .pj-tith{display:flex;align-items:flex-end;justify-content:space-between;gap:10px}.pj-filtro{display:flex;gap:4px;margin-bottom:8px}.pj-filtro button{background:transparent;border:1px solid #ffffff24;color:var(--mu);border-radius:999px;padding:6px 12px;font:inherit;font-size:12px}.pj-filtro button.on{background:#e7e8ea;color:#111;border-color:#e7e8ea}
@@ -241,6 +253,7 @@ dialog::backdrop{background:#000a}
  <div class="pj-ola"><b>O que vamos criar?</b><small>Escolha o formato. Tudo fica guardado aqui em Seus projetos.</small></div>
  <h3 class="pj-tit">Vídeo</h3>
  <div class="pj-novos"><label class="pj-novo story"><input id="arqNovoStory" type="file" accept="video/*" multiple hidden><span id="icNovoStory"></span><b>Story em vídeo</b><small>Edição automática com legenda, cortes de fala e destaques</small></label>
+ <label class="pj-novo roteiro"><input id="arqNovoBroll" type="file" accept="video/*" multiple hidden><span id="icNovoBroll"></span><b>Story com B-roll</b><small>Escolha os takes e cole o texto para animar as palavras na cena</small></label>
  <label class="pj-novo"><input id="arqNovo" type="file" accept="video/*" multiple hidden><span id="icNovo"></span><b>Reels</b><small>Edição manual com cortes, textos, música, B-roll e antes e depois</small></label>
  <label class="pj-novo rapido"><input id="arqNovoRapido" type="file" accept="video/*" multiple hidden><span id="icNovoRapido"></span><b>Procedimento rápido</b><small>Seleção automática, cortes e transições sem o áudio original</small></label>
  <button type="button" class="pj-novo prisma" id="abrirDisco"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/><path d="M15 9l2 3-2 3"/></svg><b>Prisma</b><small>Antes e depois com animação, direto no editor</small></button></div>
@@ -326,6 +339,17 @@ dialog::backdrop{background:#000a}
  <div class="fim-d" id="fimDados"></div>
  <button class="fim-b sec" id="fimRedes">Compartilhar: Instagram, WhatsApp…</button><button class="fim-b sec" id="fimBaixar">Baixar o arquivo</button>
  <div class="row2"><button id="fimVoltar">Voltar a editar</button><button id="fimProjetos">Projetos</button></div></div></div>
+<dialog id="roteiroBroll" aria-labelledby="tituloRoteiro">
+ <h2 id="tituloRoteiro">Story com B-roll</h2>
+ <p id="ajudaRoteiro"></p>
+ <textarea id="textoRoteiro" aria-label="Texto do story" rows="4" maxlength="600" placeholder="Escreva ou cole aqui. Use uma quebra de linha para marcar uma pausa."></textarea>
+ <p id="tempoRoteiro" aria-live="polite"></p>
+ <label><input type="checkbox" id="mudoRoteiro">Silenciar os takes</label>
+ <label id="ajustarLinha"><input type="checkbox" id="cortesRoteiro">Ajustar cortes ao texto</label>
+ <p id="erroRoteiro" role="alert"></p>
+ <button id="montarRoteiro">Montar story</button>
+ <button id="cancelarRoteiro">Voltar ao editor</button>
+</dialog>
 <div class="prog" id="prog" hidden><b id="progTit">Exportando…</b><div class="bar"><i id="progBar"></i></div><span id="progTxt" class="nota"></span><button id="progCancel">Cancelar</button></div>
 <script type="module" src="video-lite.js"></script>
 <script>if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');</script>
