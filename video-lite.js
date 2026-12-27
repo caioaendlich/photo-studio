@@ -18,7 +18,7 @@ import * as BK from './celular/backup.js';       // cópia de segurança de todo
 
 const $ = id => document.getElementById(id);
 // Diagnóstico local. O teste do aparelho exibe o relatório no próprio editor.
-const VERSAO = '202612271459', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
+const VERSAO = '202612271605', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
 function reg(msg) {
   const l = '[' + VERSAO + ' ' + SESSAO + ' +' + ((Date.now() - T0) / 1000).toFixed(1) + 's] ' + msg; console.log(l);
   try { const a = JSON.parse(localStorage.getItem('ms-video-log') || '[]'); a.push(new Date().toISOString().slice(11, 19) + ' ' + l); localStorage.setItem('ms-video-log', JSON.stringify(a.slice(-80))); } catch {}
@@ -1022,10 +1022,11 @@ function acabamentoStory(t,cs,exportando){
     if ((frente && ehAtras(tx)) || t < tx.de || t >= tx.ate) return;
     if(tx===luz)tx=emCena;
     const r=tx.roteiro;
-    if((r?.maos||r?.box||r?.superficie)&&tx.anim==='cineBroll'&&
-        (t-tx.de<(r.entrada||(tx.ate-tx.de)*.52)||(r.chegada&&tx.ate-t<r.saida))){
-      const mask=mascaraBroll(tx.roteiro,(t-tx.de)/(tx.ate-tx.de));
-      if(mask)return textoEmPlano(tx,t,i,mask);
+    const volume=tx.anim==='cineBroll'&&r?.plano&&BR.volume(tx,t);
+    if((volume?.recorte&&(volume.passagem>0||tx.sombraPlano!=='off'))||((r?.maos||r?.box||r?.superficie)&&tx.anim==='cineBroll'&&
+        (t-tx.de<(r.entrada||(tx.ate-tx.de)*.52)||(r.chegada&&tx.ate-t<r.saida)))){
+      const mask=mascaraBroll(tx.roteiro,volume?.fase??(t-tx.de)/(tx.ate-tx.de));
+      if(mask)return textoEmPlano(tx,t,i,mask,volume);
     }
     if (!tx.poligono?.length) return desenharTexto(tx,t,i);
     textoEmPlano(tx,t,i,null);
@@ -1416,7 +1417,7 @@ let quadroRecortado = null;
 // O recorte intercepta a luz apenas na tinta. A imagem e a legenda ficam fora deste plano.
 const planoObjeto = document.createElement('canvas');
 const penumbra = document.createElement('canvas');
-function textoEmPlano(tx,t,i,mask) {
+function textoEmPlano(tx,t,i,mask,volume=null) {
   const w=tela.width, h=tela.height;
   if (fgC.width!==w || fgC.height!==h) { fgC.width=w; fgC.height=h; }
   fgG.setTransform(1,0,0,1,0,0); fgG.clearRect(0,0,w,h);
@@ -1431,7 +1432,7 @@ function textoEmPlano(tx,t,i,mask) {
     g.closePath(); g.fill(); mask=planoObjeto;
   }
   fgG.save();
-  if(tx.anim==='cineBroll'&&tx.roteiro?.automatico&&tx.roteiro.entrada){
+  if(!volume&&tx.anim==='cineBroll'&&tx.roteiro?.automatico&&tx.roteiro.entrada){
     // Dissolver apenas a oclusão, antes do repouso. A máscara manual é soberana.
     const fase=Math.min((t-tx.de)/tx.roteiro.entrada,tx.roteiro.chegada?(tx.ate-t)/tx.roteiro.saida:Infinity);
     fgG.globalAlpha=clamp((1-fase)/.32,0,1);
@@ -1444,6 +1445,11 @@ function textoEmPlano(tx,t,i,mask) {
     g.clearRect(0,0,sw,sh); g.save();
     // Cada passe usa somente o alfa da máscara, sem pintar sua silhueta.
     function projetar(dist,raio,alfa) {
+      if(volume){
+        const z=volume.distancia;
+        dist*=.35+z;raio*=.40+z*.85;
+        alfa*=(.94-.22*z)*(.42+.58*volume.passagem);
+      }
       g.shadowBlur=raio*k;
       g.shadowOffsetX=sw*2-luz.x*dist*k;
       g.shadowOffsetY=-luz.y*dist*k*.73;
@@ -1457,6 +1463,9 @@ function textoEmPlano(tx,t,i,mask) {
     fgG.globalCompositeOperation='source-atop';
     fgG.drawImage(penumbra,0,0,w,h);
   }
+  // A sombra de contato continua no repouso. Travessias só podem esconder
+  // tinta no tempo livre, nunca no intervalo prometido para leitura.
+  if(volume)fgG.globalAlpha=volume.passagem;
   fgG.globalCompositeOperation='destination-out';
   fgG.drawImage(mask,0,0,w,h); fgG.restore();
   ctx.drawImage(fgC,0,0,W,H);
@@ -1617,6 +1626,7 @@ async function analisarClipe(c, usarMascara, postura, broll=false) {
         if(broll!=='busca')leitura.mapa=BR.mapa(d,w,h,alfa);
         leitura.obj=BR.objeto(d,w,h,alfa)?.box;
         leitura.superficie=BR.superficie(d,w,h,alfa)?.y;
+        if(postura&&broll!=='busca')leitura.fundo=BR.movimentoFundo(anterior,d,w,h,alfa,leitura.obj);
         if(usarMascara&&rosto)try{
           leitura.pose=rosto.detect(cv).faceLandmarks.flatMap(ps=>[ps[10],ps[33],ps[263],ps[1],ps[152]]);
         }catch{}
@@ -1632,7 +1642,8 @@ async function analisarClipe(c, usarMascara, postura, broll=false) {
           if(ps){
             const pontos=ps.slice(0,23).map(p=>(p.visibility??1)>.45?{x:p.x,y:p.y}:null);
             leitura.gesto=BR.lerGesto(pontos);
-            if(!leitura.pose?.length&&leitura.gesto)leitura.pose=pontos.slice(0,11).filter(Boolean);
+            if(broll!=='busca')leitura.ativa=BR.lerMaoAtiva(pontos);
+            if(!leitura.pose?.length&&(leitura.gesto||leitura.ativa?.some(Boolean)))leitura.pose=pontos.slice(0,11).filter(Boolean);
           }
         }catch{}
       }else if(postura)try{
@@ -2332,7 +2343,7 @@ tela.addEventListener('pointermove', e => {
   } else if (ps.length >= 2 && g.d0) {
     const [a, b] = ps, d = Math.hypot(b.x - a.x, b.y - a.y), ang = Math.atan2(b.y - a.y, b.x - a.x), c = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
     let rot = g.ini.rot + (ang - g.a0) * 180 / Math.PI; for (const s of [-180, -90, 0, 90, 180]) if (Math.abs(rot - s) < 4) rot = s;
-    if(g.alvo==='texto')fixarDestaque(o);
+    if(g.alvo==='texto'){fixarDestaque(o);soltarCena(o)}
     o.rot = rot; o.x = g.ini.x + (c.x - g.c0.x) / W; o.y = g.ini.y + (c.y - g.c0.y) / H;
     if (g.alvo === 'texto') o.tam = clamp(g.ini.tam * d / g.d0, 20, 400); else o.zoom = clamp(g.ini.zoom * d / g.d0, .3, 6);
   }
@@ -2463,7 +2474,7 @@ function atualizarPainel() {
   else if (f === 'fonte' && o) h = `<h4>Fonte</h4><div class="fontes">${FONTES.map((ft, i) => `<button class="fonte${o.fonte === i ? ' on' : ''}" data-fonte="${i}" style="font:${ft[1]} 18px '${ft[0]}'">${ft[2]}</button>`).join('')}</div>`;
   else if (f === 'estiloTexto' && o) h = `<h4>Posição deste texto</h4>${chips('plano', [['frente','Na frente'],['pessoa','Atrás da pessoa'],['objeto','Atrás do objeto']], o.poligono || o.roteiro?.box || o.roteiro?.superficie ? 'objeto' : ehAtras(o) ? 'pessoa' : 'frente')}${(o.poligono || o.roteiro?.box || o.roteiro?.superficie || ehAtras(o)) ? '<h4>Sombra sobre as letras</h4>'+chips('sombraPlano', [['off','Sem sombra'],['perto','Contato'],['fundo','Profunda']],o.sombraPlano || 'perto') : ''}<h4>Kit editorial</h4>${chips('kit', Object.entries(KIT).map(([k, v]) => [k, v.nome]), o.kit || '')}<h4 style="margin-top:12px">Estilo</h4>${chips('estilo', EST_TEXTO, o.estilo)}${['contorno', 'caixaCor', 'oco'].includes(o.estilo) ? '<p class="nota" style="margin-top:10px">Cor do ' + (o.estilo === 'caixaCor' ? 'fundo' : 'contorno') + '</p>' + paleta('cor2', o.cor2) : ''}${o.estilo === 'oco' ? '<h4 style="margin-top:12px">Direção</h4>' + chips('vertical', [[true, 'Vertical'], [false, 'Horizontal']], o.vertical !== false) + '<p class="nota">A cor do texto é a parte cheia; a cor do contorno aparece sobre a pessoa.</p>' : ''}${o.estilo === 'janela' ? '<p class="nota" style="margin-top:10px">A cor do texto é a da faixa. Arraste o texto para a esquerda ou a direita para trocar o lado.</p>' : ''}`;
   else if (f === 'corTexto' && o) h = `<h4>Cor do texto</h4>${paleta('cor', o.cor)}<p class="nota" style="margin-top:10px">Cor do contorno ou da caixa</p>${paleta('cor2', o.cor2)}`;
-  else if (f === 'animacao' && o) h = painelDirecao(o)+`<h4>Entrada</h4>${chips('anim', o.roteiro?[[ 'cineBroll','Texto em cena'],...ANIM_IN]:ANIM_IN, o.anim)}${BR.emite(o)?sl('potencia','Luz na cena',0,1.3,.05,o.potencia??.8):fonteLuz(o)?sl('potencia','Emissão',.1,1.3,.05,o.potencia??1)+(o.anim==='lampada'?chips('segueTronco',[[false,'Fixa'],[true,'Seguir tronco']],!!o.segueTronco):''):''}${o.anim === 'onda' ? painelOnda(o) : ''}<h4 style="margin-top:12px">Saída</h4>${chips('saida', [['nenhuma', 'Corte'], ['sumir', 'Sumir']], o.saida)}`;
+  else if (f === 'animacao' && o) h = painelDirecao(o)+(o.roteiro?.plano&&o.anim==='cineBroll'?sl('profundidade','Profundidade',0,1,.05,o.profundidade??1):'')+`<h4>Entrada</h4>${chips('anim', o.roteiro?[[ 'cineBroll','Texto em cena'],...ANIM_IN]:ANIM_IN, o.anim)}${BR.emite(o)?sl('potencia','Luz na cena',0,1.3,.05,o.potencia??.8):fonteLuz(o)?sl('potencia','Emissão',.1,1.3,.05,o.potencia??1)+(o.anim==='lampada'?chips('segueTronco',[[false,'Fixa'],[true,'Seguir tronco']],!!o.segueTronco):''):''}${o.anim === 'onda' ? painelOnda(o) : ''}<h4 style="margin-top:12px">Saída</h4>${chips('saida', [['nenhuma', 'Corte'], ['sumir', 'Sumir']], o.saida)}`;
   else if (f === 'legenda') { const L = P.leg;
     if (!P.palavras.length) h = `<h4>Legendas automáticas</h4><p class="nota">O app ouve os takes no próprio aparelho e escreve palavra por palavra, já no tempo da fala. Na primeira vez baixa o modelo de fala.</p>${chips('modelo', [['base', 'Rápida (~80 MB)'], ['small', 'Mais precisa (~250 MB)']], st.modelo || 'base')}<button class="exp" data-b="gerarLeg" style="width:100%;justify-content:center;margin-top:10px">${ic('legenda')} Gerar legendas</button>`;
     else h = `<button data-b="verDuvidas">Conferir fala e comparar roteiro</button><h4>Legendas <span><button data-b="gerarLeg">Gerar de novo</button></span></h4>${chips('lEstilo', EST_LEG, L.estilo)}${chips('lppl', [[1, '1 palavra'], [2, '2'], [3, '3'], [4, '4'], [6, '6']], L.ppl)}
@@ -2552,7 +2563,7 @@ $('painel').addEventListener('input', e => {
   const k = e.target.dataset.k, o = selObj();
   if(o?.roteiro&&['rotT','de','ate','x','y'].includes(k))soltarCena(o);
   if(o?.kw&&['tam','rotT','larg','potencia','cor','cor2','de','ate','x','y'].includes(k))fixarDestaque(o);
-  if (e.target.id === 'pTexto' && o) { fixarDestaque(o); o.texto = e.target.value; if(o.roteiro)Object.assign(o.roteiro,intencaoBR(o.texto)); desenharTL(); pedirDesenho(); clearTimeout(st.tCommit); st.tCommit = setTimeout(commit, 600); return; }
+  if (e.target.id === 'pTexto' && o) { fixarDestaque(o); o.texto = e.target.value; if(o.roteiro){Object.assign(o.roteiro,intencaoBR(o.texto));delete o.roteiro.plano;delete o.profundidade;} desenharTL(); pedirDesenho(); clearTimeout(st.tCommit); st.tCommit = setTimeout(commit, 600); return; }
   if (e.target.dataset.g !== undefined) { if (e.target.dataset.orig === undefined) e.target.dataset.orig = e.target.defaultValue; editarTrecho(e.target); clearTimeout(st.tCommit); st.tCommit = setTimeout(() => { commit(); desenharTL(); }, 600); return; }
   if (!k) return;
   const v = e.target.type === 'range' ? +e.target.value : e.target.value;
@@ -2681,7 +2692,10 @@ $('painel').addEventListener('click', e => {
 function soltarCena(tx){
   const r=tx?.roteiro;
   if(!r)return;
-  delete r.maos;delete r.partida;delete r.chegada;
+  if(r.plano){
+    delete r.trilha;delete r.box;delete r.superficie;delete r.automatico;
+  }
+  delete r.maos;delete r.partida;delete r.chegada;delete r.plano;delete tx.profundidade;
 }
 // O objeto é um contorno fixo na tela. Nenhum modelo roda para essa opção.
 function aplicarPlano(tx, plano, pontos) {
@@ -3245,8 +3259,23 @@ $('arqMusica').onchange = async e => {
 /* ================= desfazer, refazer e guardar ================= */
 let hist = [], futuro = [], ultimo = '';
 let legUltima = null;   // última legenda derivada (PD.sincronizarLegenda)
+// A trilha só vale para o corte e enquadramento em que foi medida.
+function referenciaBR(tx,l){
+  if(!l)return null;
+  const c=l.c;
+  return JSON.stringify([c.id,c.media,c.ini,c.fim,c.vel,c.zoom,c.x,c.y,c.rot,c.modo,
+    P.formato,Math.round(l.ini*1000),Math.round(tx.de*1000),Math.round(tx.ate*1000)]);
+}
 function commit() {
-  legUltima = PD.sincronizarLegenda(P, layout(), legUltima);
+  const planos=layout();
+  for(const tx of P.textos||[]){
+    const r=tx.roteiro,origem=r?.plano?.origem;
+    if(!origem||origem.valor===referenciaBR(tx,planos[origem.i]))continue;
+    soltarCena(tx);
+    delete r.trilha;delete r.box;delete r.superficie;delete r.automatico;
+    r.corpo=false;r.protecao=0;r.direcao=false;
+  }
+  legUltima = PD.sincronizarLegenda(P, planos, legUltima);
   const s = JSON.stringify(P); if (s === ultimo) return;
   if (ultimo) hist.push(ultimo); if (hist.length > 80) hist.shift(); futuro = []; ultimo = s; botoesHist(); salvarDepois();
 }
@@ -3914,7 +3943,7 @@ async function montarRoteiro(){
   const original=P,mudo=$('mudoRoteiro').checked;
   $('roteiroBroll').close();
   cancelar=false;storyRodando=true;parar();
-  const textos=[],cortes=[];
+  const textos=[],cortes=[],pistas=[];
   const direcao=$('direcaoRoteiro')?.checked??true;
   const corpo=direcao&&ls('ms-video-sem-recorte')!=='1'?{}:null;
   try{
@@ -3959,6 +3988,10 @@ async function montarRoteiro(){
         }
         const ate=de+dur;
         const trecho=dados.filter((_,i)=>ini+i*d/dados.length<ate&&ini+(i+1)*d/dados.length>de);
+        if(direcao){
+          const passo=d/dados.length,origem=ini+dados.indexOf(trecho[0])*passo;
+          pistas.push({origem,d:trecho.length*passo,amostras:trecho.map(({fundo,superficie})=>({fundo,superficie}))});
+        }
         const cena=BR.palco(trecho,ALTURAS_STORY,.70,faixaInstagram);
         const tam=cena.compacto?91:118;
         const larg=Math.max(...BR.linhas(texto).map((ws,j,linhas)=>{
@@ -3966,7 +3999,7 @@ async function montarRoteiro(){
           pincelBR.font=fonteCss(fina?7:1,tam*(fina?.55:1));
           return pincelBR.measureText(ws.join(' ')).width/W;
         }));
-        const g=BR.entreMaos(trecho,larg,BR.linhas(texto).length>1)||BR.eixo(cena,trecho,larg,faixaInstagram,direcao);
+        const g=BR.entreMaos(trecho,larg,BR.linhas(texto).length>1)||(direcao&&BR.maoAtiva(trecho,larg))||BR.eixo(cena,trecho,larg,faixaInstagram,direcao);
         const estreito=direcao&&!g.maos&&g.larg<larg*.74&&g.y>.235&&texto.trim().split(/\s+/).length===2;
         const rostos=trecho.flatMap(q=>q.pose||[]).filter(Boolean).map(p=>[p.x,p.y]);
         const pessoa=!!g.maos||!!rostos.length||trecho.some(q=>q[.45]?.pessoa>.22&&q[.28]?.pessoa>.12);
@@ -3980,12 +4013,23 @@ async function montarRoteiro(){
       }
     }
     if(cancelar||original!==P)return;
-    if(direcao)BR.ligarCortes(textos,plano.planos);
-    for(const tx of textos){delete tx.roteiro.rostos;delete tx.roteiro.take}
+    if(direcao){
+      BR.ligarCortes(textos,plano.planos);
+      textos.forEach((tx,i)=>{
+        const p=pistas[i];
+        BR.prepararPlano(tx,p.amostras,tx.de-p.origem,p.d);
+      });
+    }
     const fontes=plano.ajustar?plano.planos.map(({c},i)=>({
       id:c.id,media:c.media,vel:c.vel,ini:c.ini,fim:c.fim,de:cortes[i].ini,ate:cortes[i].fim
     })):P.brollTexto?.fontes;
     P.clipes.forEach((c,k)=>Object.assign(c,cortes[k]));
+    const atuais=layout();
+    for(const tx of textos){
+      const r=tx.roteiro,i=r.take;
+      if(r.plano)r.plano.origem={i,valor:referenciaBR(tx,atuais[i])};
+      delete r.rostos;delete r.take;
+    }
     P.textos=P.textos.filter(t=>!t.roteiro).concat(textos);
     P.brollTexto={texto:plano.texto,fontes,direcao};rascunhosBR.delete(P);
     st.sel=null;commit();atualizarTudo();irPara(textos[0].de+(textos[0].ate-textos[0].de)*.56);

@@ -272,7 +272,7 @@ export function desenhar(g,tx,t,W,H,fonte,tinta,luz,soFonte=false){
   const max=tx.larg*W,dir=data.dir||1,cor=tx.cor;
   const luzAtiva=data.efeito==='lampada'||data.efeito==='corpoFeixe';
   const entrada=data.entrada?Math.min(data.entrada,dur*.47):0;
-  const estado=posicao(tx,t);
+  const estado=posicao(tx,t),fase=estado.fase;
   const fim=tx.saida==='sumir'?limitar((tx.ate-t)/(entrada?(data.saida||.14):Math.min(.24,.18*dur)),0,1):1;
   const curva=p=>1-(1-limitar(p,0,1))**3;
   const dx=estado.x*W,dy=estado.y*H;let origem=null;
@@ -288,7 +288,7 @@ export function desenhar(g,tx,t,W,H,fonte,tinta,luz,soFonte=false){
     altura+=size*1.08;
     return {face,words,size};
   });
-  if(entrada&&!data.partida)g.translate(deslocamento(data,s,(t-tx.de)/entrada,tx.x,ext/W)*W,0);
+  if(entrada&&!data.partida)g.translate(deslocamento(data,fase,(t-tx.de)/entrada,estado.x,ext*estado.escala/W)*W/estado.escala,0);
   let top=-altura/2;
   for(const {words,face,size} of specs){
     g.font=fonte(face,size);
@@ -304,7 +304,7 @@ export function desenhar(g,tx,t,W,H,fonte,tinta,luz,soFonte=false){
       const u=entrada?limitar(((t-tx.de)/entrada-.38*atraso)/.62,0,1):0;
       const p=entrada?u*u*(3-2*u):curva((s-.185*atraso)/.31);
       const borda=data.superficie?.find(Number.isFinite);
-      const limite=data.trilha?caixaNoInstante(data,s)[dir===1?1:3]:null;
+      const limite=data.trilha?caixaNoInstante(data,fase)[dir===1?1:3]:null;
       const curso=limite!=null?Math.max(.07,(limite-tx.y)*dir+.02)*H-dir*y:
         borda?Math.max(.055,borda-tx.y+.018)*H-y:data.box?H*.107:size*.56;
       const folga=(dir>0?.82-tx.y:tx.y-.145)*H-dir*y-size*.55;
@@ -580,7 +580,7 @@ export function recorteMaos(pixels,w,h,pontos){
   for(let i=0;i<w*h;i++){
     const j=4*i,x=(i%w+.5)/w,y=((i/w|0)+.5)/h;
     let peso=0;
-    for(const k of [0,4]){
+    for(let k=0;k<pontos.length;k+=4){
       const u=x-pontos[k],v=(y-pontos[k+1])*h/w;
       const dx=pontos[k+2]-pontos[k],dy=(pontos[k+3]-pontos[k+1])*h/w;
       const p=limitar((u*dx+v*dy)/(dx*dx+dy*dy+.00001),-.16,1.43);
@@ -603,7 +603,7 @@ export function ligarCortes(textos,planos){
     const ancora=(t,fase)=>{
       const r=t.roteiro,mao=maosEm(r.maos,fase),cx=caixaNoInstante(r,fase);
       const altura=fase?r.superficie?.at(-1):r.superficie?.[0];
-      if(mao)return [(mao[2]+mao[6])*.5,(mao[3]+mao[7])*.5];
+      if(mao)return centroMao(mao);
       if(cx)return [meio(cx),cx[r.dir===1?1:3]];
       return [t.x,altura??t.y];
     };
@@ -622,16 +622,24 @@ export function ligarCortes(textos,planos){
   }
 }
 export function posicao(tx,t){
-  const r=tx.roteiro,dur=Math.max(.05,tx.ate-tx.de),fase=(t-tx.de)/dur;
+  const r=tx.roteiro,v=volume(tx,t),fase=v?.fase??limitar((t-tx.de)/Math.max(.05,tx.ate-tx.de),0,1);
   const abriu=suave((t-tx.de)/Math.max(.01,r.entrada||.3));
   const saiu=tx.saida==='sumir'?suave(1-(tx.ate-t)/(r.saida||.14)):0;
   const mao=maosEm(r.maos,fase);
-  const origem=r.partida||(mao?[(mao[2]+mao[6])/2,(mao[3]+mao[7])/2]:null);
+  const origem=r.partida||(mao?centroMao(mao):null);
   const destino=r.chegada;
   const eixo=interp(interp(origem?.[0]??tx.x,tx.x,abriu),destino?.[0]??tx.x,saiu);
   const y=interp(interp(origem?.[1]??tx.y,tx.y,abriu),destino?.[1]??tx.y,saiu);
-  const inicio=r.partida?.54:mao?limitar((mao[6]-mao[2])*2.3,.46,.85):1;
+  const inicio=r.partida ? .54 : mao?.length===4 ? .52 : mao?limitar((mao[6]-mao[2])*2.3,.46,.85):1;
   const escala=interp(inicio,1,abriu)*(1-(destino?.46:0)*saiu);
+  if(v){
+    const h=linhas(tx.texto,r.estreito).length>1 ? .079 : .05;
+    const yy=limitar(y+v.y,.145+h,.82-h);
+    const dir=yy+h>=.54?.82:.91;
+    const tam=Math.min(escala*v.escala,(dir-.09)/tx.larg);
+    const margem=tx.larg*tam/2;
+    return {x:limitar(eixo+v.x,.09+margem,dir-margem),y:yy,escala:tam,fase,abriu,saiu};
+  }
   const m=tx.larg*escala/2;
   const x=(origem||destino)&&abriu-saiu<1?limitar(eixo,.09+m,(y+.065>=.54?.82:.91)-m):eixo;
   return {x,y,escala,fase,abriu,saiu};
@@ -643,7 +651,7 @@ export function buscarPassagem(anterior,busca,duracao,folga,sobra,d){
   const r=anterior?.roteiro;
   if(!r||!busca.length||sobra<.12)return null;
   const mao=maosEm(r.maos,1),caixa=caixaNoInstante(r,1);
-  const fim=mao?(mao[3]+mao[7])/2:caixa?caixa[r.dir===1?1:3]:r.superficie?.at(-1);
+  const fim=mao?centroMao(mao)[1]:caixa?caixa[r.dir===1?1:3]:r.superficie?.at(-1);
   if(!Number.isFinite(fim))return null;
   const passo=duracao/busca.length;
   if(passo>.51)return null;
@@ -660,4 +668,170 @@ export function buscarPassagem(anterior,busca,duracao,folga,sobra,d){
     if(custo<menor){menor=custo;melhor=limitar(t,0,sobra)}
   }
   return melhor;
+}
+
+// V4. Movimento relativo em duas camadas. O fundo é estimado por correspondência
+// de pequenos cantos fora da pessoa e do objeto. Só guardamos o movimento.
+export function movimentoFundo(a,b,w,h,mascara,box){
+  if(!a||!b)return null;
+  const pares=[],raio=5;
+  for(let y=10;y<h-10;y+=17)for(let x=10;x<w-10;x+=15){
+    const j=4*(y*w+x);
+    if(mascara?.[j+3]>40||box&&x/w>box[0]-.045&&x/w<box[2]+.045&&y/h>box[1]-.03&&y/h<box[3]+.03)continue;
+    // Desprezar planos lisos e bordas sem informação em um dos eixos.
+    if(Math.abs(b[j+9]-b[j-7])<10||Math.abs(b[j+8*w+1]-b[j-8*w+1])<10)continue;
+    let melhor=Infinity,segundo=Infinity,u=0,v=0;
+    for(let dv=-raio;dv<=raio;dv++)for(let du=-raio;du<=raio;du++){
+      const dif=4*(dv*w+du);let erro=0;
+      for(let i=-2;i<=2&&erro<segundo;i++){
+        let k=j+4*(i*w-2)+1;
+        for(let l=0;l<5;l++,k+=4)erro+=Math.abs(b[k]-a[k-dif]);
+      }
+      if(erro<melhor){segundo=melhor;melhor=erro;u=du;v=dv}
+      else if(erro<segundo)segundo=erro;
+    }
+    if(melhor<330&&segundo>melhor*1.22+12)pares.push([u,v,x,y]);
+  }
+  if(pares.length<5)return null;
+  const u=mediana(pares.map(p=>p[0])),v=mediana(pares.map(p=>p[1]));
+  const bons=pares.filter(p=>Math.hypot(p[0]-u,p[1]-v)<1.6);
+  if(bons.length<Math.max(5,pares.length*.64))return null;
+  const dispersao=k=>Math.max(...bons.map(p=>p[k]))-Math.min(...bons.map(p=>p[k]));
+  if(dispersao(2)<w*.3||dispersao(3)<h*.23)return null;
+  return [u/w,v/h];
+}
+
+// Relógio da captura, independente do prolongamento feito ao ligar dois takes.
+export function fasePlano(tx,t){
+  const p=tx.roteiro.plano;
+  if(!p)return limitar((t-tx.de)/Math.max(.05,tx.ate-tx.de),0,1);
+  return limitar((t-tx.de+p.offset)/p.d,0,1);
+}
+function amostraPlano(lista,fase){
+  const n=lista.length,u=limitar(fase*n-.5,0,n-1),i=Math.floor(u);
+  // Interpolação cúbica com tangentes limitadas. Evita frear em cada amostra.
+  const t=u-i;
+  const tangente=(a,b)=>a*b>0?2*a*b/(a+b):0;
+  return lista[i].map((a,k)=>{
+    const b=lista[Math.min(i+1,n-1)][k],delta=b-a;
+    const m=tangente(a-lista[Math.max(0,i-1)][k],delta);
+    const f=tangente(delta,lista[Math.min(i+2,n-1)][k]-b);
+    return a+delta*suave(t)+t*(1-t)*((1-t)*m-t*f);
+  });
+}
+export function prepararPlano(tx,amostras,offset,d){
+  const r=tx.roteiro,n=amostras.length;
+  if(!r.direcao||n<3||d/n>.36||!r.automatico)return;
+  const maos=r.maos&&r.maos.filter(Boolean).length>=n*.75;
+  const obj=r.trilha?.length===n,superficie=r.superficie?.filter(Number.isFinite).length>=n*.8;
+  const camera=amostras.filter(q=>q.fundo).length>=(n-1)*.68;
+  if(!(maos||obj||superficie||camera))return;
+  const area=b=>Math.sqrt((b[2]-b[0])*(b[3]-b[1]));
+  const ref=obj?mediana(r.trilha.map(area)):1;
+  const altura=superficie?mediana(r.superficie.filter(Number.isFinite)):0;
+  let x=0,y=0;
+  const gestos=maos?r.maos.filter(Boolean).map(centroMao):[];
+  const centro=maos?[0,1].map(k=>mediana(gestos.map(g=>g[k]))):null;
+  const bruto=amostras.map((q,i)=>{
+    if(camera&&i&&q.fundo){x+=q.fundo[0];y+=q.fundo[1]}
+    const box=obj?r.trilha[i]:null;
+    const z=box?limitar(area(box)/ref-1,-.3,.3):0;
+    if(maos){
+      const m=r.maos[i]?centroMao(r.maos[i]):centro;
+      return [x,y,(m[0]-centro[0])*.64,(m[1]-centro[1])*.8,0];
+    }
+    const dx=box?meio(box)-meio(r.box):0;
+    const dy=box?(box[1]+box[3]-r.box[1]-r.box[3])/2:superficie?(r.superficie[i]??altura)-altura:0;
+    return [x,y,dx,dy,z];
+  });
+  const refF=bruto[Math.floor(n/2)];
+  const pista=bruto.map((p,i)=>p.map((v,k)=>{
+    const suave=(2*v+(bruto[i-1]?.[k]??v)+(bruto[i+1]?.[k]??v))*.25;
+    return Math.round((suave-(k<2?refF[k]:0))*10000)/10000;
+  }));
+  if(!(maos||obj||superficie)&&!pista.some(p=>Math.abs(p[0])+Math.abs(p[1])>.01))return;
+  const leitura=ritmo(tx.texto).leitura;
+  const inicio=tx.de+r.entrada,fim=tx.ate-(r.saida||.14);
+  const folga=Math.max(0,fim-inicio-leitura);
+  // Reservar um intervalo ininterrupto. Se houver uma passagem inevitável,
+  // antecipar ou atrasar a janela para longe dela sem cortar a frase.
+  const meiaAltura=(linhas(tx.texto,r.estreito).length===2 ? .88 : .55)*tx.tam/1920+.012;
+  // Conservar a posição aprovada se a deriva aproximaria as letras de um rosto.
+  if(r.rostos?.some(([fx,fy])=>Math.abs(tx.y-fy)<meiaAltura+.096&&Math.abs(tx.x-fx)<tx.larg/2+.099)){
+    for(const a of pista)a.fill(0);
+  }
+  const risco=amostras.map((q,i)=>{
+    const m=maos?r.maos[i]:null,box=obj?r.trilha[i]:null;
+    if(m)return (m.length===4?[0]:[0,4]).some(k=>Math.min(m[k+1],m[k+3])<tx.y+meiaAltura+.049&&
+      Math.max(m[k+1],m[k+3])>tx.y-meiaAltura-.049&&
+      Math.min(m[k],m[k+2])<tx.x+tx.larg/2+.08&&Math.max(m[k],m[k+2])>tx.x-tx.larg/2-.08);
+    if(box)return box[0]<tx.x+tx.larg/2+.02&&box[2]>tx.x-tx.larg/2-.02&&
+      box[1]<tx.y+meiaAltura&&box[3]>tx.y-meiaAltura;
+    return superficie&&q.superficie!=null&&q.superficie<tx.y+meiaAltura;
+  });
+  let melhor=0,custo=Infinity;
+  for(let i=0;i<=8;i++){
+    const t=inicio-tx.de+folga*i/8;
+    const valor=risco.filter((v,j)=>v&&j*d/n-offset<t+leitura&&(j+1)*d/n-offset>t).length+.01*Math.abs(i-4);
+    if(valor<custo){melhor=t;custo=valor}
+  }
+  r.plano={pista,offset,d,de:melhor,ate:melhor+leitura,recorte:!!(maos||obj||superficie),maos:!!maos};
+  tx.profundidade=1;
+}
+export function volume(tx,t){
+  const r=tx.roteiro,p=r.plano,forca=limitar(tx.profundidade??1,0,1);
+  if(!p||!forca)return null;
+  const fase=fasePlano(tx,t),dt=t-tx.de;
+  const [fx,fy,dx,dy,z]=amostraPlano(p.pista,fase);
+  const abertura=suave(dt/r.entrada),saida=suave((tx.ate-t)/(r.saida||.14));
+  const emCena=abertura*saida;
+  const dist=Math.max(p.de-dt,dt-p.ate,0);
+  const passagem=suave(dist/.115);
+  const ganho=forca*emCena;
+  // Movimento do fundo e fração do movimento diferencial do primeiro plano.
+  // O repouso tem paralaxe limitada. Na passagem a palavra está mais distante.
+  return {fase,passagem,recorte:p.recorte,
+    x:limitar(fx*.62+(dx-fx)*.16,-.048,.048)*ganho,
+    y:limitar(fy*.60+(dy-fy)*.16,-.024,.024)*ganho,
+    escala:1+forca*(z*.14*emCena-.085*(1-emCena)),
+    distancia:limitar(.54+z*.82+.31*(1-emCena),.24,1)};
+}
+
+// Um gesto conduzido por uma única mão requer continuidade do mesmo braço.
+// Não alternar entre direita e esquerda quando as duas mãos se cruzam.
+export function lerMaoAtiva(p){
+  const a=p?.[11],b=p?.[12];
+  if(!a||!b||Math.abs(a.x-b.x)<.19)return null;
+  const ombro=(a.y+b.y)/2;
+  return [0,1].map(i=>{
+    const u=p[15+i],v=p[19+i]||p[17+i];
+    if(!u||!v||v.y<ombro+.065||v.y>.71||v.x<.065||v.x>.935||
+       Math.hypot(u.x-v.x,(u.y-v.y)*1.78)>.28)return null;
+    return [u.x,u.y,v.x,v.y];
+  });
+}
+export function maoAtiva(lista,largura){
+  if(largura>.62||lista.length<5)return null;
+  for(const i of [0,1]){
+    const trilha=lista.map(a=>a.ativa?.[i]||null);
+    const ativos=trilha.filter(Boolean);
+    if(!trilha[0]||!trilha[1]||ativos.length<lista.length*.8)continue;
+    const isolada=lista.filter((a,j)=>trilha[j]&&(!a.ativa[1-i]||a.ativa[1-i][3]>trilha[j][3]+.135));
+    if(isolada.length<lista.length*.56)continue;
+    const saltos=ativos.slice(1).map((q,k)=>Math.hypot(q[2]-ativos[k][2],1.78*(q[3]-ativos[k][3])));
+    if(Math.max(...saltos)>.235||Math.max(...saltos)<.025)continue;
+    const x=limitar(.5+(mediana(ativos.map(a=>a[2]))-.5)*.25,.385,.565);
+    const y=mediana(ativos.map(a=>a[3]))-.077;
+    const larg=Math.min(.58,2*Math.min(x-.105,.805-x));
+    if(y<.31||y>.64||larg<largura*.76)continue;
+    if(lista.some(q=>q.pose?.some(p=>p&&Math.abs(p.y-y)<.112&&Math.abs(p.x-x)<larg/2+.05)))continue;
+    // Interpolar uma ausência isolada. Uma sequência ausente não inventa gesto.
+    for(let j=1;j<trilha.length-1;j++)if(!trilha[j]&&trilha[j-1]&&trilha[j+1])
+      trilha[j]=trilha[j-1].map((v,k)=>(v+trilha[j+1][k])/2);
+    return {x,y,larg,dir:1,claro:false,atras:false,maos:trilha.map(a=>a?.map(v=>Math.round(v*1e4)/1e4)??null)};
+  }
+  return null;
+}
+function centroMao(m){
+  return m.length===4?[m[2],m[3]]:[(m[2]+m[6])*.5,(m[3]+m[7])*.5];
 }

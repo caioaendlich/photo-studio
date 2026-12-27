@@ -161,3 +161,43 @@ lateral[1].x=futuro.x;lateral[1].roteiro.estreito=true;
 br.ligarCortes(lateral,takes(corte,corte));
 assert(lateral[1].roteiro.partida);
 console.log('Expansão tardia, margem e recomposição lateral OK');
+
+// V4. Plano de fundo conhecido, recorte em repouso e trajetórias sem saltos.
+const fundo0=new Uint8ClampedArray(w*h*4),fundo1=fundo0.slice();
+for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+  const n=(x*x*73+y*y*53+x*y*37+19*x+11*y)%251;
+  fundo0[4*(y*w+x)+1]=n;
+  if(x+2<w&&y>0)fundo1[4*((y-1)*w+x+2)+1]=n;
+}
+assert.deepEqual(br.movimentoFundo(fundo0,fundo1,w,h),[2/w,-1/h]);
+assert.equal(br.movimentoFundo(fundo0,fundo1,w,h,null,[0,0,1,1]),null);
+assert.equal(br.movimentoFundo(fundo0,new Uint8ClampedArray(fundo0.length),w,h),null);
+const mov=Array.from({length:13},(_,i)=>({obj:[.17+i*.024,.44-i*.003,.43+i*.031,.69+i*.004],fundo:[-.012,0]}));
+const cartao={texto:'O gesto.',de:.15,ate:1.9,tam:118,larg:.36,x:.5,y:.315,saida:'sumir',
+  roteiro:{direcao:true,automatico:true,entrada:.30,trilha:br.trajeto(mov),box:mov[6].obj,amostras:mov.length}};
+br.prepararPlano(cartao,mov,.015,1.8);
+const pista4=cartao.roteiro.plano;
+assert(pista4.recorte&&pista4.ate-pista4.de>=.9999);
+assert.equal(br.volume(cartao,.9).passagem,0);
+assert(br.volume(cartao,1.89).passagem>.9);
+assert(br.posicao(cartao,.55).escala<br.posicao(cartao,1.60).escala);
+assert(Math.abs(br.fasePlano(cartao,.15)-.015/1.8)<1e-6);
+assert.deepEqual(br.posicao(cartao,.98),br.posicao(JSON.parse(JSON.stringify(cartao)),.98));
+assert.equal(br.volume({...cartao,profundidade:0},.9),null);
+const uma=Array.from({length:11},(_,i)=>{
+ const p=[];p[11]={x:.27,y:.33};p[12]={x:.73,y:.33};
+ p[15]={x:.17,y:.56};p[19]={x:.22+.1*Math.sin(i*.45),y:.54};
+ return {ativa:br.lerMaoAtiva(p),pose:[]};
+});
+const ativa=br.maoAtiva(uma,.43);
+assert.equal(ativa.maos[0].length,4);
+assert.equal(br.maoAtiva(uma.map(q=>({...q,pose:[{x:.44,y:.46}]})),.43),null);
+assert.equal(br.maoAtiva(uma.map(()=>uma[0]),.43),null);
+assert.equal(br.maoAtiva(uma.map((q,i)=>i%2?q:{}),.43),null);
+const individual={...cartao,...ativa,roteiro:{direcao:true,entrada:.3,automatico:true,maos:ativa.maos}};
+br.prepararPlano(individual,uma,0,1.75);
+for(let t=.15;t<1.9;t+=.015){
+ const {x,y,escala}=br.posicao(individual,t);
+ assert(x-individual.larg*escala/2>=.089&&x+individual.larg*escala/2<=.911&&y>.145&&y<.82);
+}
+console.log('Fundo, paralaxe, escala, gesto solo, leitura contínua e posição salva OK');
