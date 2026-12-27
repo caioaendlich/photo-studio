@@ -16,22 +16,15 @@ import * as TM from './titulos-motion.js';      // Contorno (C44) e Janela (C45)
 import * as BK from './celular/backup.js';       // cópia de segurança de todos os projetos   // padrões do Video Studio no aparelho (Caio, 02/12/2026)
 
 const $ = id => document.getElementById(id);
-/* ================= registro de diagnóstico (pedido de Caio, 02/12/2026) =================
-   Cada etapa vai, na hora, para um canal reservado (ntfy.sh) que o Claude lê pelo Mac, e fica também no aparelho.
-   Só dado técnico: etapa, tempo, memória, tamanho e formato do vídeo, erro. Nunca o vídeo, o nome do arquivo ou o texto da fala. */
-const VERSAO = '20261227-story-1', CANAL = 'https://ntfy.sh/ms-caio-1060b586e1308c41a6c6', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
+// Diagnóstico local. O teste do aparelho exibe o relatório no próprio editor.
+const VERSAO = '20261227-ambiente-1', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
 function reg(msg) {
   const l = '[' + VERSAO + ' ' + SESSAO + ' +' + ((Date.now() - T0) / 1000).toFixed(1) + 's] ' + msg; console.log(l);
   try { const a = JSON.parse(localStorage.getItem('ms-video-log') || '[]'); a.push(new Date().toISOString().slice(11, 19) + ' ' + l); localStorage.setItem('ms-video-log', JSON.stringify(a.slice(-80))); } catch {}
-  if (!window.MS_NATIVO && !/^(127\.|localhost)/.test(location.hostname)) { FILA_REG.push(l); if (!FILA_T) FILA_T = setTimeout(enviarReg, 4000); }   // no app nativo e no teste do Mac fica só no aparelho
 }
-// Envia o registro em lotes (um envio a cada 4 s): mandar linha por linha estourava o limite do ntfy (erro 429) e perdia o registro.
-let FILA_REG = [], FILA_T = 0;
-function enviarReg(final) { FILA_T = 0; if (!FILA_REG.length) return; const corpo = FILA_REG.join('\n'); FILA_REG = [];
-  try { if (final && navigator.sendBeacon) navigator.sendBeacon(CANAL, corpo); else fetch(CANAL, { method: 'POST', body: corpo, keepalive: true }).catch(() => {}); } catch {} }
 window.addEventListener('error', e => reg('ERRO ' + (e?.message || e.error) + ' @' + String(e.filename || '').split('/').pop() + ':' + e.lineno));
 window.addEventListener('unhandledrejection', e => reg('PROMESSA ' + (e.reason?.message || e.reason)));
-window.addEventListener('pagehide', () => { reg('página saiu (pagehide)'); enviarReg(true); });
+window.addEventListener('pagehide', () => { reg('página saiu (pagehide)'); });
 document.addEventListener('visibilitychange', () => { reg('visível: ' + document.visibilityState); if (document.visibilityState === 'hidden' && st.tocando) parar(); });
 const tela = $('tela'), ctx = tela.getContext('2d');
 let W = 1080, H = 1920;
@@ -1425,28 +1418,94 @@ async function composicaoClipe(o, regra) {
   commit(); atualizarPainel(); pedirDesenho();
 }
 function corDePele(r, g, b) { return r > 95 && g > 40 && b > 20 && r > g && r > b && r - Math.min(g, b) > 15 && Math.abs(r - g) > 15; }
-async function analisarClipe(c) { // luz e tons de pele por faixa, sem segmentação; uma vez por take
-  const m = M[c.media]; let v; try { v = await abrirVideo(m.url, m.nome); } catch { return null; }
-  const cw = 108, ch = 192, cv = document.createElement('canvas'); cv.width = cw; cv.height = ch; const g = cv.getContext('2d', { willReadFrequently: true });
-  const faixas = [.22, .30, .34, .45, .57, .70], pele = faixas.map(() => 0), luz = faixas.map(() => 0); let n = 0;
-  for (const f of [.2, .5, .8]) { await seekV(v, c.ini + (c.fim - c.ini) * f);
-    const vw = v.videoWidth, vh = v.videoHeight, s = Math.max(cw / vw, ch / vh) * c.zoom; if (!vw) continue;
-    g.fillStyle = '#000'; g.fillRect(0, 0, cw, ch); g.drawImage(v, cw / 2 + c.x * cw - vw * s / 2, ch / 2 + c.y * ch - vh * s / 2, vw * s, vh * s);
-    const d = g.getImageData(0, 0, cw, ch).data; n++;
-    faixas.forEach((fy, k) => { let pp = 0, ll = 0, tot = 0; const y0 = Math.round((fy - .035) * ch), y1 = Math.round((fy + .035) * ch);
-      for (let y = y0; y <= y1; y++) for (let x = Math.round(cw * .15); x < cw * .85; x++) { const i = (y * cw + x) * 4, r = d[i], gg = d[i + 1], b = d[i + 2];
-        if (corDePele(r, gg, b)) pp++; ll += (.2126 * r + .7152 * gg + .0722 * b) / 255; tot++; }
-      pele[k] += pp / tot; luz[k] += ll / tot; });
+// Cada medição usa a área ocupada pelo texto. O pior quadro importa quando a mão
+// atravessa a faixa por um instante. Um só encaixe por take evita texto saltando.
+const ALTURAS_STORY = [.153, .19, .23, .28, .34, .45, .57, .63, .70, .76];
+function medirFaixasStory(d, w, h, anterior, alfa) {
+  const resultado = {};
+  for (const y of ALTURAS_STORY) {
+    let pele=0, luz=0, claro=0, bordas=0, movimento=0, pessoa=0, n=0;
+    const meia = y < .34 ? .054 : .043;
+    for (let j=Math.round((y-meia)*h); j<Math.round((y+meia)*h); j++) {
+      for (let x=Math.round(w*.10); x<w*.90; x++) {
+        const i=(j*w+x)*4, r=d[i], g=d[i+1], b=d[i+2];
+        const l=(.2126*r+.7152*g+.0722*b)/255;
+        luz+=l; claro+=l>.78; pele+=corDePele(r,g,b);
+        bordas+=Math.abs(g-d[i-3])+Math.abs(g-d[i-w*4+1])>57;
+        if (anterior) movimento+=Math.abs(g-anterior[i+1])>32;
+        if (alfa) pessoa+=alfa[i+3]/255;
+        n++;
+      }
+    }
+    resultado[y]={pele:pele/n,luz:luz/n,claro:claro/n,bordas:bordas/n,movimento:movimento/n,pessoa:pessoa/n};
   }
-  v.remove(); if (!n) return null;
-  const R = {}; faixas.forEach((fy, k) => R[fy] = { pele: pele[k] / n, luz: luz[k] / n });
-  return R;
+  return resultado;
+}
+function encaixeStory(amostras, yManual) {
+  if (!amostras.length) return {legY:.70,legSombra:true,kwY:.23,kwCena:.153};
+  const R={};
+  for(const y of ALTURAS_STORY) {
+    const ys=amostras.map(a=>a[y]), pico=k=>Math.max(...ys.map(a=>a[k]));
+    const media=k=>ys.reduce((n,a)=>n+a[k],0)/ys.length;
+    const pele=pico('pele'), pessoa=pico('pessoa'), claro=pico('claro');
+    const ruido=.42*media('luz')+.48*claro+1.2*media('bordas')+.65*pico('movimento');
+    R[y]={frente:ruido+4.5*pele, fundo:ruido+1.8*pessoa+2*pele, pele,pessoa,
+      sombra:pico('luz')>.63||claro>.20||media('bordas')>.15||pele>.1};
+  }
+  function melhor(opcoes, custo) {
+    return opcoes.reduce((a,b)=>custo(b)<custo(a)?b:a);
+  }
+  const legY=yManual ?? melhor([.70,.63,.76,.57,.34],y=>R[y].frente+2*Math.abs(y-.7));
+  const livres=opcoes=>opcoes.filter(y=>Math.abs(y-legY)>.125);
+  const kwY=melhor(livres([.23,.28,.34,.45,.57]),y=>R[y].frente+Math.abs(y-.23)*.8);
+  const topo=livres([.153,.19,.23,.28,.34]);
+  const kwCena=topo.length?melhor(topo,y=>R[y].fundo+Math.abs(y-.153)*1.3):null;
+  // Se a silhueta engolir o título, só usar um plano frontal onde o gesto fica livre.
+  return {legY,legSombra:R[legY]?.sombra??true,kwY,kwCena,
+    kwTopoOcupado:kwCena===null||R[kwCena].pessoa>.48||R[kwCena].pele>.24,
+    kwFrenteOcupada:R[kwY].pele>.24};
+}
+async function analisarClipe(c, usarMascara) {
+  const m=M[c.media], amostras=[];
+  if (!m?.url) return amostras;
+  const w=144,h=256, cv=document.createElement('canvas'), mask=document.createElement('canvas');
+  cv.width=mask.width=w; cv.height=mask.height=h;
+  const g=cv.getContext('2d',{willReadFrequently:true}), mg=mask.getContext('2d',{willReadFrequently:true});
+  let v,anterior;
+  try {
+    v=await abrirVideo(m.url,m.nome);
+    const vw=v.videoWidth,vh=v.videoHeight;
+    if(!vw||!vh) return amostras;
+    const s=(c.modo==='ajustar'?Math.min:Math.max)(w/vw,h/vh)*(c.zoom||1);
+    const n=c.fim-c.ini<1?2:c.fim-c.ini<6?5:7;
+    for(let j=0;j<n&&!cancelar;j++) {
+      await seekV(v,c.ini+(c.fim-c.ini)*(j+.5)/n);
+      g.fillStyle='#000'; g.fillRect(0,0,w,h); g.save();
+      g.translate((.5+(c.x||0))*w,(.5+(c.y||0))*h);
+      g.rotate((c.rot||0)*Math.PI/180);
+      g.drawImage(v,-vw*s/2,-vh*s/2,vw*s,vh*s); g.restore();
+      const d=g.getImageData(0,0,w,h).data;
+      const mk=usarMascara && mascaraDe(cv,w,h,true);
+      if(mk) {mg.clearRect(0,0,w,h);mg.drawImage(mk,0,0,w,h);}
+      amostras.push(medirFaixasStory(d,w,h,anterior,mk?mg.getImageData(0,0,w,h).data:null));
+      anterior=d;
+    }
+  } catch {reg('Story: leitura parcial do enquadramento');}
+  finally {if(v){v.remove();v.removeAttribute('src');v.load();}}
+  return amostras;
 }
 async function posicionarStory() {
-  for (const c of P.clipes) { const R = await analisarClipe(c); if (!R) { c.legY = .70; continue; }
-    c.legY = [.70, .57, .34].find(y => R[y].pele < .08) ?? .70; c.legSombra = R[c.legY].luz > .7 || (c.legY === .70 && R[.70].pele >= .08);
-    const opc = [.22, .30, .45, .57].filter(y => Math.abs(y - c.legY) > .12);
-    c.kwY = opc.reduce((a, y) => (R[y].pele < R[a].pele - .03 ? y : a), opc[0]);
+  const cena=P.story?.kwEstilo==='cena' && P.story.kwMax!==0 && P.palavras.length>0;
+  let usarMascara=false;
+  if (cena && ls('ms-video-sem-recorte')!=='1') {
+    if(storyRodando) diario('analisar o recorte da pessoa');
+    usarMascara=!!(seg||await segmentador());
+  }
+  for (const c of P.clipes) {
+    if(cancelar) break;
+    const dados=await analisarClipe(c,usarMascara);
+    Object.assign(c,encaixeStory(dados,P.leg.yManual?P.leg.y:null));
+    if(cena&&!usarMascara)c.kwTopoOcupado=true;
   }
 }
 function aplicarPalavrasChave() {
@@ -1456,10 +1515,11 @@ function aplicarPalavrasChave() {
     // nome composto (São Paulo, Black Friday) vai inteiro
     for (let k = i + 1; k < P.palavras.length && k < i + 3; k++) { const p = P.palavras[k].w; if (!/^\p{Lu}/u.test(p) || /[,;:.]$/.test(P.palavras[k - 1].w)) break; texto += ' ' + p.replace(/[.,!?;:…"]+/g, ''); }
     const de = Math.max(w.de - .08, fimAnt + .3); if (de >= T - .5) continue; const ate = Math.min(T, Math.max(de + 3, w.ate + 1.6));
-    const c = camadas(de + .01)[0]?.c, atras = est0===KW.cena, est = est0;
+    const c = camadas(de + .01)[0]?.c, atras = est0===KW.cena && !c?.kwTopoOcupado, est = est0;
+    if (!atras && c?.kwFrenteOcupada && P.story?.kwMax < 0) continue;
     if (P.textos.some(x=>x.manual && x.de<ate && x.ate>de)) continue;
     P.textos.push({ id: novoId('t'), kw: true, atras, texto, fonte: est.fonte, tam: est.tam, cor: '#ffffff', cor2: '#000000', estilo: est.estilo, alinh: 'center', caixaAlta: est.caixaAlta, caber: true, larg: est.larg,
-      x: .5, y: atras ? .153 : (c?.kwY ?? .24), sombraPlano:'fundo', rot: 0, anim: 'aproximar', saida: 'sumir', de, ate }); fimAnt = ate; n++; }
+      x: .5, y: atras ? (c?.kwCena ?? .153) : (c?.kwY ?? .24), sombraPlano:'fundo', rot: 0, anim: 'aproximar', saida: 'sumir', de, ate }); fimAnt = ate; n++; }
   return n;
 }
 const diario = e => { reg(e ? 'etapa: ' + e : 'story terminou'); try { e ? localStorage.setItem('ms-video-etapa', JSON.stringify({ e, t: Date.now() })) : localStorage.removeItem('ms-video-etapa'); } catch {} };
@@ -1472,7 +1532,7 @@ async function modoStory({ retomar = false } = {}) {
   try {
     P.story = P.story || { kwEstilo: 'cena', kwMax: -1, retrato:true };
     if (P.formato !== '9:16') mudarFormato('9:16');
-    P.leg = { ...P.leg, estilo: 'padrao', fonte: F_LEG, tam: 68, y: .70, caixaAlta: false, yManual: false };
+    P.leg = { ...P.leg, estilo: 'padrao', fonte: F_LEG, tam: 68, y: P.leg?.yManual ? P.leg.y : .70, caixaAlta: false, yManual: !!P.leg?.yManual };
     passo('ler o som do vídeo', 'Lendo o som do vídeo…', .03); await prepararAudio();
     if (cancelar) return;
     ls('ms-video-retomar', projAtual);
@@ -1481,6 +1541,7 @@ async function modoStory({ retomar = false } = {}) {
     if (ok) { commit(); salvarEmFundo(); // a legenda fica guardada antes do posicionamento
       passo('posicionar textos', 'Conferindo luz e espaço para a legenda…', .9);
       await posicionarStory();
+      if (cancelar) { ok=false; return; }
       etapa = 'escolher as palavras-chave';
       n = aplicarPalavrasChave();
       reg('story: ' + P.palavras.length + ' palavras, ' + n + ' destaques');
@@ -3133,7 +3194,7 @@ async function conferirSom0(blob, codec) {
     const ac = AC || new (window.AudioContext || window.webkitAudioContext)(), b = await new Promise((ok, no) => { const r = ac.decodeAudioData(adts, ok, no); if (r && r.then) r.then(ok, no); });
     return { ok: picoDe(b) >= .002, pico: picoDe(b), dur: b.duration }; } catch (err) { return { ok: null, motivo: String(err?.message || err) }; }
 }
-async function testeDoAparelho() { // roda no próprio iPhone um trecho curto e manda os números ao Claude pelo registro
+async function testeDoAparelho() { // roda no próprio iPhone um trecho curto e mostra os números no aparelho
   if (!P.clipes.length || st.exportando) return; parar(); fecharPainelJa(); st.exportando = true; cancelar = false; const linhas = [], diz = t => { linhas.push(t); reg('TESTE ' + t); };
   try {
     progresso('Teste do aparelho', 'Conferindo o que o iPhone suporta…', .05);
@@ -3144,7 +3205,7 @@ async function testeDoAparelho() { // roda no próprio iPhone um trecho curto e 
     const e = { ...expCalc(), limite: 4 }, cfg = await suportaWebCodecs(e); if (!cfg) { diz('exportação padrão não suportada: cairia na gravação em tempo real'); }
     else { ajustarTela(e.es); const t0 = performance.now(), r = await exportarQuadros(cfg, e), seg = (performance.now() - t0) / 1000;
       if (r) { const c = await conferirSom(r.blob); diz('exportou 4 s em ' + e.w + 'x' + e.h + ' a ' + e.fps + ' qps: ' + seg.toFixed(1) + ' s, ' + (r.blob.size / 1e6).toFixed(1) + ' MB, ' + r.info.quadros + ' quadros, ' + r.info.buscas + ' buscas, aviso de quadro ' + (rvfcOk ? 'ok' : 'não veio') + ' · som mixado pico ' + r.info.som.pico.toFixed(3) + ', ' + r.info.som.pacotes + ' pacotes · som NO ARQUIVO: ' + (c.ok ? 'ok, pico ' + c.pico.toFixed(3) + ', ' + c.dur.toFixed(1) + ' s' : 'FALHOU ' + (c.motivo || 'mudo'))); } }
-    progresso(); await aviso('Teste enviado ao Claude', linhas.join('\n'));
+    progresso(); await aviso('Resultado do teste neste aparelho', linhas.join('\n'));
   } catch (err) { diz('FALHOU: ' + (err?.message || err)); progresso(); await aviso('O teste parou', linhas.join('\n')); }
   finally { progresso(); st.exportando = false; ajustarTela(1); irPara(st.t); }
 }
@@ -3211,7 +3272,7 @@ $('icNovo').innerHTML = ic('novo'); $('icNovoStory').innerHTML = ic('story'); if
 try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
 reg('abriu · ' + navigator.userAgent.replace(/Mozilla\/5.0 |AppleWebKit\S+ |\(KHTML, like Gecko\) /g, '') + ' · tela ' + screen.width + 'x' + screen.height + '@' + devicePixelRatio + ' · standalone ' + !!navigator.standalone + ' · audioSession ' + (navigator.audioSession ? navigator.audioSession.type : 'não tem'));
 try { navigator.storage?.estimate?.().then(e => reg('espaço: usa ' + Math.round((e.usage || 0) / 1e6) + ' MB de ' + Math.round((e.quota || 0) / 1e6) + ' MB')); } catch {}
-history.replaceState(null, ''); migrar().then(mostrarProjetos).then(() => { // se o Safari fechou o app no meio do story, dizer em que etapa foi e mandar o registro
+history.replaceState(null, ''); migrar().then(mostrarProjetos).then(() => { // se o Safari fechou o app no meio do story, dizer em que etapa foi e guardar o registro
   const local = new URLSearchParams(location.search).get('storyLocal');
   if (location.port==='8787' && ['localhost','127.0.0.1'].includes(location.hostname) && /^[a-f0-9]{32}$/.test(local||'')) {
     return abrirStoryLocal(local).catch(e=>aviso('Story local',e.message));
@@ -3224,7 +3285,7 @@ history.replaceState(null, ''); migrar().then(mostrarProjetos).then(() => { // s
     const r = JSON.parse(ls('ms-video-retomadas') || '[]').filter(t => Date.now() - t < 6e5);
     if (proj && d && Date.now() - d.t < 6e5 && r.length < 3 && (leg === null || (!new URLSearchParams(location.search).has('motor') && +leg < MOTORES.length - 1))) { r.push(Date.now()); ls('ms-video-retomadas', JSON.stringify(r)); reg('retomando o story sozinho (tentativa ' + r.length + ')');
       status('O iPhone fechou a página no meio. Retomando o story com outro motor de fala…', false, 6000); abrirProjeto(proj).then(() => { if (P.clipes.length) modoStory({ retomar: true }); }); }
-    else if (!d || Date.now() - d.t < 864e5) aviso('O app fechou no meio do story', 'Da última vez o iPhone fechou a página ao ' + (d?.e || 'escrever a legenda') + '. O registro técnico já foi enviado ao Claude. O projeto está guardado: abra-o e toque em Story > Montar o story.'); } catch (e) { reg('ERRO na retomada: ' + (e?.message || e)); } });
+    else if (!d || Date.now() - d.t < 864e5) aviso('O app fechou no meio do story', 'Da última vez o iPhone fechou a página ao ' + (d?.e || 'escrever a legenda') + '. O diagnóstico ficou neste aparelho. O projeto está guardado: abra-o e toque em Story > Montar o story.'); } catch (e) { reg('ERRO na retomada: ' + (e?.message || e)); } });
 
 /* ================= cópia de segurança (Caio, 02/12/2026: pronto para virar app sem perder projeto) ================= */
 PL.guardarDeVez();
