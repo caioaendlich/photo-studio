@@ -1,7 +1,7 @@
 // Media Studio • Luz de cena. Relógio da montagem, sem temporizadores nem histórico de quadros.
 // Todas as posições estão no quadro já enquadrado. A máscara é a do próprio editor.
 export const planos = [['off','Original'],['janela','Sol de janela'],['baixo','Lanterna'],['tres','Três refletores'],['vidro','Lâmina de vidro'],['apoio','Luz de apoio']];
-export const entradas = [['lampada','Luz nas mãos'],['parede','Letreiro na parede'],['inflar','Inflar em três tempos']];
+export const entradas = [['lampada','Emitir luz'],['parede','Letreiro na parede'],['inflar','Inflar em três tempos']];
 const sat = x=>Math.max(0,Math.min(1,x));
 const curva = x=>{x=sat(x);return x*x*(3-2*x)};
 const sino = x=>Math.exp(-x*x);

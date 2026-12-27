@@ -51,7 +51,7 @@ assert.equal(pesoKW(palavras('Luz. Sombras'),0),0);
 assert.equal(pesoKW([{w:'luz',ate:1},{w:'rosto',de:2}],0),0);
 assert.equal(pesoKW(palavras('a conta de luz'),3),0);
 console.log('Story local, retomada e contexto OK');
-const {medirFaixasStory,encaixeStory}=Function(extrair('function corDePele','async function analisarClipe')+'return {medirFaixasStory,encaixeStory}')();
+const {medirFaixasStory,encaixeStory}=Function(extrair('function corDePele','async function posturaStory')+'return {medirFaixasStory,encaixeStory}')();
 const pixels = new Uint8ClampedArray(144*256*4);
 const base = medirFaixasStory(pixels,144,256);
 assert.equal(encaixeStory([base]).kwCena,.153);
@@ -71,7 +71,7 @@ console.log('Story: luz, movimento, oclusão, gesto e altura manual OK');
 const dirigir = Function('P','layout','total','novoId','ehAD',[
  'const F_SIXCAPS=1;',
  extrair('const KW =','/* ---------- recorte da pessoa'),
- extrair('function corDePele','async function analisarClipe'),
+ extrair('function corDePele','async function posturaStory'),
  extrair('const falaSensivel=', 'function duvidasFala('),
  extrair('const termosStory =','const diario = e =>'),
  'return {aplicarPalavrasChave,leiturasStory,candidatosStory,fixarDestaque};'
@@ -109,7 +109,7 @@ const dados=[limpo,cheio];
 assert.deepEqual(dito('Light Touch.',{dados:[cheio]}),[]);
 assert.equal(cena('Light Touch.',{dados})[0].anim,'parede');
 assert.equal(cena('Vou devolver luz.',{dados})[0].anim,'lampada');
-assert.equal(cena('Vou devolver luz.',{dados:[base]})[0].anim,'aproximar');
+assert.equal(cena('Vou devolver luz.',{dados:[base]})[0].anim,'lampada');
 assert.equal(cena('O foco é exagerado.',{dados})[0].anim,'inflar');
 assert.equal(cena('Light Touch.',{dados,story:{kwEstilo:'fino'}})[0].tam,112);
 const cabelo=structuredClone(limpo);
@@ -161,3 +161,25 @@ sinais.alinhar(sonda);
 assert.equal(duvidaFala(sonda[0]),false);
 assert.equal(duvidaFala(sonda[1]),true);
 console.log('Story: triagem da fala, alinhamento do roteiro, correção temporal e veto editorial OK');
+const posicao=Function(extrair('function vaoStory(', 'function preferenciasStory(')+'return {lugarStory,vaoStory}')();
+const postura=structuredClone(limpo);
+postura.pose=[];
+for(const [i,x,y] of [[11,.26,.37],[12,.78,.38],[13,.21,.65],[14,.84,.68],[15,.26,.58],[16,.75,.58],[19,.26,.55],[20,.75,.55]])postura.pose[i]={x,y};
+const corpo=[postura,postura];
+const exemplo=frase=>cena(frase,{dados:corpo})[0];
+const luz=exemplo('Vou devolver luz.');
+assert.equal(luz.direcao.plano,'torax');
+assert.ok(luz.larg<.44&&luz.larg>.18);
+for(const [palavra,anim] of Object.entries({aumentar:'Crescer',encolher:'Reduzir',esticar:'Alongar',grossura:'Espessar',entortar:'Curvar',furar:'Furar',rasgar:'Rasgar',sombra:'Sombra',alargar:'Alargar'})){
+ const t=exemplo(palavra);assert.equal(t.anim,'corpo'+anim);
+ assert.equal(t.y,luz.y);assert.equal(t.x,luz.x);
+}
+assert.equal(exemplo('Feixe de luz').anim,'corpoFeixe');
+assert.equal(exemplo('Você quer aumentar? Quero diminuir.').direcao.funcao,'resposta');
+assert.deepEqual(dito('Não quero aumentar.'),[]);
+const fechado=structuredClone(postura);
+fechado.pose[15].x=.6;
+assert.equal(posicao.vaoStory([postura,fechado],.57),null);
+assert.notEqual(cena('sombra',{dados:[fechado]})[0]?.direcao.plano,'torax');
+assert.equal(cena('sombra',{dados:[base]})[0].anim,'corpoSombra');
+console.log('Story: posição independente do efeito, gesto cruzado e resposta após pergunta OK');
