@@ -18,7 +18,7 @@ import * as BK from './celular/backup.js';       // cópia de segurança de todo
 
 const $ = id => document.getElementById(id);
 // Diagnóstico local. O teste do aparelho exibe o relatório no próprio editor.
-const VERSAO = '20261228-tipografia1', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
+const VERSAO = '20261228-bordas1', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
 function reg(msg) {
   const l = '[' + VERSAO + ' ' + SESSAO + ' +' + ((Date.now() - T0) / 1000).toFixed(1) + 's] ' + msg; console.log(l);
   try { const a = JSON.parse(localStorage.getItem('ms-video-log') || '[]'); a.push(new Date().toISOString().slice(11, 19) + ' ' + l); localStorage.setItem('ms-video-log', JSON.stringify(a.slice(-80))); } catch {}
@@ -619,6 +619,11 @@ function botoesVisuais(f,c){
  return `<div class="row2" role="group" aria-label="Alcance do ajuste">${botao(false,'Aplicar apenas a este')}${botao(true,'Aplicar a todos')}</div>
  <p class="nota">${todos?'Todos os '+n+' '+tipo:'Só '+(tipo==='takes'?'o take ':tipo==='cortes'?'o corte ':'o B-roll ')+(grupo.indexOf(c)+1)+' de '+n} · ${f==='luzCena'?'luz de cena':f==='story'?'luz de fundo':f==='ambiente'?'ambiente':f==='cor'?'cor':'transição'}</p>`;
 }
+// Caio, 28/12: o Story nascia com as bordas escurecidas e o controle de vinheta marcava zero.
+// O Retrato só liga por escolha. A escolha manual grava também o foco, o automático não gravava.
+function tirarRetratoAutomatico(p){
+ if(p.story?.retrato===true && p.story.foco===undefined && p.story.densidade===undefined)delete p.story.retrato;
+}
 function luzDoTake(c){
  const s=P.story||{};
  return c?.luzStory||{retrato:!!s.retrato,foco:s.foco||'centro',densidade:s.densidade||'media'};
@@ -858,7 +863,7 @@ function pintarCamada(src, c, o) { // o: {dx, dy, esc, alfa, adj, modoForcado}
   if (o.recorte) gl.disable(gl.SCISSOR_TEST);
 }
 function pintarClipe(c, src, o = {}) {
-  if (c.modo === 'ajustar' && c.fundo === 'video') pintarCamada(src, c, { ...o, modo: 'preencher', zoom: 1.08, semPos: true, adj: { ...c.adj, br: (c.adj.br || 0) - .45, so: 1, sa: (c.adj.sa || 0) - .2, vi: .6 } });
+  if (c.modo === 'ajustar' && c.fundo === 'video') pintarCamada(src, c, { ...o, modo: 'preencher', zoom: 1.08, semPos: true, adj: { ...c.adj, br: (c.adj.br || 0) - .45, so: 1, sa: (c.adj.sa || 0) - .2 } });
   else if (c.modo === 'ajustar' && c.fundo === 'branco' && !o.semFundo) { /* fundo branco pintado no 2D */ }
   pintarCamada(src, c, o);
 }
@@ -1950,7 +1955,7 @@ async function modoStory({ retomar = false } = {}) {
   let etapa = 'preparar', ok = false, n = 0;
   const passo = (e, txt, p) => { etapa = e; diario(e); progresso('Modo story', txt, p); };
   try {
-    P.story = P.story || { kwEstilo: 'cena', kwMax: -1, retrato:true };
+    P.story = P.story || { kwEstilo: 'cena', kwMax: -1 };
     if (P.formato !== '9:16') mudarFormato('9:16');
     P.leg = { ...P.leg, estilo: 'padrao', fonte: F_LEG, tam: 56, y: P.leg?.yManual ? P.leg.y : .70, caixaAlta: false, yManual: !!P.leg?.yManual };
     passo('ler o som do vídeo', 'Lendo o som do vídeo…', .03); await prepararAudio();
@@ -2465,6 +2470,7 @@ function atualizarPainel() {
     h=`<h4>Cor <button data-b="zerarCor">Zerar</button></h4>${botoesVisuais(f,o)}
     <div class="looks" id="looks">${ordemLooks.map(i=>`<button class="look${o.look===i?' on':''}" data-look="${i}"><canvas width="96" height="126"></canvas>${LOOKS[i][0]}</button>`).join('')}</div>
     ${o.corNova && LOOKS[o.look] ? sl('forcaCor','Intensidade',0,1,.01,o.forcaCor??1,v=>Math.round(100*v)+'%'):''}
+    ${P.clipes.some(c=>luzDoTake(c).retrato)?'<p class="nota">A luz Retrato está escurecendo as bordas, separada da Vinheta.</p><div class="row2"><button data-b="tirarBordas">Tirar bordas escuras do vídeo</button></div>':''}
     ${AJUSTES.map(([k,n,a,b])=>sl('adj.'+k,n,a,b,.01,o.adj[k]||0)).join('')}`;
   }
   else if (f === 'transicao' && o) { const i = P.clipes.indexOf(o);
@@ -2493,7 +2499,7 @@ function atualizarPainel() {
   else if (f === 'story') { const take=alvoVisual('story'), S={kwEstilo:'cena',kwMax:-1,...P.story,...luzDoTake(take)}, tem = P.palavras.length;
     takePainelStory=take?.id;
     h = `<button class="exp" data-b="roteiroBroll" style="width:100%;justify-content:center;margin-bottom:14px">${ic('texto')} Story com B-roll</button><h4>Story com fala</h4><p class="nota">Em cena combina a fala com a luz e o espaço do take. Em Auto, a legenda pode ficar sozinha.</p>
-      <p class="nota">Luz de fundo</p>${botoesVisuais('story',take)}${chips('retrato',[[false,'Original'],[true,'Retrato']],!!S.retrato)}
+      <p class="nota">Luz de fundo</p>${botoesVisuais('story',take)}${chips('retrato',[[false,'Original'],[true,'Retrato, bordas escuras']],!!S.retrato)}
       ${S.retrato ? `<p class="nota">Foco da luz</p>${chips('foco',[['esquerda','Esquerda'],['centro','Centro'],['direita','Direita']],S.foco||'centro')}
       <p class="nota">Sombra no fundo</p>${chips('densidade',[['suave','Suave'],['media','Média'],['intensa','Intensa']],S.densidade||'media')}` : ''}
       <p class="nota">Estilo da palavra-chave</p>${chips('kwEstilo', Object.entries(KW).map(([k, v]) => [k, v.nome]), S.kwEstilo)}
@@ -2639,7 +2645,7 @@ $('painel').addEventListener('click', e => {
     else if (k === 'vSuave') { const pad=PD.padrao(P);pad.voz={...pad.voz,suave:v}; }
     else if (k === 'dAtivo') PD.padrao(P).duck.ativo = v; else if (k === 'zonas') PD.padrao(P).zonas = v;
     else if (['retrato','foco','densidade'].includes(k)) { P.story=P.story||{kwEstilo:'cena',kwMax:-1};const c=alvoVisual('story');if(c){c.luzStory={...luzDoTake(c),[k]:v};distribuirVisual('story',c);}else P.story[k]=v; }
-    else if (k === 'kwEstilo' || k === 'kwMax') { P.story = P.story || { kwEstilo: 'cena', kwMax: -1, retrato:true }; P.story[k] = v; if (P.palavras.length) aplicarPalavrasChave(); }
+    else if (k === 'kwEstilo' || k === 'kwMax') { P.story = P.story || { kwEstilo: 'cena', kwMax: -1 }; P.story[k] = v; if (P.palavras.length) aplicarPalavrasChave(); }
     else if (k === 'lEstilo') { P.leg.estilo = v; if (v === 'padrao') { P.leg.fonte = F_LEG; P.leg.tam = 56; P.leg.caixaAlta = false; } } else if (k === 'lppl') P.leg.ppl = v; else if (k === 'lCaixa') P.leg.caixaAlta = v; else if (k === 'modelo') st.modelo = v;
     else if (k === 'modo') { o.modo = v; o.zoom = 1; o.x = 0; o.y = 0; } else o[k] = v;
     if(st.painel==='luzCena')distribuirVisual('luzCena',o);
@@ -2654,6 +2660,7 @@ $('painel').addEventListener('click', e => {
   if (a === 'fecharP') return fecharPainel();
   if (a === 'centrar') { o.x = 0; o.y = 0; o.rot = 0; o.zoom = 1; }
   else if (a === 'girar90') o.rot = ((Math.round(o.rot / 90) * 90 + 90 + 180) % 360) - 180;
+  else if (a === 'tirarBordas') { if(P.story)delete P.story.retrato; P.clipes.forEach(c=>{if(c.luzStory)c.luzStory.retrato=false}); }
   else if (a === 'todosEnq') P.clipes.forEach(c => { c.modo = o.modo; c.fundo = o.fundo; c.zoom = o.zoom; c.x = o.x; c.y = o.y; c.rot = o.rot; });
   else if (a === 'zerarCor') { escolherCor(o,0); distribuirVisual('cor',o); }
   else if (a === 'deAqui') { o.de = Math.min(st.t, o.ate - .2); delete o.ad; delete o.respiro; } else if (a === 'ateAqui') { o.ate = Math.max(st.t, o.de + .2); delete o.ad; delete o.respiro; }
@@ -3384,7 +3391,7 @@ async function abrirProjeto(id) {
   const s = await dbGet('proj:' + id).catch(() => null); if (!s) { await aviso('Projeto não encontrado', 'Este projeto não está mais guardado no aparelho.'); return mostrarProjetos(); }
   limparEditor(); entrarEditor(); const p = JSON.parse(s), nAntes = p.clipes.length; await carregarMidias(p);
   if (nAntes && !p.clipes.length) { history.back(); return; } // sem o vídeo, o projeto guardado fica intacto
-  P = p; projAtual = id; ultimo = JSON.stringify(P); aplicarFormato(); atualizarTudo(); irPara(0);
+  tirarRetratoAutomatico(p); P = p; projAtual = id; ultimo = JSON.stringify(P); aplicarFormato(); atualizarTudo(); irPara(0);
   if (P.story && !P.rapido && P.palavras.length && P.motorLegenda) { revisar(); resumoStory(); }
   try { localStorage.setItem('ms-video-ultimo', id); } catch {}
 }
@@ -3392,7 +3399,7 @@ async function criarProjeto(files, story, broll=false) {
   files = [...files]; if (!files.length) return;
   limparEditor(); projAtual = novoId('p'); P = novoProjeto(); P.nome = nomePadrao(story);
   if(broll){P.nome='B-roll '+nomePadrao(false).replace(/^Projeto /,'');P.brollTexto={novo:true}}
-  if (story) P.story = { kwEstilo: 'cena', kwMax: -1, retrato:true };
+  if (story) P.story = { kwEstilo: 'cena', kwMax: -1 };
   entrarEditor(); aplicarFormato(); atualizarTudo();
   st.storyPendente = story; await adicionarArquivos(files); if (P.clipes.length) salvarEmFundo();
   if (!story) avisarNaoGuardou();
