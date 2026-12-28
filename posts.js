@@ -1023,7 +1023,7 @@ const IC_FOTO = {
   frente: mi('<rect x="8" y="3" width="13" height="13" rx="2" fill="currentColor" opacity=".25"/><rect x="3" y="8" width="13" height="13" rx="2"/>'),
   tras: mi('<rect x="3" y="8" width="13" height="13" rx="2" fill="currentColor" opacity=".25"/><rect x="8" y="3" width="13" height="13" rx="2"/>'),
   olho: mi('<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'),
-  desfazer: mi('<path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>'), refazer: mi('<path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/>')
+  desfazer: '', refazer: ''
 };
 const ICONE = L => L.tipo === 'molde' ? IC_FOTO.molde : L.tipo === 'texto' ? IC_FOTO.texto : L.forma === 'imagem' ? IC_FOTO.imagem : isEditorialEffect(L.forma) ? IC_FOTO.efeito : IC_FOTO.forma;
 const OLHO = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';

@@ -18,7 +18,7 @@ import * as BK from './celular/backup.js';       // cópia de segurança de todo
 
 const $ = id => document.getElementById(id);
 // Diagnóstico local. O teste do aparelho exibe o relatório no próprio editor.
-const VERSAO = '202612271605', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
+const VERSAO = '202612280447', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
 function reg(msg) {
   const l = '[' + VERSAO + ' ' + SESSAO + ' +' + ((Date.now() - T0) / 1000).toFixed(1) + 's] ' + msg; console.log(l);
   try { const a = JSON.parse(localStorage.getItem('ms-video-log') || '[]'); a.push(new Date().toISOString().slice(11, 19) + ' ' + l); localStorage.setItem('ms-video-log', JSON.stringify(a.slice(-80))); } catch {}
@@ -35,7 +35,6 @@ const IC = {
   play: '<path d="M7 4.5v15l12-7.5z"/>', pause: '<rect x="6" y="4.5" width="4" height="15" rx="1"/><rect x="14" y="4.5" width="4" height="15" rx="1"/>',
   inicio: '<path d="M6 5v14"/><path d="M19 5l-10 7 10 7z"/>', fim: '<path d="M18 5v14"/><path d="M5 5l10 7-10 7z"/>',
   qAnt: '<path d="M15 6l-6 6 6 6"/>', qProx: '<path d="M9 6l6 6-6 6"/>',
-  desfazer: '<path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>', refazer: '<path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/>',
   exportar: '<path d="M12 3v12"/><path d="M7 8l5-5 5 5"/><path d="M5 15v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/>',
   mais: '<path d="M12 5v14M5 12h14"/>', video: '<rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3z"/>',
   texto: '<path d="M5 7V4h14v3"/><path d="M12 4v16"/><path d="M9 20h6"/>',
@@ -3844,7 +3843,8 @@ function atualizarTudo() { PD.padrao(P); Object.defineProperty(P, '_sons', { val
 $('play').onclick = () => st.tocando ? parar() : tocar();
 $('inicio').onclick = () => { parar(); irPara(0); }; $('fim').onclick = () => { parar(); irPara(total()); };
 $('qAnt').onclick = () => { parar(); irPara(st.t - 1 / 30); }; $('qProx').onclick = () => { parar(); irPara(st.t + 1 / 30); };
-for (const [id, n] of [['desfazer', 'desfazer'], ['refazer', 'refazer'], ['inicio', 'inicio'], ['fim', 'fim'], ['qAnt', 'qAnt'], ['qProx', 'qProx'], ['zoomTl', 'zoomTl']]) $(id).innerHTML = ic(n);
+$('desfazer').textContent = 'Desfazer'; $('refazer').textContent = 'Refazer'; // palavra, nunca a seta curva (Caio 28/12/2026)
+for (const [id, n] of [['inicio', 'inicio'], ['fim', 'fim'], ['qAnt', 'qAnt'], ['qProx', 'qProx'], ['zoomTl', 'zoomTl']]) $(id).innerHTML = ic(n);
 $('exportar').innerHTML = ic('exportar') + '<span>Exportar</span>'; $('icAdd').innerHTML = ic('mais');
 document.addEventListener('keydown', e => {
   if (/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName)) return;
