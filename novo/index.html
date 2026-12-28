@@ -1,0 +1,14 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1,interactive-widget=overlays-content">
+<meta http-equiv="Content-Security-Policy" content="connect-src 'self' blob: data: https://huggingface.co https://*.huggingface.co https://*.hf.co">
+<title>Media Studio</title><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="theme-color" content="#131417"><meta name="robots" content="noindex">
+<link rel="apple-touch-icon" href="../icon-180.png"><link rel="manifest" href="manifest.webmanifest"><link rel="stylesheet" href="estilo.css"></head>
+<body data-tela="inicio">
+<main id="inicio"><header><h1>Media Studio</h1></header>
+  <label class="novo" for="arq"><i></i><b>Novo story</b><span>Escolha uma foto, takes ou um vídeo falando</span></label>
+  <section id="recentes"></section></main>
+<main id="editor"><header><button id="sair">Stories</button><div class="hist"><button id="desfazer">Desfazer</button><button id="refazer">Refazer</button></div><button id="salvar" class="forte">Salvar</button></header>
+  <div id="palco"><canvas id="tela" width="720" height="1280"></canvas><div id="ig" hidden><i></i><i></i><i></i></div><div id="aviso" role="status" hidden></div></div>
+  <div id="trilho" hidden><button id="tocar" aria-label="Tocar"><svg viewBox="0 0 24 24"><path class="t" d="M8 5.2v13.6L19 12z"/><path class="p" d="M7 5.5h3.6v13H7zM13.4 5.5H17v13h-3.6z"/></svg></button><div id="fita"></div></div><section id="painel"></section><nav id="ferramentas"></nav></main>
+<dialog id="folha"></dialog><input id="arq" type="file" accept="image/*,video/*" multiple hidden><input id="arqMais" type="file" accept="video/*,image/*" multiple hidden><input id="arqSom" type="file" accept="audio/*,video/*" hidden>
+<script type="module" src="app.js"></script></body></html>

@@ -1,0 +1,18 @@
+// Fala: transcrição no aparelho, num processo separado para a memória voltar inteira ao terminar.
+const base = new URL('../celular/', import.meta.url).href;
+const MOTORES = [{ motor: 'v2', modelo: 'base' }, { motor: 'v2', modelo: 'tiny' }, { motor: 'v3', modelo: 'tiny', semPalavra: true }];
+async function mono16(buf, ini, fim) { const n = Math.max(1, Math.round((fim - ini) * 16000)), o = new OfflineAudioContext(1, n, 16000), s = o.createBufferSource(); s.buffer = buf; s.connect(o.destination); s.start(0, ini, fim - ini); return (await o.startRendering()).getChannelData(0); }
+export async function transcrever(buf, ini, fim, avisa) { let erro; const preferido = +(localStorage.getItem('msn-fala') || 0);
+  for (let k = preferido; k < MOTORES.length; k++) { try { localStorage.setItem('msn-fala', k + 1);   // se o aparelho fechar no meio, a próxima abertura começa no modelo menor
+      const audio = await mono16(buf, ini, fim), ws = await new Promise((ok, no) => { const w = new Worker(base + 'legenda-worker.js', { type: 'module' }); let vivo = setTimeout(cai, 180000); function cai() { w.terminate(); no(new Error('A fala demorou demais.')); }
+        w.onmessage = e => { clearTimeout(vivo); vivo = setTimeout(cai, 180000); const d = e.data; if (d.baixando !== undefined) avisa?.('Baixando o modelo de fala', d.baixando); else if (d.ouvindo !== undefined) avisa?.('Ouvindo', d.ouvindo); else if (d.ok) { clearTimeout(vivo); w.terminate(); ok(d.ws); } else if (d.erro) { clearTimeout(vivo); w.terminate(); no(new Error(d.erro)); } };
+        w.onerror = e => { clearTimeout(vivo); w.terminate(); no(new Error(e.message || 'O modelo de fala não abriu.')); }; w.postMessage({ audio, base: base + 'tf/', ...MOTORES[k] }, [audio.buffer]); });
+      localStorage.setItem('msn-fala', k); return ws.map(w => ({ w: w.w, de: +(ini + w.de).toFixed(3), ate: +(ini + w.ate).toFixed(3) })); } catch (e) { erro = e; } }
+  localStorage.removeItem('msn-fala'); throw erro || new Error('A fala não pôde ser lida neste aparelho.'); }
+// frases curtas de uma linha, respeitando pausa e pontuação
+export function frases(ws) { const o = []; let a = []; const tam = v => v.reduce((s, x) => s + x.w.length + 1, 0);
+  const fecha = () => { let r = a; a = []; for (let k = Math.ceil(tam(r) / 25); r.length; k--) { // divide em partes parecidas: nunca sobra uma palavra sozinha
+      let n = r.length; if (k > 1) { const alvo = tam(r) / k; let s = 0; n = 0; while (n < r.length - 1 && (!n || s + (r[n].w.length + 1) * .5 < alvo)) s += r[n++].w.length + 1; } const p = r.slice(0, n); r = r.slice(n); o.push({ de: p[0].de, ate: p.at(-1).ate, ps: p }); } };
+  for (const w of ws) { if (a.length && (w.de - a.at(-1).ate > .42 || /[.!?…]$/.test(a.at(-1).w) || (/[,;:]$/.test(a.at(-1).w) && tam(a) > 12))) fecha(); a.push(w); } fecha(); for (let i = 0; i < o.length; i++) o[i].ate = Math.min(o[i + 1]?.de ?? 1e9, Math.max(o[i].ate + .22, o[i].de + .7)); return o; }
+const VAZIAS = new Set('a o e é de da do das dos que um uma uns umas em no na nos nas por pra para com sem se não eu você ele ela isso esse essa este esta mas mais muito como já foi ser ter tem vai vou quando porque então aqui lá só também ao aos à às ou seu sua meu minha gente fazer faz são está estou aí né assim tudo todo toda'.split(' '));
+export function fortes(ws, n = 6) { const m = new Map(); ws.forEach((w, i) => { const k = w.w.toLocaleLowerCase('pt-BR').replace(/[^\p{L}\p{N}-]/gu, ''); if (k.length < 4 || VAZIAS.has(k)) return; const a = m.get(k) || { k, n: 0, i }; a.n++; m.set(k, a); }); return [...m.values()].sort((a, b) => (b.n * 2 + Math.min(b.k.length, 11) * .35) - (a.n * 2 + Math.min(a.k.length, 11) * .35)).slice(0, n).map(x => x.k); }
