@@ -45,7 +45,7 @@ export const RECEITAS = [
   { id: 'palco', nome: 'Palco', atras: true },
   { id: 'placar', nome: 'Placar' },
   { id: 'linhaViva', nome: 'Linha viva' },
-  { id: 'contornoOco', nome: 'Contorno no objeto', atras: true },
+  { id: 'contornoOco', nome: 'Texto em dois planos', atras: true },
   { id: 'janela', nome: 'Janela' },
   { id: 'rotulo', nome: 'Rótulo no objeto', objeto: true },
   { id: 'malha', nome: 'Triangulação', objeto: true },
@@ -153,7 +153,7 @@ const DESENHOS = {
     tc.font = fonte(size); const tw = tc.measureText(TXT).width;   // as duas cópias cabem inteiras na tela, contando o afastamento
     const cx = tw + 2 * kmax < W * .94 ? clamp(F.x, tw / 2 + kmax + W * .03, W - tw / 2 - kmax - W * .03) : W / 2;
     comVolume(tc, S, luz, g => g.fillText(TXT, cx - k, F.y - d), { cor });
-    palavraDeVidro(fc, env.cena, W, H, S, luz, g => { g.font = fonte(size); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(TXT, cx + k, F.y + d); }, g => { g.font = fonte(size); g.textAlign = 'center'; g.textBaseline = 'middle'; g.strokeText(TXT, cx + k, F.y + d); });
+    palavraDeVidro(fc, env.cena, W, H, S, luz, g => { g.font = fonte(size); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(TXT, cx + k, F.y + d); });
     tc.font = fonte(size); F._box = { x: F.x, y: F.y, w: tc.measureText(TXT).width + 2 * kmax, h: 2 * d + size, rot: 0 };
   },
   pisca({ fc, F, W, S, s, cor, TXT, luz }) {
@@ -274,14 +274,13 @@ const DESENHOS = {
   contornoOco({ tc, fc, F, env, W, H, S, s, luz }) {
     luz = luz || luzDaCena(env.cena, W, H);
     const vert = F.vertical !== false, base = { texto: F.texto, x: F.x, y: F.y, size: F.tam, vertical: vert, s, max: (vert ? H : W) * .94 };
-    const [mk, mg] = telaM('co-m', W, H), [ok, og] = telaM('co-o', W, H), proprio = c => c && !['#0f1013', '#ffffff'].includes(String(c).toLowerCase()) ? c : null;
+    const [mk, mg] = telaM('co-m', W, H), proprio = c => c && !['#0f1013', '#ffffff'].includes(String(c).toLowerCase()) ? c : null;
     const cx = contorno({ ...base, cheio: mg, oco: null, corCheio: '#ffffff' });
-    // o contorno sai da borda da própria palavra cheia (e não do traço da fonte, que deixava riscos por dentro do M)
-    { const lw = Math.max(1.7 * S, (cx ? Math.min(cx.w, cx.h) / 1.05 : F.tam) * .0095); for (let i = 0; i < 12; i++) { const a = i * Math.PI / 6; og.drawImage(mk, Math.cos(a) * lw, Math.sin(a) * lw); } og.globalCompositeOperation = 'destination-out'; for (let i = 0; i < (s == null ? 2 : 24); i++) og.drawImage(mk, 0, 0); og.globalCompositeOperation = 'source-over'; }   // na entrada as letras ainda estão meio transparentes: tira o miolo várias vezes para não sobrar um bloco cinza
     tc.drawImage(mk, 0, 0); naParede(tc, env.cena, F.atrasPessoa !== false ? env.pessoa : null, W, H, S, luz, { cor: proprio(F.corCheio), tom: 'rgb(20,20,24)', penumbra: .5 });   // Caio 21/12 02:12: preenchimento preto, não marrom
     if (env.pessoa) {
       const corpo = env.cena ? corMedia(env.cena, mk, W, H, { dentro: env.pessoa.canvas }) : { L: .2 };
-      fioSobreCorpo(fc, env.cena, ok, mk, W, H, S, luz, { claro: corpo.L < .55, cor: proprio(F.corLinha || F.cor) });
+      fc.save(); fc.drawImage(mk,0,0); fc.globalCompositeOperation='source-in';
+      fc.fillStyle=proprio(F.corLinha || F.cor) || (corpo.L < .55 ? '#ffffff' : '#101114'); fc.fillRect(0,0,W,H); fc.restore();
       fc.save(); fc.globalCompositeOperation = 'destination-in'; fc.drawImage(env.pessoa.canvas, 0, 0); fc.restore();
     }
     if (cx) F._box = { ...cx, rot: 0 };

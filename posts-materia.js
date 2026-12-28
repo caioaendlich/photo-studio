@@ -450,6 +450,10 @@ export function lapidar(g, m, W, H, S, luz, { e = 1, fios = 1, alfa = 1, evitar 
 export function tintaRelevo(g, txt, x, y, tamanho, cor, luz, modo, reforco = false) {
   const tr = g.getTransform(), k = Math.hypot(tr.a,tr.b), px = tamanho*k;
   if (!px || !txt) return;
+  if (modo==='legenda') {
+    g.save(); g.shadowColor='transparent'; g.shadowBlur=0; g.shadowOffsetX=0; g.shadowOffsetY=0;
+    g.fillStyle=cor; g.fillText(txt,x,y); g.restore(); return;
+  }
   const largura = g.measureText(txt).width;
   const xc = x + (g.textAlign === 'left' ? .5 : g.textAlign === 'right' ? -.5 : 0)*largura;
   let soma = 0, n = 0, altas = 0, quadrados = 0;
@@ -480,19 +484,11 @@ export function tintaRelevo(g, txt, x, y, tamanho, cor, luz, modo, reforco = fal
   // Durante a entrada, preservar a curva de opacidade inclusive em letras sobrepostas.
   const alpha=g.globalAlpha;
   g.globalAlpha=alpha*alpha;
-  if(legenda && branco){
-    // Penumbra larga por glifo, sem tarja nem halo chapado.
-    camada(.28,.055,.08+.17*amb+.16*mistura);
-    g.globalAlpha=alpha*alpha;
-  }
-  camada(legenda ? .112 : .19,legenda ? .038 : .085,legenda ? .2+.38*amb+.14*mistura : .21+.47*amb);
+  // Uma única sombra projetada. Nenhuma linha acompanha a borda da letra.
+  if (legenda) camada(.215,.14,.28+.2*amb+.08*mistura);
+  else camada(.19,.10,.21+.47*amb);
   g.globalAlpha=alpha;
   g.shadowColor='transparent';
-  if(legenda && branco){
-    g.globalAlpha=alpha*alpha;
-    g.lineJoin='round'; g.lineWidth=tamanho*(.012+.027*amb);
-    g.strokeStyle='rgba(8,8,10,'+(.25+.45*amb)+')'; g.strokeText(txt,x,y); g.globalAlpha=alpha;
-  }
   if(branco){
     const r=tamanho*.46;
     const grad=g.createLinearGradient(xc-r*dx,y-r*dy,xc+r*dx,y+r*dy);

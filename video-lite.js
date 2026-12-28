@@ -18,7 +18,7 @@ import * as BK from './celular/backup.js';       // cópia de segurança de todo
 
 const $ = id => document.getElementById(id);
 // Diagnóstico local. O teste do aparelho exibe o relatório no próprio editor.
-const VERSAO = '202612280447', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
+const VERSAO = '20261228-tipografia1', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
 function reg(msg) {
   const l = '[' + VERSAO + ' ' + SESSAO + ' +' + ((Date.now() - T0) / 1000).toFixed(1) + 's] ' + msg; console.log(l);
   try { const a = JSON.parse(localStorage.getItem('ms-video-log') || '[]'); a.push(new Date().toISOString().slice(11, 19) + ' ' + l); localStorage.setItem('ms-video-log', JSON.stringify(a.slice(-80))); } catch {}
@@ -65,9 +65,9 @@ const FONTES = [
   ['Anton', '400', 'Anton'], ['Archivo', '900', 'Archivo'], ['Jost', '300', 'Jost fina'], ['Jost', '500', 'Jost'],
   ['Satoshi', '300', 'Satoshi fina'], ['Instrument Serif', 'italic 400', 'Serif itálica'], ['Instrument Serif', '400', 'Serif'],
   ['Bodoni Moda', '900', 'Bodoni'], ['Melodrama', '400', 'Melodrama'],
-  ['Noto Sans ExtraCondensed', '900', 'Legenda padrão'], ['Six Caps', '400', 'Six Caps']
+  ['Noto Sans ExtraCondensed', '900', 'Noto condensada'], ['Six Caps', '400', 'Six Caps']
 ];
-const F_LEG = 12, F_SIXCAPS = 13;
+const F_LEG = 4, F_SIXCAPS = 13;
 const CORES = ['#ffffff', '#000000', '#c6f578', '#ffe14d', '#ff5a4f', '#ff8fb1', '#7cc4ff', '#3b5bff', '#f4e9dc', '#b8a48c', '#2f4f3a', '#6b4cff'];
 const ZERO = { br: 0, co: 0, sa: 0, te: 0, ti: 0, sh: 0, hi: 0, fa: 0, vi: 0, ni: 0, so: 0, sol: 0 };
 const AJUSTES = [['br', 'Brilho', -1, 1], ['co', 'Contraste', -1, 1], ['sa', 'Saturação', -1, 1], ['te', 'Temperatura', -1, 1], ['ti', 'Matiz', -1, 1],
@@ -106,7 +106,7 @@ function regularCor(c,valor){
 const TRANS = [['nenhuma', 'Corte seco'], ['dissolver', 'Dissolver'], ['preto', 'Passar pelo preto'], ['branco', 'Flash branco'],
   ['zoom', 'Zoom'], ['deslizar', 'Deslizar'], ['subir', 'Empurrar para cima'],
   ['janela', 'Um dentro do outro'], ['fatias', 'Recorte em fatias'], ['abrir', 'Abrir no meio']];   // Caio 08/12/2026: transições de recorte de tela
-const EST_TEXTO = [['suave', 'Sombra suave'], ['simples', 'Simples'], ['sombra', 'Sombra'], ['contorno', 'Contorno'], ['caixa', 'Caixa escura'], ['caixaClara', 'Caixa clara'], ['caixaCor', 'Caixa colorida'], ['oco', 'Contorno na pessoa'], ['janela', 'Janela (faixa vazada)']];
+const EST_TEXTO = [['suave', 'Sombra suave'], ['simples', 'Simples'], ['sombra', 'Sombra'], ['caixa', 'Caixa escura'], ['caixaClara', 'Caixa clara'], ['caixaCor', 'Caixa colorida'], ['oco', 'Texto em dois planos'], ['janela', 'Janela (faixa vazada)']];
 const ehAtras = tx => tx.atras || tx.estilo === 'oco';   // o contorno no objeto sempre usa o recorte da pessoa
 const ANIM_IN = [...LT.entradas,...efeitosDePalavra(),['onda','Seletor com onda'], ['placar', 'Placar'], ['linhaViva', 'Linha viva'], ['nenhuma', 'Nenhuma'], ['aproximar', 'Aproximar e subir'], ['surgir', 'Surgir'], ['subir', 'Subir'], ['pop', 'Pop'], ['digitar', 'Digitar'], ['palavra', 'Palavra a palavra']];
 const EST_LEG = [['padrao', 'Padrão Caio'], ['reels', 'Reels'], ['caixa', 'Palavra em caixa'], ['karaoke', 'Karaokê'], ['limpa', 'Limpa'], ['editorial', 'Editorial']];
@@ -116,7 +116,7 @@ const FORMATOS = { '9:16': [1080, 1920], '4:5': [1080, 1350], '1:1': [1080, 1080
 let uid = 0;
 const novoId = p => p + Date.now().toString(36) + (++uid).toString(36);
 const novoProjeto = () => ({ formato: '9:16', clipes: [], textos: [], palavras: [], camadas: [],
-  leg: { estilo: 'padrao', fonte: F_LEG, tam: 68, cor: '#ffffff', corAtiva: '#ffe14d', y: 0.70, ppl: 5, caixaAlta: false },
+  leg: { estilo: 'padrao', fonte: F_LEG, tam: 56, cor: '#ffffff', corAtiva: '#ffe14d', y: 0.70, ppl: 5, caixaAlta: false },
   musica: null });
 let P = novoProjeto();
 const SB = {};   // sons do padrão guardados no aparelho (id da ação → AudioBuffer)
@@ -1140,7 +1140,7 @@ function tintaEmMovimento(g,tx,t,vis,x,y,tam){
     else g.scale(1.04-.04*p,.57+.55*p);
     tinta();
   }else if(peso==='corpoEspessar'){
-    g.lineWidth=h*(.001+.047*p);g.lineJoin='round';g.strokeStyle=tx.cor;g.strokeText(vis,0,0);tinta();
+    g.scale(1+.05*p,1+.02*p);tinta();
   }else if(peso==='corpoSombra'){
     g.save();g.shadowColor='rgba(2,4,8,.95)';g.shadowBlur=h*(.025+.067*p)*Math.abs(g.getTransform().a);
     g.fillStyle='rgba(4,6,10,.73)';g.fillText(vis,-p*h*.13,p*h*.19);g.restore();tinta();
@@ -1229,7 +1229,7 @@ function desenharTexto(tx, t, i, ctx = tela.getContext("2d")) {
     if(tx.anim?.startsWith('corpo'))return tintaEmMovimento(ctx,tx,t,vis,ax,y,tam);
     if (tx.estilo === 'suave' || tx.estilo === 'sombra')
       return tintaRelevo(ctx,vis,ax,y,tam,tx.cor,luzTipografica,tx.estilo);
-    if (tx.estilo === 'contorno') { ctx.lineJoin = 'round'; ctx.lineWidth = tx.tam * .16; ctx.strokeStyle = tx.cor2; ctx.strokeText(vis, ax, y); }
+    if (tx.estilo === 'contorno') return tintaRelevo(ctx,vis,ax,y,tam,tx.cor,luzTipografica,'suave');
     ctx.fillText(vis, ax, y); ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
   });
   ctx.restore();
@@ -1284,10 +1284,10 @@ function desenharLegenda(t) {
     for (const w of ln) {
       const ativa = t >= w.de && t < w.ate + .02, dita = t >= w.de;
       ctx.save(); ctx.translate(x + w.lw / 2, y);
-      if (L.estilo === 'reels') { if (ativa) ctx.scale(1.08, 1.08); ctx.lineJoin = 'round'; ctx.lineWidth = tam * .17; ctx.strokeStyle = '#000'; ctx.textAlign = 'center'; ctx.strokeText(w.s, 0, 0); ctx.fillStyle = ativa ? L.corAtiva : L.cor; ctx.fillText(w.s, 0, 0); }
+      if (L.estilo === 'reels') { if (ativa) ctx.scale(1.08, 1.08); ctx.textAlign='center'; ctx.shadowColor='transparent'; ctx.shadowBlur=0; ctx.shadowOffsetY=0; ctx.fillStyle = ativa ? L.corAtiva : L.cor; ctx.fillText(w.s, 0, 0); }
       else if (L.estilo === 'caixa') { ctx.textAlign = 'center'; if (ativa) { ctx.fillStyle = L.corAtiva; rr(-w.lw / 2 - tam * .18, -tam * .62, w.lw + tam * .36, tam * 1.2, tam * .2); }
-        ctx.shadowColor = ativa ? 'transparent' : 'rgba(0,0,0,.6)'; ctx.shadowBlur = (previaLeve() ? ES : 1) * tam * .2; ctx.fillStyle = ativa ? '#111' : L.cor; ctx.fillText(w.s, 0, 0); }
-      else if (L.estilo === 'karaoke') { ctx.textAlign = 'center'; ctx.lineJoin = 'round'; ctx.lineWidth = tam * .14; ctx.strokeStyle = 'rgba(0,0,0,.85)'; ctx.strokeText(w.s, 0, 0); ctx.fillStyle = dita ? L.corAtiva : L.cor; ctx.fillText(w.s, 0, 0); }
+        ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.fillStyle = ativa ? '#111' : L.cor; ctx.fillText(w.s, 0, 0); }
+      else if (L.estilo === 'karaoke') { ctx.textAlign = 'center'; ctx.textAlign='center'; ctx.shadowColor='transparent'; ctx.shadowBlur=0; ctx.shadowOffsetY=0; ctx.fillStyle = dita ? L.corAtiva : L.cor; ctx.fillText(w.s, 0, 0); }
       else { ctx.textAlign='center'; ctx.globalAlpha *= L.estilo === 'limpa' && !dita ? .45 : 1;
         tintaRelevo(ctx,w.s,0,0,tam,L.cor || '#fff',luzTipografica,'legenda'); }
       ctx.restore(); x += w.lw + sep;
@@ -1296,14 +1296,16 @@ function desenharLegenda(t) {
   ctx.restore();
 }
 
-function legendaPadrao(g) { // padroes/legenda.json: Noto Sans ExtraCondensed Black 68 px em 1080, branca, contato adaptativo, uma linha
+function legendaPadrao(g) { // padroes/legenda.json: Archivo Black 56 px em 1080, branca, sem sombra, uma linha
   const L = P.leg, k = W / 1080, texto = g.ps.map(w => w.w).join(' ');
   const c = camadas(g.de + .01)[0]?.c, y = (c && c.legY != null && !L.yManual ? c.legY : L.y) * H, sombra = c && c.legSombra;
-  let tam = L.tam * k; ctx.save(); ctx.font = fonteCss(L.fonte ?? F_LEG, tam);
+  const legado=L.fonte===12 && L.tam===68;
+  const familia=legado ? F_LEG : (L.fonte ?? F_LEG);
+  let tam = (legado ? 56 : L.tam) * k; ctx.save(); ctx.font = fonteCss(familia, tam);
   const automatico=P.formato==='9:16'&&!L.yManual;
   const {esq,dir}=faixaInstagram(y/H,.04);
   const larguraMax=W*(automatico?Math.min(.7,dir-esq):.7);
-  const larg = ctx.measureText(texto).width; if (larg > larguraMax) { tam *= larguraMax / larg; ctx.font = fonteCss(L.fonte ?? F_LEG, tam); }
+  const larg = ctx.measureText(texto).width; if (larg > larguraMax) { tam *= larguraMax / larg; ctx.font = fonteCss(familia, tam); }
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
   // Só deslocar legendas largas que invadiriam a coluna de botões.
   const cx=automatico?Math.min(W/2,dir*W-ctx.measureText(texto).width/2):W/2;
@@ -1950,7 +1952,7 @@ async function modoStory({ retomar = false } = {}) {
   try {
     P.story = P.story || { kwEstilo: 'cena', kwMax: -1, retrato:true };
     if (P.formato !== '9:16') mudarFormato('9:16');
-    P.leg = { ...P.leg, estilo: 'padrao', fonte: F_LEG, tam: 68, y: P.leg?.yManual ? P.leg.y : .70, caixaAlta: false, yManual: !!P.leg?.yManual };
+    P.leg = { ...P.leg, estilo: 'padrao', fonte: F_LEG, tam: 56, y: P.leg?.yManual ? P.leg.y : .70, caixaAlta: false, yManual: !!P.leg?.yManual };
     passo('ler o som do vídeo', 'Lendo o som do vídeo…', .03); await prepararAudio();
     if (cancelar) return;
     ls('ms-video-retomar', projAtual);
@@ -2472,7 +2474,7 @@ function atualizarPainel() {
     <div class="row2"><button data-b="deAqui">Começa aqui (${fmt(o.de)}s)</button><button data-b="ateAqui">Termina aqui (${fmt(o.ate)}s)</button></div><div class="row2"><button data-b="todoVideo">O vídeo todo</button><button data-b="centrarT">Centralizar</button></div>`;
   else if (f === 'fonte' && o) h = `<h4>Fonte</h4><div class="fontes">${FONTES.map((ft, i) => `<button class="fonte${o.fonte === i ? ' on' : ''}" data-fonte="${i}" style="font:${ft[1]} 18px '${ft[0]}'">${ft[2]}</button>`).join('')}</div>`;
   else if (f === 'estiloTexto' && o) h = `<h4>Posição deste texto</h4>${chips('plano', [['frente','Na frente'],['pessoa','Atrás da pessoa'],['objeto','Atrás do objeto']], o.poligono || o.roteiro?.box || o.roteiro?.superficie ? 'objeto' : ehAtras(o) ? 'pessoa' : 'frente')}${(o.poligono || o.roteiro?.box || o.roteiro?.superficie || ehAtras(o)) ? '<h4>Sombra sobre as letras</h4>'+chips('sombraPlano', [['off','Sem sombra'],['perto','Contato'],['fundo','Profunda']],o.sombraPlano || 'perto') : ''}<h4>Kit editorial</h4>${chips('kit', Object.entries(KIT).map(([k, v]) => [k, v.nome]), o.kit || '')}<h4 style="margin-top:12px">Estilo</h4>${chips('estilo', EST_TEXTO, o.estilo)}${['contorno', 'caixaCor', 'oco'].includes(o.estilo) ? '<p class="nota" style="margin-top:10px">Cor do ' + (o.estilo === 'caixaCor' ? 'fundo' : 'contorno') + '</p>' + paleta('cor2', o.cor2) : ''}${o.estilo === 'oco' ? '<h4 style="margin-top:12px">Direção</h4>' + chips('vertical', [[true, 'Vertical'], [false, 'Horizontal']], o.vertical !== false) + '<p class="nota">A cor do texto é a parte cheia; a cor do contorno aparece sobre a pessoa.</p>' : ''}${o.estilo === 'janela' ? '<p class="nota" style="margin-top:10px">A cor do texto é a da faixa. Arraste o texto para a esquerda ou a direita para trocar o lado.</p>' : ''}`;
-  else if (f === 'corTexto' && o) h = `<h4>Cor do texto</h4>${paleta('cor', o.cor)}<p class="nota" style="margin-top:10px">Cor do contorno ou da caixa</p>${paleta('cor2', o.cor2)}`;
+  else if (f === 'corTexto' && o) h = `<h4>Cor do texto</h4>${paleta('cor', o.cor)}<p class="nota" style="margin-top:10px">Cor da caixa</p>${paleta('cor2', o.cor2)}`;
   else if (f === 'animacao' && o) h = painelDirecao(o)+(o.roteiro?.plano&&o.anim==='cineBroll'?sl('profundidade','Profundidade',0,1,.05,o.profundidade??1):'')+`<h4>Entrada</h4>${chips('anim', o.roteiro?[[ 'cineBroll','Texto em cena'],...ANIM_IN]:ANIM_IN, o.anim)}${BR.emite(o)?sl('potencia','Luz na cena',0,1.3,.05,o.potencia??.8):fonteLuz(o)?sl('potencia','Emissão',.1,1.3,.05,o.potencia??1)+(o.anim==='lampada'?chips('segueTronco',[[false,'Fixa'],[true,'Seguir tronco']],!!o.segueTronco):''):''}${o.anim === 'onda' ? painelOnda(o) : ''}<h4 style="margin-top:12px">Saída</h4>${chips('saida', [['nenhuma', 'Corte'], ['sumir', 'Sumir']], o.saida)}`;
   else if (f === 'legenda') { const L = P.leg;
     if (!P.palavras.length) h = `<h4>Legendas automáticas</h4><p class="nota">O app ouve os takes no próprio aparelho e escreve palavra por palavra, já no tempo da fala. Na primeira vez baixa o modelo de fala.</p>${chips('modelo', [['base', 'Rápida (~80 MB)'], ['small', 'Mais precisa (~250 MB)']], st.modelo || 'base')}<button class="exp" data-b="gerarLeg" style="width:100%;justify-content:center;margin-top:10px">${ic('legenda')} Gerar legendas</button>`;
@@ -2638,7 +2640,7 @@ $('painel').addEventListener('click', e => {
     else if (k === 'dAtivo') PD.padrao(P).duck.ativo = v; else if (k === 'zonas') PD.padrao(P).zonas = v;
     else if (['retrato','foco','densidade'].includes(k)) { P.story=P.story||{kwEstilo:'cena',kwMax:-1};const c=alvoVisual('story');if(c){c.luzStory={...luzDoTake(c),[k]:v};distribuirVisual('story',c);}else P.story[k]=v; }
     else if (k === 'kwEstilo' || k === 'kwMax') { P.story = P.story || { kwEstilo: 'cena', kwMax: -1, retrato:true }; P.story[k] = v; if (P.palavras.length) aplicarPalavrasChave(); }
-    else if (k === 'lEstilo') { P.leg.estilo = v; if (v === 'padrao') { P.leg.fonte = F_LEG; P.leg.tam = 68; P.leg.caixaAlta = false; } } else if (k === 'lppl') P.leg.ppl = v; else if (k === 'lCaixa') P.leg.caixaAlta = v; else if (k === 'modelo') st.modelo = v;
+    else if (k === 'lEstilo') { P.leg.estilo = v; if (v === 'padrao') { P.leg.fonte = F_LEG; P.leg.tam = 56; P.leg.caixaAlta = false; } } else if (k === 'lppl') P.leg.ppl = v; else if (k === 'lCaixa') P.leg.caixaAlta = v; else if (k === 'modelo') st.modelo = v;
     else if (k === 'modo') { o.modo = v; o.zoom = 1; o.x = 0; o.y = 0; } else o[k] = v;
     if(st.painel==='luzCena')distribuirVisual('luzCena',o);
     if(['ambModo','ambMover','tr'].includes(k))distribuirVisual(st.painel,o,k);

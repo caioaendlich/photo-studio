@@ -39,12 +39,8 @@ export function contorno({ cheio, oco, texto, x, y, size, vertical = true, corCh
         g.translate(px+w/2,base-size*.36+d*size*.36);
         g.transform(1-.045*d,0,-.09*d,1-.18*d,0,0);
         g.translate(-w/2,size*.36);
-        if (ehOco) { g.shadowColor='rgba(4,5,8,.63)';g.shadowBlur=size*.018;g.shadowOffsetY=size*.009;
-          // Filete de contato sob a luz, para manter o desenho sobre cabelo claro.
-          g.lineJoin='round'; g.lineWidth=esp*1.65;
-          g.strokeStyle='rgba(8,9,12,.54)'; g.strokeText(ch,0,0);
-          g.shadowColor='transparent'; g.lineWidth=esp; g.strokeStyle=corLinha; g.strokeText(ch,0,0); }
-        else { g.shadowColor='rgba(4,5,8,.36)';g.shadowBlur=size*.052;g.shadowOffsetY=size*.022;g.fillStyle = corCheio; g.fillText(ch, 0, 0); }
+        g.shadowColor='rgba(4,5,8,.32)'; g.shadowBlur=size*.09; g.shadowOffsetY=size*.055;
+        g.fillStyle=ehOco ? corLinha : corCheio; g.fillText(ch,0,0);
         g.restore();
       }
       px += w;

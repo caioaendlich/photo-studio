@@ -57,7 +57,6 @@ export function titulo(g,tx,t,W,H,fonte){
      if(!incha){g.fillText(txt,0,(a-b)/2);return}
      let x=-w/2;
      letras.forEach((l,j)=>{g.save();g.translate(x+av[j]/2,0);g.scale(esc[j],esc[j]);
-       if(p[2]>.01){g.lineJoin='round';g.lineWidth=n*.029*p[2];g.strokeStyle=g.fillStyle;g.strokeText(l,0,(a-b)/2)}
        g.fillText(l,0,(a-b)/2);g.restore();x+=av[j]});
    }
    if(!incha){
