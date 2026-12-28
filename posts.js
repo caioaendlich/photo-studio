@@ -1905,7 +1905,7 @@ async function antesDepoisFoto(files) {
 function conferirFoto() {
   const out = [], add = (estado, txt) => out.push([estado, txt]); if (!st.img) return [['aviso', 'Escolha uma foto primeiro.']];
   const w = W(), h = H(), story = st.formato === 'story', camadas = st.camadas.filter(L => !L.oculto && L._box);
-  const zonas = story ? [[0, 0, w, 230], [0, h - 380, w, h], [w - 140, 880, w, h - 380]] : [];
+  const zonas = story ? [[0, 0, w, 250], [0, h - 240, w, h]] : [];
   const caixa = L => { const b = L._box; return [b.x - b.w / 2, b.y - b.h / 2, b.x + b.w / 2, b.y + b.h / 2]; };
   const nome = L => '"' + String(L.texto || L.nome || L.forma || 'camada').split('\n')[0].slice(0, 22) + '"';
   if (story) { const z = camadas.filter(L => { const r = caixa(L); return zonas.some(q => r[0] < q[2] && r[2] > q[0] && r[1] < q[3] && r[3] > q[1]); });

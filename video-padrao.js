@@ -108,7 +108,11 @@ export function automatizarDuck(param, P, tIni, quando, fim) {
 }
 
 // ---------- zonas do Instagram (Reels 1080 × 1920): perfil no topo, legenda/música embaixo, botões à direita ----------
-export const ZONAS = [[0, 0, 1, 230 / 1920], [0, 1 - 380 / 1920, 1, 1], [1 - 140 / 1080, 880 / 1920, 1, 1 - 380 / 1920]];
+// Medidas nos três prints do iPhone de Caio (26/12/2026): feed e Reel aberto juntos. As laterais são o corte do Reel aberto.
+export const ZONAS = [[0, 0, 1, 250 / 1920], [0, 1680 / 1920, 1, 1], [905 / 1080, 1100 / 1920, 1, 1680 / 1920], [0, 250 / 1920, 52 / 1080, 1680 / 1920], [1028 / 1080, 250 / 1920, 1, 1100 / 1920]];
+// caixas medidas no desenho, em pixels do quadro: devolve só as que o Instagram cobriria
+export const cobertos = (caixas, W, H) => caixas.filter(b => { const c = Math.abs(Math.cos(b.rot || 0)), s = Math.abs(Math.sin(b.rot || 0)), h = b.h * .78, w = (b.w * c + h * s) / 2 - 3, a = (b.w * s + h * c) / 2 - 3;
+  return naZona([(b.cx - w) / W, (b.cy - a) / H, (b.cx + w) / W, (b.cy + a) / H]); });
 export function desenharZonas(ctx, W, H) {
   ctx.save(); ctx.fillStyle = 'rgba(255,60,120,.16)'; ctx.strokeStyle = 'rgba(255,60,120,.7)'; ctx.lineWidth = 3; ctx.setLineDash([14, 10]);
   for (const [x0, y0, x1, y1] of ZONAS) { ctx.fillRect(x0 * W, y0 * H, (x1 - x0) * W, (y1 - y0) * H); ctx.strokeRect(x0 * W, y0 * H, (x1 - x0) * W, (y1 - y0) * H); }
@@ -141,7 +145,7 @@ export function conferir(P, L, T) {
   if (P.formato === '9:16') {
     const hits = P.textos.filter(t => { const w = Math.min(1, t.larg), h = Math.min(.5, t.tam * 1.2 * Math.max(1, Math.ceil(t.texto.length * t.tam * .55 / (1080 * t.larg))) / 1920);
       return naZona([t.x - w / 2, t.y - h / 2, t.x + w / 2, t.y + h / 2]) && t.larg < .95; });
-    const legZona = P.palavras.length && (P.leg.y > 1 - 380 / 1920 - .02 || P.leg.y < 230 / 1920);
+    const legZona = P.palavras.length && (P.leg.y > 1680 / 1920 - .02 || P.leg.y < 250 / 1920 + .02);
     if (hits.length || legZona) add('zonas_instagram', 'aviso', [hits.length ? 'Texto na zona do Instagram: ' + hits.map(t => '"' + t.texto.slice(0, 20) + '"').join(', ') : '', legZona ? 'legenda embaixo demais (a legenda do Reels cobre)' : ''].filter(Boolean).join('; '), 'zonas');
     else add('zonas_instagram', 'ok', 'Nada nas zonas do Instagram.');
   }

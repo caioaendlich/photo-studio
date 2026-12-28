@@ -18,7 +18,7 @@ import * as BK from './celular/backup.js';       // cópia de segurança de todo
 
 const $ = id => document.getElementById(id);
 // Diagnóstico local. O teste do aparelho exibe o relatório no próprio editor.
-const VERSAO = '20261228-bordas1', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
+const VERSAO = '20261228-zonas1', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
 function reg(msg) {
   const l = '[' + VERSAO + ' ' + SESSAO + ' +' + ((Date.now() - T0) / 1000).toFixed(1) + 's] ' + msg; console.log(l);
   try { const a = JSON.parse(localStorage.getItem('ms-video-log') || '[]'); a.push(new Date().toISOString().slice(11, 19) + ' ' + l); localStorage.setItem('ms-video-log', JSON.stringify(a.slice(-80))); } catch {}
@@ -2452,7 +2452,7 @@ function novoLetreiro(anim){
  const ate=Math.min(fim,de+(anim==='inflar'?3.25:2.6));
  const texto=usar?w.w.replace(/[.,!?;:…]+$/u,''):({lampada:'LUZ',parede:'Light Touch',inflar:'EXAGERADO'})[anim];
  const tx={id:novoId('t'),manual:true,texto,de,ate,fonte:anim==='parede'?1:3,tam:anim==='lampada'?275:anim==='parede'?138:198,
- cor:'#ffffff',cor2:'#000000',estilo:'suave',alinh:'center',caixaAlta:anim!=='parede',larg:.87,x:.5,y:anim==='lampada'?.567:.121,rot:0,segueTronco:anim==='lampada',atras:anim!=='lampada',anim,saida:'sumir'};
+ cor:'#ffffff',cor2:'#000000',estilo:'suave',alinh:'center',caixaAlta:anim!=='parede',larg:.87,x:.5,y:anim==='lampada'?.567:.185,rot:0,segueTronco:anim==='lampada',atras:anim!=='lampada',anim,saida:'sumir'};
  if(usar)P.textos=P.textos.filter(v=>!(v.kw&&v.de<ate&&v.ate>de));
  P.textos.push(tx);commit();selecionar({tipo:'texto',id:tx.id});abrirPainel('editarTexto');irPara(de+Math.min(.68,(ate-de)/2));
 }
@@ -3688,8 +3688,20 @@ $('exportar').onclick = () => { if (!P.clipes.length) return status('Adicione os
 function silencioPlanejado() {
   return !!(P.rapido||P.brollTexto) && !P.musica && P.clipes.every(c => c.vol === 0);
 }
+// Caio, 28/12: LIGHT TOUCH saiu embaixo do nome dele. Mede cada texto como ele aparece e para a exportação antes.
+function textosCobertos() {
+  if (P.formato !== '9:16') return [];
+  const ruins = [];
+  for (const tx of P.textos) { if (!tx.texto?.trim()) continue;
+    for (const p of [.3, .5, .75]) { desenhar(tx.de + (tx.ate - tx.de) * p, true); if (PD.cobertos(hits.filter(h => h.id === tx.id), W, H).length) { ruins.push(tx); break; } } }
+  pedirDesenho(); return ruins;
+}
 async function exportarAgora() {
-  if (!P.clipes.length || st.exportando) return; parar(); fecharPainelJa(); st.exportando = true; cancelar = false; const sel = st.sel; st.sel = null; Object.keys(V).forEach(soltarVideo);
+  if (!P.clipes.length || st.exportando) return;
+  { let ruins = []; try { await carregarFontes(); ruins = textosCobertos(); } catch (e) { reg('zonas: ' + e.message); }
+    const leg = P.formato === '9:16' && P.palavras.length && (P.leg.y > 1680 / 1920 - .02 || P.leg.y < 250 / 1920 + .02);
+    if (ruins.length || leg) { const r = await aviso('O Instagram vai cobrir texto', [...ruins.map(x => '“' + x.texto.trim().slice(0, 28) + '”'), ...(leg ? ['a legenda da fala'] : [])].join(', ') + (ruins.length + leg > 1 ? ' ficam' : ' fica') + ' embaixo do nome, da música, dos botões ou na borda cortada.', [['Mostrar e ajustar', 'ver', true], ['Exportar assim mesmo', 'ir']]);
+      if (r !== 'ir') { PD.padrao(P).zonas = true; commit(); fecharPainelJa(); if (ruins[0]) { selecionar({ tipo: 'texto', id: ruins[0].id }); irPara((ruins[0].de + ruins[0].ate) / 2); } else pedirDesenho(); return; } } } parar(); fecharPainelJa(); st.exportando = true; cancelar = false; const sel = st.sel; st.sel = null; Object.keys(V).forEach(soltarVideo);
   { const precisa = () => [...P.clipes, ...(P.camadas || [])].map(c => M[c.media]).filter(m => m && !m.imagem && !m.prox && (filaLeve.includes(m) || m._fazendoLeve));
     const t0l = performance.now(); while (precisa().length && !cancelar && performance.now() - t0l < 180000) { { const a = precisa()[0]; progresso('Exportando', 'O vídeo ainda está sendo preparado (' + Math.round((a?._leveProg || 0) * 100) + '%). A exportação começa sozinha quando terminar…', a?._leveProg || 0); } await new Promise(r => setTimeout(r, 500)); }
     if (precisa().length) reg('exportação: cópia de trabalho não ficou pronta, exportando do original'); }
