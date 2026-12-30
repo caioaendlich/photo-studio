@@ -140,8 +140,8 @@ dialog::backdrop{background:#0009}
 .menu{display:grid}.menu button{min-height:50px;display:flex;align-items:center;gap:13px;border-bottom:.5px solid #ffffff10;text-align:left;font-size:16px;font-weight:500}.menu svg{color:var(--mudo)}.menu .perigo{color:#ffb39c}.menu .perigo svg{color:#ffb39c}
 .linhas{display:grid;gap:10px}.linhas>div{display:grid;gap:6px}.linhas label{font-size:13.5px;color:var(--mudo)}
 #folha .campoT{height:auto;min-height:120px;overflow:auto;text-align:left}
-#recadoGrande{position:fixed;inset:0;margin:auto;width:min(340px,calc(100vw - 44px));height:fit-content;border-radius:22px;background:linear-gradient(#2a2b31,#1f2025);padding:22px 20px 16px;box-shadow:0 .5px 0 #ffffff33 inset,0 24px 70px #000d}
-#recadoGrande[open]{display:grid;gap:10px}#recadoGrande h2{font-size:18px;font-weight:600}#recadoGrande p{color:#c4c8d0;font-size:15px;white-space:pre-line;max-height:46vh;overflow:auto}
+#recadoGrande{position:fixed;inset:auto;left:50%;top:50%;transform:translate(-50%,-50%);margin:0;width:min(340px,calc(100vw - 44px));height:auto;border-radius:22px;background:linear-gradient(#2a2b31,#1f2025);padding:22px 20px 16px;box-shadow:0 .5px 0 #ffffff33 inset,0 24px 70px #000d}
+#recadoGrande[open]{display:grid;gap:10px;align-content:start}#recadoGrande h2{font-size:18px;font-weight:600}#recadoGrande p{color:#c4c8d0;font-size:15px;white-space:pre-line;max-height:46vh;overflow:auto}
 #recadoGrande .bots{display:grid;gap:8px;margin-top:6px}
 #disco{position:fixed;inset:0;width:100%;height:100%;background:var(--topo)}#disco[open]{display:flex;flex-direction:column}#disco .alto{justify-content:space-between}#disco iframe{flex:1;border:0;width:100%}
 #espera{position:fixed;inset:0;z-index:40;background:radial-gradient(90% 60% at 50% 40%,#26282e,#141518);display:grid;justify-items:center;align-content:center;gap:8px;padding:var(--faixa) 28px var(--pe);text-align:center}
