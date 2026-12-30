@@ -1,0 +1,60 @@
+import { novoId } from './estado.js';
+
+let db = null;
+function abrirDB() { if (db) return db; db = new Promise((ok, no) => { const r = indexedDB.open('media-studio-video', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); r.onblocked = () => no(new Error('Banco ocupado')); }); return db; }
+async function dbPut(k, v) { const d = await abrirDB(); return new Promise((ok, no) => { const t = d.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = ok; t.onabort = t.onerror = () => no(t.error); }); }
+// Evita duplicar o vídeo inteiro na RAM se o Safari recusar o File.
+async function guardarArquivo(k, rec) {
+  try { await dbPut(k, rec); return; }
+  catch (erro) {
+    if (!rec.file || erro?.name === 'QuotaExceededError' || erro?.name === 'SecurityError') throw erro;
+    const f = rec.file, tipo = f.type || 'video/mp4';
+    const dir = await navigator.storage?.getDirectory?.().catch(()=>null);
+    if (dir) {
+      const nome = 'ms-' + crypto.randomUUID();
+      try {
+        const h = await dir.getFileHandle(nome,{create:true});
+        await f.stream().pipeTo(await h.createWritable());
+        if ((await h.getFile()).size !== f.size) throw new Error('Cópia incompleta');
+        await dbPut(k, {...rec, file:null, opfs:nome, tipo});
+        return;
+      } catch (e) {
+        await dir.removeEntry(nome).catch(()=>{});
+        if (e.name === 'QuotaExceededError') throw e;
+      }
+    }
+    if (f.size > 32*1024*1024) throw erro;
+    await dbPut(k,{...rec,file:null,bytes:await f.arrayBuffer(),tipo});
+  }
+}
+async function lerMidia(k) {
+  const rec = await dbGet(k);
+  if (rec?.opfs) {
+    try {
+      const dir = await navigator.storage.getDirectory();
+      rec.file = new File([await (await dir.getFileHandle(rec.opfs)).getFile()],rec.nome,{type:rec.tipo});
+    } catch { return null; }
+  }
+  return midiaDoRegistro(rec);
+}
+async function apagarMidia(k) {
+  const rec = await dbGet(k);
+  if (rec?.opfs?.startsWith('ms-')) {
+    const dir = await navigator.storage.getDirectory();
+    await dir.removeEntry(rec.opfs).catch(()=>{});
+  }
+  await dbDel(k);
+}
+function midiaDoRegistro(r) { if (!r) return r; const nome = r.nome || 'video.mp4', tipo = r.tipo || r.file?.type || 'video/mp4';
+  if (r.bytes) r.file = new File([r.bytes], nome, { type: tipo }); else if (r.file && !(r.file instanceof File) && typeof File === 'function') r.file = new File([r.file], nome, { type: tipo }); return r; }
+async function dbGet(k) { const d = await abrirDB(); return new Promise((ok, no) => { const r = d.transaction('kv').objectStore('kv').get(k); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }); }
+async function dbDel(k) { const d = await abrirDB(); return new Promise((ok, no) => { const t = d.transaction('kv', 'readwrite'); t.objectStore('kv').delete(k); t.oncomplete = ok; t.onabort = t.onerror = () => no(t.error); }); }
+async function lerLista() { try { return (await dbGet('projs')) || []; } catch { return []; } }
+async function migrar() { // o projeto único das versões anteriores vira o primeiro da lista
+  try { if ((await lerLista()).length) return; const s = await dbGet('projeto'); if (!s) return; const p = JSON.parse(s);
+    if (p.clipes?.length || p.textos?.length) { const id = novoId('p'); p.nome = p.nome || 'Projeto anterior'; await dbPut('proj:' + id, JSON.stringify(p));
+      await dbPut('projs', [{ id, nome: p.nome, atualizado: Date.now(), dur: 0, n: p.clipes.length, capa: '' }]); }
+    await dbDel('projeto'); } catch (e) { console.warn(e); }
+}
+
+export { db, abrirDB, dbPut, guardarArquivo, lerMidia, apagarMidia, midiaDoRegistro, dbGet, dbDel, lerLista, migrar };

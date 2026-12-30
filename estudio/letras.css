@@ -1,0 +1,21 @@
+/* Fontes dos textos do vídeo e a Figtree da interface. */
+@font-face{font-family:"Anton";src:url(../fonts/Anton-Regular.ttf)}
+@font-face{font-family:"General Sans";src:url(../fonts/GeneralSans-Regular.ttf);font-weight:400}
+@font-face{font-family:"General Sans";src:url(../fonts/GeneralSans-Semibold.ttf);font-weight:600}
+@font-face{font-family:"Satoshi";src:url(../fonts/Satoshi-Bold.ttf);font-weight:700}
+@font-face{font-family:"Satoshi";src:url(../fonts/Satoshi-Light.ttf);font-weight:300}
+@font-face{font-family:"Montserrat";src:url(../fonts/Montserrat-SemiBold.ttf);font-weight:600}
+@font-face{font-family:"Montserrat";src:url(../fonts/Montserrat-Bold.ttf);font-weight:800}
+@font-face{font-family:"Instrument Serif";src:url(../fonts/InstrumentSerif-Italic.ttf);font-style:italic}
+@font-face{font-family:"Instrument Serif";src:url(../fonts/InstrumentSerif-Regular.ttf);font-style:normal}
+@font-face{font-family:"Jost";src:url(../fonts/Jost-Light.ttf);font-weight:300}
+@font-face{font-family:"Jost";src:url(../fonts/Jost-Medium.ttf);font-weight:500}
+@font-face{font-family:"Bodoni Moda";src:url(../fonts/BodoniModa-Black.ttf);font-weight:900}
+@font-face{font-family:"Archivo";src:url(../fonts/Archivo-Black.ttf);font-weight:900}
+@font-face{font-family:"Melodrama";src:url(../fonts/Melodrama-Bold.ttf)}
+@font-face{font-family:"Noto Sans ExtraCondensed";src:url(../fonts/NotoSans-ExtraCondensedBlack.ttf);font-weight:900}
+@font-face{font-family:"Six Caps";src:url(../fonts/SixCaps.ttf)}
+@font-face{font-family:Figtree;src:url(fonte/figtree-400.woff2);font-weight:400;font-display:swap}
+@font-face{font-family:Figtree;src:url(fonte/figtree-500.woff2);font-weight:500;font-display:swap}
+@font-face{font-family:Figtree;src:url(fonte/figtree-600.woff2);font-weight:600;font-display:swap}
+@font-face{font-family:Figtree;src:url(fonte/figtree-700.woff2);font-weight:700;font-display:swap}

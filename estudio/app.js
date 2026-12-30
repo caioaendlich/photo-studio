@@ -1,0 +1,58 @@
+// Media Studio, editor de vídeo. Entrada do app: liga o motor à tela e segue a ordem de uso, do vídeo escolhido ao arquivo pronto.
+import * as PD from '../video-padrao.js'; import * as PL from '../celular/plataforma.js';
+import { P, st, ls, total, projAtual, SB } from './motor/estado.js'; import { tocar, parar, irPara, carregarSom } from './motor/som.js'; import { pedirTinta } from './motor/cena.js';
+import { dbGet, migrar } from './motor/guarda.js'; import { ui, reg, VERSAO } from './motor/ganchos.js';
+import { criarProjeto, abrirProjeto, limparEditor, salvarAgora, desfazer, refazer, commitDepois, commitJa, prepararImagens, receberVideos } from './projeto.js';
+import * as F from './fluxo.js'; import { MOTORES, indice } from './fala/ouvir.js';
+import { $, ic, espera, recado, avisar, escolherArquivo, fechaFolha } from './ui/pecas.js'; import * as palco from './ui/palco.js'; import * as linha from './ui/linha.js'; import * as leg from './ui/legendas.js'; import * as band from './ui/bandejas.js'; import * as inicio from './ui/inicio.js';
+import { escolherTipo, folhaCortes, folhaCena } from './ui/folhas.js'; import { folhaExportar, fontesProntas } from './ui/saida.js';
+
+addEventListener('error', e => reg('ERRO ' + (e?.message || e.error) + ' @' + String(e.filename || '').split('/').pop() + ':' + e.lineno)); addEventListener('unhandledrejection', e => reg('PROMESSA ' + (e.reason?.message || e.reason)));
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { if (st.tocando) parar(); commitJa(); if (projAtual && !st.exportando) salvarAgora().catch(() => {}); } });
+
+/* ---------- o motor fala, a tela mostra ---------- */
+let ouvido = '';
+ui.status = (m, erro, ms) => recado(m, erro, ms ?? 3600);
+ui.progresso = (t, d, p) => { if (t === undefined) { ouvido = ''; return espera(); } espera(t, d, p, { parar: st.ouvindo || st.montando || st.exportando || /melhores|trecho/i.test(t) }); };
+ui.ouvido = t => { ouvido = t; $('esperaO').textContent = t.slice(-110).replace(/^\S*\s/, t.length > 110 ? '' : '$&'); };
+$('esperaX').onclick = () => { $('esperaD').textContent = 'Parando'; F.cancelar(); };
+ui.aviso = (t, m, b) => avisar(t, m, b); ui.play = () => { $('tocar').innerHTML = ic(st.tocando ? 'pausa' : 'tocar'); $('tocar').setAttribute('aria-label', st.tocando ? 'Pausar' : 'Tocar'); if (!st.tocando) { leg.parouDeTocar(); setTimeout(leg.agulha, 0); } palco.marcar(); };
+ui.historico = (a, b) => { $('desfazer').disabled = !a; $('refazer').disabled = !b; }; ui.tudo = soMarca => { linha.pedir(); linha.relogio(); band.refazer(); if (!soMarca) palco.encaixar(); };
+ui.commitDepois = commitDepois; ui.tocarTrecho = leg.ouvirTrecho; const linhaEm = ui.linhaEm; ui.linhaEm = t => { linhaEm(t); leg.andou(); }; const tempo = ui.tempo; ui.tempo = () => { tempo(); if (!st.tocando) { leg.agulha(); band.agulha(); } };
+let avisouEspaco = false; ui.semEspaco = e => { if (avisouEspaco) return; avisouEspaco = true; avisar('O aparelho não guardou', 'Falta espaço para guardar este projeto. Você pode editar e exportar agora, mas ele não vai estar aqui depois de fechar.\n\nDetalhe: ' + (e?.message || e)); };
+ui.avisoPreparo = q => { if (q === 'sem-guardar') ui.semEspaco(new Error('vídeo grande demais para o espaço livre')); };
+ui.pedirArquivo = async (t, m) => (await avisar(t, m, [['Escolher o vídeo', 'sim', true], ['Agora não', null]])) === 'sim' ? (await escolherArquivo('video/*', false))[0] : null;
+ui.escreverLegenda = async deNovo => { const r = await F.legendar({ deNovo }); if (!r) return; leg.verFrase(null); irPara(P.palavras[0].de + .05); band.abrir('legenda'); recado(r.faltas ? r.faltas + (r.faltas > 1 ? ' trechos ficaram sem texto. Toque para ouvir.' : ' trecho ficou sem texto. Toque para ouvir.') : 'Fala inteira escrita.', false, 6000); };
+
+/* ---------- telas ---------- */
+function telaEditor() { $('inicio').hidden = true; $('editor').hidden = false; if (!history.state?.ed) history.pushState({ ed: 1 }, ''); ui.play(); ui.tudo(); }
+async function telaInicio() { fechaFolha(); document.activeElement?.blur?.(); band.fechar(); parar(); commitJa(); await salvarAgora().catch(e => ui.semEspaco(e)); $('editor').hidden = true; $('inicio').hidden = false; limparEditor(); inicio.mostrar(); }
+addEventListener('popstate', () => { if ($('folha').open && !$('folha').dataset.presa) { fechaFolha(); return history.pushState({ ed: 1 }, ''); } if (!$('editor').hidden) { if (st.exportando || st.ouvindo || st.montando) return history.pushState({ ed: 1 }, ''); telaInicio(); } });
+$('sair').innerHTML = ic('volta') + 'Projetos'; $('sair').onclick = () => { if (history.state?.ed) history.back(); else telaInicio(); };
+$('tocar').onclick = () => { st.tocando ? parar() : tocar(); }; $('desfazer').onclick = desfazer; $('refazer').onclick = refazer; $('exportar').onclick = folhaExportar; $('lupa').innerHTML = ic('lupa'); $('lupa').onclick = linha.ciclarZoom;
+ui.abrirProjeto = async id => { avisouEspaco = false; try { if (await abrirProjeto(id)) { telaEditor(); prepararImagens(); irPara(0); if (P.semTexto?.length) recado(P.semTexto.length + ' trecho(s) com voz sem legenda. Veja em Legenda.', false, 6000); } } catch (e) { espera(); reg('abrir: ' + (e?.message || e)); avisar('Não abriu', String(e?.message || e)); } };
+$('novoVideo').onclick = async () => { const f = await escolherArquivo('video/*', true); if (f.length) comecar(f); };
+async function comecar(files) {
+  avisouEspaco = false; let ok = false; try { ok = await criarProjeto(files); } catch (e) { espera(); await avisar('Não abriu', String(e?.message || e)); } if (!ok) return; telaEditor(); irPara(0); const { tipo, op } = await escolherTipo(); reg('entrada: ' + tipo + ' ' + JSON.stringify(op));
+  if (tipo === 'falado') { const r = await F.montarFalado(op); if (r) { leg.verFrase(null); if (P.palavras.length) irPara(Math.max(0, (P.palavras[0].de + P.palavras[0].ate) / 2)); if (op.legenda) band.abrir('legenda'); const L = [r.palavras + ' palavras', F.contarCortes(r.cortes), r.destaques ? r.destaques + (r.destaques > 1 ? ' destaques' : ' destaque') : '', r.faltas ? r.faltas + (r.faltas > 1 ? ' trechos para ouvir' : ' trecho para ouvir') : ''].filter(Boolean); recado(L.join(', '), false, 9000); } }
+  else { prepararImagens(); if (tipo === 'rapido') { if (await folhaCortes({ entrada: true })) { band.abrirMusica(); recado('Montagem pronta. Falta só a música.', false, 7000); } } else if (tipo === 'cena') await folhaCena({ entrada: true }); else band.abrir('video'); } ui.tudo();
+}
+
+/* ---------- Prisma: roda na mesma origem e devolve o arquivo pronto ---------- */
+let posPrisma = null; const abrirPrisma = pos => { posPrisma = pos ?? null; $('disco').showModal(); $('discoTela').src = '/antes-depois/?studio=disco'; }; ui.prisma = abrirPrisma; $('irPrisma').onclick = () => abrirPrisma(null); $('discoFecha').onclick = () => $('disco').close(); $('disco').addEventListener('close', () => $('discoTela').removeAttribute('src'));
+addEventListener('message', async e => { if (!$('disco').open || e.source !== $('discoTela').contentWindow || e.origin !== location.origin || e.data?.type !== 'prisma:disco') return; const f = e.data.file; if (!(f instanceof File) || !f.size || !['video/mp4', 'video/webm'].includes(f.type)) return;
+  try { if (posPrisma != null) { await receberVideos([f], posPrisma); prepararImagens(); } else if (await criarProjeto([f])) { telaEditor(); prepararImagens(); irPara(0); band.abrir('video'); } $('disco').close(); } catch (err) { avisar('Não consegui trazer a animação', 'Salve o arquivo no Prisma antes de fechar.\n\nDetalhe: ' + (err?.message || err)); } });
+
+/* ---------- arranque ---------- */
+document.addEventListener('keydown', e => { if ($('editor').hidden || /INPUT|TEXTAREA/.test(e.target.tagName) || $('folha').open || $('recadoGrande').open) return; if (e.code === 'Space') { e.preventDefault(); st.tocando ? parar() : tocar(); } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? refazer() : desfazer(); } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); parar(); irPara(st.t + (e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 1 : 1 / 30)); } });
+for (const ev of ['gesturestart', 'gesturechange']) document.addEventListener(ev, e => e.preventDefault(), { passive: false }); document.addEventListener('dblclick', e => e.preventDefault()); document.addEventListener('touchmove', e => { if (!e.target.closest?.('.rolo,.fila,.bts,.looks,.cores,.sug,#folha,#recadoGrande,#disco,textarea')) e.preventDefault(); }, { passive: false });
+band.montarDoca(); palco.encaixar(); PL.guardarDeVez(); fontesProntas().then(() => pedirTinta()); try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
+(async () => { for (const [id] of PD.SONS) { const f = await dbGet('som:' + id).catch(() => null); if (f) await carregarSom(id, f); } })();
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+reg('abriu · ' + navigator.userAgent.replace(/Mozilla\/5.0 /, '')); history.replaceState(null, '');
+await migrar(); await inicio.mostrar(); document.body.classList.remove('abrindo');
+// Se o iPhone fechou a página no meio da legenda, volta ao projeto e segue de onde parou, com o motor mais leve.
+try { const d = JSON.parse(ls('ms-video-etapa') || 'null'), m = ls('ms-video-leg'), proj = ls('ms-video-retomar'); ls('ms-video-etapa', null); ls('ms-video-leg', null); ls('ms-video-retomar', null);
+  if (d || m !== null) { reg('QUEDA ANTERIOR ao ' + (d?.e || 'legendar') + (m !== null ? ' com o motor ' + m : '')); if (m !== null) ls('ms-video-motor-i', String(indice(Math.min(+m + 1, MOTORES.length - 1)))); else if (/recorte|cena|pessoa/.test(d?.e || '')) ls('ms-video-sem-recorte', '1');
+    const r = JSON.parse(ls('ms-video-retomadas') || '[]').filter(t => Date.now() - t < 6e5); if (proj && d && Date.now() - d.t < 6e5 && r.length < 3 && (await dbGet('proj:' + proj))) { ls('ms-video-retomadas', JSON.stringify([...r, Date.now()])); await ui.abrirProjeto(proj); const op = P.preparo || { legenda: true }; recado('O iPhone fechou a página. Seguindo de onde parou.', false, 6000); if (await F.montarFalado({ cortar: false, destacar: false, ...op })) { band.abrir('legenda'); ui.tudo(); } } } } catch (e) { reg('ERRO na retomada: ' + (e?.message || e)); }
+window.__ms = { VERSAO, st, get P() { return P; }, total };
