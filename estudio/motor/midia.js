@@ -87,7 +87,7 @@ async function adicionarMidia(file, guardar = true, idFixo, adiarImagem = false)
 async function iniciarImagem(m) {
   delete m.imagemPendente;
   if (precisaLeve(m)) { m._fazendoLeve = true; m._leveProg = 0;   // já preparado em outra abertura: entra na hora
-    const g = await refazLer('leve:' + m.id).catch(() => null); m._fazendoLeve = false; if (M[m.id] !== m) return;
+    const g = await refazLer('leve:' + m.id).catch(() => null); if (g?.bytes) g.blob = new Blob([g.bytes], { type: 'video/mp4' }); m._fazendoLeve = false; if (M[m.id] !== m) return;
     if (g?.blob?.size) { m.proxBlob = g.blob; m.prox = URL.createObjectURL(g.blob); m.thumbs = g.thumbs || []; m.capa = g.capa; if (g.fps) m.fps ||= g.fps; reg('cópia leve guardada: ' + m.nome); trocarParaLeve(m); desenharTL(); avisoPreparo(); return; } }
   if (precisaLeve(m)) { m.thumbsPelaLeve = true; pedirLeve(m); }   // miniaturas saem da mesma leitura da cópia: o 4K é lido uma vez só
   else { filaMiniaturas.push(m); rodarMiniaturas(); }
