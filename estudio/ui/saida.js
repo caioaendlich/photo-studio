@@ -4,7 +4,7 @@ import { P, M, V, st, total, layout, ls, ehAtras, H, fmt } from '../motor/estado
 import { parar, irPara, prepararAudio, esParado } from '../motor/som.js'; import { soltarVideo, emPreparo } from '../motor/midia.js';
 import { EXP_RES, EXP_FPS, EXP_Q, expOp, expCalc, suportaWebCodecs, silencioPlanejado, textosCobertos, exportarQuadros, conferirSom, exportarTempoReal } from '../motor/exportar.js';
 import { ui, reg, progresso } from '../motor/ganchos.js'; import { commitJa, salvarAgora, prepararImagens } from '../projeto.js'; import { faltasNaLinha } from '../legenda.js';
-import { $, el, ic, chips, folha, fechaFolha, quandoFechar, cabeca, avisar } from './pecas.js';
+import { $, el, ic, chips, folha, fechaFolha, quandoFechar, cabeca, avisar, carimbo } from './pecas.js';
 export const fontesProntas = () => Promise.race([Promise.all([...document.fonts].filter(f => f.family !== 'Figtree').map(f => f.load().catch(() => {}))), new Promise(r => setTimeout(r, 8000))]);
 export function folhaExportar() {
   parar(); commitJa(); const o = expOp(), info = el('p', { className: 'resumo' }), muda = k => v => { o[k] = v; ls('ms-video-exp', JSON.stringify(o)); pinta(); }, pinta = () => { const e = expCalc(o); info.textContent = `${e.w} × ${e.h}, ${e.fps} quadros por segundo, ${fmt(total())} s, perto de ${e.mb < 10 ? fmt(e.mb) : Math.round(e.mb)}\u00a0MB`; }, c = b => { b.style.padding = 0; return b; }; pinta();
@@ -29,7 +29,7 @@ export async function exportar() {
   if (fim) pronto(fim);
 }
 let url = null; function pronto({ blob, info }) {
-  if (url) URL.revokeObjectURL(url); url = URL.createObjectURL(blob); const ext = blob.type.includes('mp4') ? 'mp4' : 'webm', nome = ((P.nome || 'video').replace(/[^\p{L}\p{N} _-]/gu, '').trim().replace(/\s+/g, '-') || 'video') + '-' + new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-') + '.' + ext, arq = new File([blob], nome, { type: blob.type });
+  if (url) URL.revokeObjectURL(url); url = URL.createObjectURL(blob); const ext = blob.type.includes('mp4') ? 'mp4' : 'webm', nome = ((P.nome || 'video').replace(/[^\p{L}\p{N} _-]/gu, '').trim().replace(/\s+/g, '-') || 'video') + '-' + carimbo() + '.' + ext, arq = new File([blob], nome, { type: blob.type });
   const sem = !info.mudo && ((info.conf && info.conf.ok === false) || (info.som && info.som.pico < .002)), v = el('video', { src: url, controls: true, playsInline: true, preload: 'metadata' }); v.setAttribute('playsinline', '');
   const manda = async () => { const r = await PL.compartilhar(arq); reg('saída: ' + r); if (r === 'baixado') ui.status?.('Vídeo baixado.'); }; const d = folha(cabeca('Vídeo pronto'), v, el('p', { className: 'resumo', textContent: `${info.w} × ${info.h}, ${info.fps} qps, ${fmt(info.dur)} s, ${(blob.size / 1e6).toFixed(1).replace('.', ',')} MB` + (info.rebaixado ? '. O aparelho não fez o tamanho pedido.' : '') + (info.mudo ? '. Sem o som dos takes, como você escolheu.' : sem ? '' : info.conf?.ok ? '. Som conferido.' : '. Não consegui conferir o som sozinho: ouça antes de postar.') }), sem ? el('p', { className: 'resumo', style: 'color:#ffb0c0', textContent: 'O arquivo saiu sem som. Confira o volume dos takes em Som.' }) : null, el('button', { className: 'perola cheia', html: ic('sair') + 'Salvar ou enviar', onclick: manda }), el('button', { className: 'vazado', textContent: 'Baixar o arquivo', onclick: () => { const a = el('a', { href: url, download: nome }); document.body.append(a); a.click(); a.remove(); } })); d.classList.add('saida'); quandoFechar(() => v.pause());
 }

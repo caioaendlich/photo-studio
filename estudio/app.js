@@ -1,5 +1,5 @@
 // Media Studio, editor de vídeo. Entrada do app: liga o motor à tela e segue a ordem de uso, do vídeo escolhido ao arquivo pronto.
-import * as PD from '../video-padrao.js'; import * as PL from '../celular/plataforma.js';
+import './motor/silencio.js'; import * as PD from '../video-padrao.js'; import * as PL from '../celular/plataforma.js';
 import { P, st, ls, total, projAtual, SB } from './motor/estado.js'; import { tocar, parar, irPara, carregarSom } from './motor/som.js'; import { pedirTinta } from './motor/cena.js';
 import { dbGet, migrar } from './motor/guarda.js'; import { ui, reg, VERSAO } from './motor/ganchos.js';
 import { criarProjeto, abrirProjeto, limparEditor, salvarAgora, desfazer, refazer, commitDepois, commitJa, prepararImagens, receberVideos } from './projeto.js';

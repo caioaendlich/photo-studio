@@ -1,287 +1,51 @@
-<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black"><meta name="apple-mobile-web-app-title" content="Media Studio"><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png"><meta name="theme-color" content="#0b0c0c"><title>Media Studio</title><link rel="stylesheet" href="style.css">
-<!-- v3 (24/11/2026, Claude): layout de editor atual. Trilho de abas, barra de ferramentas, inspetor por seções, linha do tempo. Os ids usados por posts.js foram mantidos. -->
-<style>
-html.iniciando body{visibility:hidden}
-html.iniciando{background:#101112}
-html.iniciando::before{content:"Abrindo…";position:fixed;inset:0;display:grid;place-items:center;color:#eee;font:15px system-ui}
-#desfazer.ib,#refazer.ib,body.celular .acoes-tela #atDesfazer,body.celular .acoes-tela #atRefazer{width:auto;padding:0 12px;font-size:13px;border-radius:999px;white-space:nowrap}
-</style><script>document.documentElement.classList.add('iniciando');</script><style>
-:root{--bg:#0e0f0f;--panel:#151716;--panel2:#1b1e1c;--line:#262a28;--line2:#323734;--txt:#e9ebe6;--mute:#8d958b;--acc:#c6f578;--acc2:#2c3624}
-body{background:var(--bg);overflow:hidden}
-header{height:56px;padding:0 16px}.brand{font-size:14px}.brand b{font-size:22px}nav{gap:14px;font-size:12px}nav a{color:var(--mute)!important;text-decoration:none}nav a:hover{color:var(--txt)!important}nav .active{padding:6px 10px;font-size:12px}
-.head-actions{gap:8px}.head-actions button,.post-open-label{padding:7px 12px;font-size:12px;border-radius:8px;border:1px solid var(--line2);background:var(--panel2);color:var(--txt);cursor:pointer;display:inline-flex;align-items:center}.head-actions .primary{background:var(--acc);color:#16200d;border-color:var(--acc)}
-.app{display:grid;grid-template-columns:64px 288px 1fr 300px;height:calc(100vh - 56px)}
-/* trilho */
-.rail{background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;align-items:center;padding:10px 0;gap:4px}
-.rail button{width:52px;height:56px;border:0;background:transparent;border-radius:10px;padding:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:9.5px;color:var(--mute);letter-spacing:.2px}
-.rail button svg{width:20px;height:20px}.rail button:hover{background:var(--panel2);color:var(--txt)}.rail button.on{background:var(--acc2);color:var(--acc)}
-/* painel de abas */
-.drawer{background:var(--panel);border-right:1px solid var(--line);overflow:auto;padding:16px 14px 30px}
-.tab{display:none}.tab.on{display:block}
-.drawer h2{font-size:13px;font-weight:600;margin:2px 0 14px;letter-spacing:.2px}
-.drawer h3{font-size:10px;letter-spacing:1.6px;color:var(--mute);font-weight:500;margin:20px 0 9px;text-transform:uppercase}
-.drawer label{display:block;font-size:11px;color:#b3bab0;margin:9px 0}.drawer label input,.drawer label textarea,.drawer label select{margin-top:5px}
-.drawer textarea{min-height:58px;resize:vertical;font-size:12px}
-.drop,.drawer label.drop{display:flex;flex-direction:column;align-items:center;gap:6px;background:var(--panel2);border:1px dashed #4c5a44;padding:18px 10px;border-radius:12px;text-align:center;cursor:pointer;font-size:12px;color:#cfd6c9}.drop:hover{border-color:var(--acc)}.drop input{display:none}.drop small{color:var(--mute);font-size:10.5px}
-.seg{display:flex;gap:4px;background:var(--bg);border:1px solid var(--line2);border-radius:9px;padding:3px}.seg button{flex:1;padding:6px 8px;font-size:11px;border:0;background:transparent;border-radius:6px;color:var(--mute)}.seg button.on{background:var(--panel2);color:var(--txt);box-shadow:0 1px 0 #0006}
-.mini-tools{display:flex;gap:6px;margin-top:6px}.mini-tools button{font-size:10.5px;padding:5px 8px;border-radius:6px;background:var(--panel2)}
-.thumbs{display:grid;grid-template-columns:1fr 1fr;gap:8px}.thumb{padding:0;border-radius:10px;overflow:hidden;background:#000;position:relative;border:1px solid var(--line2)}.thumb:hover{border-color:#6b7c5f}
-.thumb canvas{display:block;width:100%}.thumb span{position:absolute;left:6px;bottom:6px;background:#000c;font-size:10px;padding:3px 7px;border-radius:20px}.thumb.on{outline:2px solid var(--acc);outline-offset:-2px}
-.add-big{width:100%;display:flex;gap:10px;align-items:center;padding:12px;border-radius:10px;background:var(--panel2);font-size:12px;text-align:left}.add-big .mi{color:var(--acc);flex:none}
-.elems{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.elems button{padding:10px 2px 8px;font-size:10px;display:flex;flex-direction:column;align-items:center;gap:6px;border-radius:10px;background:var(--panel2);border-color:var(--line2)}.elems svg{width:30px;height:22px}
-.editorial-effects{grid-template-columns:1fr 1fr}.editorial-effects button{min-height:54px;padding:8px;line-height:1.3;font-size:11px;font-weight:500;align-items:flex-start;text-align:left}
-.hint{color:var(--mute);font-size:11px;line-height:1.55;margin:6px 0}
-/* palco */
-.stagecol{display:flex;flex-direction:column;min-width:0;min-height:0;background:#0b0c0c}
-.toolbar{height:48px;display:flex;align-items:center;gap:6px;padding:0 12px;border-bottom:1px solid var(--line);background:var(--panel)}
-.toolbar .sep{width:1px;height:22px;background:var(--line2);margin:0 6px}
-.ib{width:32px;height:32px;padding:0;display:inline-flex;align-items:center;justify-content:center;border-radius:8px;border:1px solid transparent;background:transparent;color:#c9cfc5}.ib:hover{background:var(--panel2);border-color:var(--line2)}.ib svg{width:17px;height:17px}.ib:disabled{opacity:.3}
-#zoomLabel{font-size:11px;min-width:46px;text-align:center;color:#c9cfc5;font-variant-numeric:tabular-nums;background:transparent;border:0;padding:4px}
-.toolbar .selname{margin-left:auto;font-size:11px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:220px}
-.pstage{flex:1;min-height:0;overflow:auto;display:grid;place-items:center;padding:8px;background:radial-gradient(ellipse at center,#1d211c 0,#0b0c0c 70%);position:relative}
-.canvas-wrap{position:relative;line-height:0}
-#canvas{box-shadow:0 20px 70px #000a,0 0 0 1px #ffffff10;touch-action:none;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;background:#000;cursor:default;border-radius:2px}
-.empty{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none}.empty .drop{pointer-events:auto;width:300px;padding:34px 20px;background:#151716ee}
-.empty.hide{display:none}
-#inlineEdit{position:absolute;display:none;background:rgba(16,17,19,.94);color:#fff;border:1.5px solid var(--acc);border-radius:10px;padding:8px 10px;font:600 16px system-ui;line-height:1.2;resize:none;z-index:5;width:auto;overflow:hidden;box-shadow:0 8px 30px #000a;outline:none;-webkit-appearance:none}
-/* toast */
-.pstatus{position:fixed;left:76px;bottom:14px;width:264px;background:#1d211ef2;border:1px solid var(--line2);color:#dfe5da;font-size:12px;padding:9px 14px;border-radius:10px;max-width:80%;box-shadow:0 8px 30px #0008;transition:opacity .3s;z-index:6;line-height:1.45}.pstatus.error{border-color:#7a4a43;color:#ffc5bb}.pstatus.hide{opacity:0;pointer-events:none}
-/* linha do tempo */
-.timeline{height:auto;border-top:1px solid var(--line);background:var(--panel);padding:10px 14px 12px}
-.tl-row{display:flex;align-items:center;gap:8px}.tl-row button{padding:6px 10px;font-size:11px;border-radius:7px;background:var(--panel2)}
-#motionPlay{width:46px;height:46px;flex:none;padding:0;border-radius:50%;background:var(--acc);color:#16200d;border:0;display:inline-flex;align-items:center;justify-content:center}
-/* Ícones desenhados da aba Movimento, no traço do editor de Vídeo (Caio 21/12/2026 13:47: emoji de play no lugar de ícone) */
-.mi{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
-#motionPlay .mi{fill:currentColor;stroke-width:1.4}
-.tl-acts{display:flex;gap:8px}.tl-col .tl-act{flex:1;min-height:56px;padding:8px 4px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;font-size:11px;border-radius:10px;background:var(--panel2);color:#d3dacd}
-.tl-col .tl-act.pri{color:var(--acc);border-color:#4c5f2c}
-#motionClock{font-size:11px;color:#c9cfc5;font-variant-numeric:tabular-nums;min-width:74px}
-.tl-track{position:relative;flex:1;height:30px}.tl-track input{position:absolute;inset:8px 0 0;width:100%;margin:0;accent-color:var(--acc)}
-.kf{position:absolute;top:0;width:10px;height:10px;transform:translateX(-5px) rotate(45deg);background:var(--acc);border:1px solid #0b0c0c;cursor:pointer}
-.tl-dur{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--mute)}.tl-dur input{width:56px;height:38px;padding:5px;font-size:14px;text-align:center}
-#motionHint{margin:6px 0 0;font-size:10.5px}
-.toolbar.side{height:auto;flex-wrap:wrap;gap:2px;padding:8px 10px;border-bottom:1px solid var(--line)}.toolbar.side .sep{height:18px;margin:0 3px}
-.selname{font-size:11px;color:var(--mute);padding:8px 14px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.tl-col{display:flex;flex-direction:column;gap:10px}.tl-col .tl-track{width:100%}.tl-col button{padding:8px;font-size:11.5px;border-radius:8px;background:var(--panel2)}
-.tl-col .tl-play{display:flex;align-items:center;gap:10px}.tl-col .tl-track{height:28px;flex:none}
-/* inspetor */
-.inspector{background:var(--panel);border-left:1px solid var(--line);overflow:auto;display:flex;flex-direction:column}
-.insp-sec{border-bottom:1px solid var(--line);padding:12px 14px}
-.insp-sec h3{font-size:10px;letter-spacing:1.6px;color:var(--mute);font-weight:500;margin:0 0 9px;text-transform:uppercase;display:flex;justify-content:space-between;align-items:center}
-.layers{display:flex;flex-direction:column;gap:2px;max-height:38vh;overflow:auto}
-.layer{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:8px;font-size:12px;cursor:pointer;border:1px solid transparent;color:#d6dbd2}.layer:hover{background:var(--panel2)}.layer.on{background:var(--acc2);border-color:#4b5d3b;color:#e8f7d4}
-.layer .ic{width:22px;height:22px;border-radius:5px;background:var(--bg);display:grid;place-items:center;font-size:11px;color:var(--mute);flex:none}.layer .nm{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.layer .bd{font-size:9px;color:var(--acc)}.layer .eye{opacity:.55;border:0;background:transparent;padding:2px;width:22px;height:22px}.layer .eye:hover{opacity:1}.layer.off .nm{opacity:.4}
-.layer-actions{display:flex;gap:4px;margin-top:8px}.layer-actions button{flex:1;padding:6px 0;font-size:10.5px;border-radius:7px;background:var(--panel2);display:flex;align-items:center;justify-content:center;gap:6px}.layer-actions .mi{width:15px;height:15px}
-.layer .ic .mi{width:14px;height:14px}.layer .bd{display:inline-flex;align-items:center;gap:2px}.layer .bd .mi{width:11px;height:11px}.ib .mi{width:18px;height:18px}.zoom-grupo{display:inline-flex;align-items:center;gap:2px}#menuToque button span .mi{width:20px;height:20px;vertical-align:middle}
-#props details{border:0;border-bottom:1px solid var(--line);margin:0;padding:0;border-radius:0;background:none}#props summary{list-style:none;cursor:pointer;padding:11px 14px;font-size:10px;letter-spacing:1.6px;color:var(--mute);text-transform:uppercase;display:flex;justify-content:space-between}#props summary::after{content:'+';font-size:13px}#props details[open] summary::after{content:'–'}#props summary::-webkit-details-marker{display:none}
-#props .body{padding:0 14px 12px}
-.f{display:block;font-size:11px;color:#b3bab0;margin:8px 0}.f .r{display:flex;align-items:center;gap:8px;margin-top:4px}.f .r input[type=range]{flex:1;accent-color:var(--acc)}.f .r input[type=number]{width:62px;padding:4px 6px;font-size:11px;text-align:right}
-.f select,.f textarea,.f input[type=text],.f input:not([type]){margin-top:4px;font-size:12px;padding:7px}.f .cr{display:flex;gap:6px;margin-top:4px}.f .cr input[type=color]{width:38px;height:30px;padding:2px;flex:none;margin:0}.f .cr input[type=text]{margin:0;font-family:ui-monospace,monospace;font-size:11px}
-.chk{display:flex!important;align-items:center;gap:8px;font-size:11.5px;color:#cfd6c9;margin:8px 0}.chk input{width:auto;margin:0;accent-color:var(--acc)}
-.objs .chk{margin:5px 0}.empty-note{font-size:11px;color:var(--mute);line-height:1.5;padding:4px 0}
-.btn-wide{width:100%;padding:8px;font-size:11.5px;border-radius:8px;background:var(--panel2)}
-body.image-drag-over::after{content:"Solte a imagem para usar como fundo";position:fixed;inset:12px;z-index:9999;display:grid;place-items:center;pointer-events:none;border:3px dashed #b5ddca;border-radius:12px;background:#14251ee6;color:#fff;font:600 24px system-ui}
-@media(max-width:1200px){.app{grid-template-columns:58px 250px 1fr 270px}}
-.salvo-em{font-size:11px;color:var(--mute);margin-right:4px;white-space:nowrap}
-.projetos-dlg{background:var(--panel);color:var(--txt);border:1px solid var(--line2);border-radius:14px;width:min(1100px,92vw);max-height:84vh;padding:0;overflow:hidden}.projetos-dlg::backdrop{background:#000a}
-.pj-head{display:flex;align-items:center;gap:10px;padding:16px 20px;border-bottom:1px solid var(--line)}.pj-head b{font-size:15px;font-weight:600}.pj-sub{font-size:12px;color:var(--mute)}
-.pj-head button,.pj-head .post-open-label{padding:7px 12px;font-size:12px;border-radius:8px;border:1px solid var(--line2);background:var(--panel2);color:var(--txt);cursor:pointer;display:inline-flex;align-items:center}
-.pj-lista{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:16px;padding:20px;overflow:auto;max-height:calc(84vh - 70px)}
-.pj-card{background:var(--panel2);border:1px solid var(--line);border-radius:10px;overflow:hidden;display:flex;flex-direction:column}.pj-card.atual{border-color:var(--acc)}
-.pj-capa{aspect-ratio:4/5;background:#000 center/cover no-repeat;cursor:pointer;border:0;padding:0;width:100%}.pj-card .pj-info{padding:9px 10px;display:flex;flex-direction:column;gap:3px}
-.pj-nome{font-size:13px;font-weight:600;background:none;border:1px solid transparent;color:var(--txt);padding:2px 4px;border-radius:5px;width:100%}.pj-nome:hover,.pj-nome:focus{border-color:var(--line2);outline:0}
-.pj-data{font-size:11px;color:var(--mute);padding:0 4px}.pj-acoes{display:flex;gap:6px;padding:0 10px 10px}.pj-acoes button{flex:1;padding:6px;font-size:11px;border-radius:7px;border:1px solid var(--line2);background:var(--panel);color:var(--txt);cursor:pointer}
-.pj-acoes .perigo{color:#ffb4a8}.pj-acoes .perigo.confirmar{background:#5a2a24;border-color:#8a453c;color:#fff}.pj-vazio{color:var(--mute);font-size:13px;padding:30px;grid-column:1/-1;text-align:center}
-.empty{display:flex;flex-direction:column;align-items:center;justify-content:center}.recentes{pointer-events:auto;margin-top:18px;display:flex;gap:10px;flex-wrap:wrap;justify-content:center;max-width:620px}.recentes .rc-tit{width:100%;text-align:center;font-size:12px;color:var(--mute)}
-.recentes button{width:96px;padding:0;border:1px solid var(--line2);border-radius:8px;background:var(--panel2);color:var(--txt);cursor:pointer;overflow:hidden;font-size:11px}.recentes button span{display:block;aspect-ratio:4/5;background:#000 center/cover no-repeat}.recentes button em{display:block;font-style:normal;padding:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.assin-btns{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px}.assin-btns button{display:flex;align-items:center;justify-content:center;gap:6px;padding:8px 6px;font-size:11px;border-radius:8px;border:1px solid var(--line2);background:var(--panel2);color:var(--txt);cursor:pointer}.assin-btns button:hover{border-color:var(--acc)}
-#iaPedido{width:100%;margin:10px 0 8px;font-size:13px;line-height:1.45;resize:vertical}.primary-wide{background:var(--acc)!important;color:#16200d!important;border-color:var(--acc)!important;font-weight:600}.ia-resumo{font-size:12px;line-height:1.5;color:var(--txt);background:var(--panel2);border:1px solid var(--line2);border-radius:8px;padding:10px;margin:10px 0;display:none}.ia-resumo.on{display:block}
-.fp-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:6px 0 4px}.fp-grid button{padding:8px 6px;font-size:11px;border-radius:8px;border:1px solid var(--line2);background:var(--panel2);color:var(--txt);cursor:pointer}.fp-grid button.on{border-color:var(--acc);color:var(--acc);background:var(--acc2)}.fp-row{display:flex;align-items:center;gap:8px;font-size:11.5px;color:#cfd6c9;margin:7px 0}.fp-row span{flex:0 0 92px}.fp-row input[type=range]{flex:1}.fp-row output{flex:0 0 30px;text-align:right;color:var(--mute);font-size:11px}#fundoPainel h4{font-size:10.5px;letter-spacing:1.5px;color:var(--mute);font-weight:500;text-transform:uppercase;margin:16px 0 4px}
-/* ---------- celular (Photo Studio no iPhone, 24/11/2026): foto em cima, painel embaixo, abas numa barra no rodapé ---------- */
-body.celular{padding:0;height:100dvh;overflow:hidden;-webkit-user-select:none;user-select:none}
-body.celular header{height:50px;padding:0 10px;padding-top:calc(var(--ms-top,0px) + var(--ms-folga,10px));box-sizing:content-box;background:#101112;position:relative;z-index:40}
-body.celular header nav,body.celular #salvarProjeto,body.celular .brand span{display:none}
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover,interactive-widget=resizes-visual">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Media Studio">
+<meta name="theme-color" content="#1a1b1f">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<title>Media Studio, foto</title>
+<link rel="stylesheet" href="estudio/letras.css">
+<link rel="stylesheet" href="estudio/estudio.css">
+</head>
+<body class="abrindo foto">
 
-body.celular .head-actions{gap:6px;margin-left:auto}body.celular .head-actions button{padding:7px 10px;font-size:12px;white-space:nowrap}body.celular .salvo-em{display:none}
-body.celular .app{display:flex;flex-direction:column;height:calc(100dvh - 51px - var(--ms-top,0px) - var(--ms-folga,10px));grid-template-columns:none}
-body.celular .stagecol{order:1;flex:0 0 min(56dvh, max(36dvh, calc(100% - 206px - env(safe-area-inset-bottom,0px))));min-height:0;display:flex;overflow:hidden}body.celular .drawer{order:2}body.celular .inspector{order:3}body.celular .brand{font-size:0}body.celular .brand b{font-size:16px}
-body.celular .pstage{padding:6px}
-.acoes-tela{display:none}
-body.celular .acoes-tela{display:flex;position:absolute;left:8px;right:8px;bottom:8px;justify-content:space-between;align-items:flex-end;pointer-events:none;z-index:6}
-body.celular .acoes-tela .lado{display:flex;gap:8px}
-body.celular .acoes-tela button{pointer-events:auto;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;padding:0;background:rgba(20,22,24,.82);border:1px solid #ffffff22;color:#f2f2ee;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
-body.celular .acoes-tela button:disabled{opacity:.3}
-body.celular .acoes-tela button.perigo{color:#ff7b72}
-body.celular .drawer,body.celular .inspector{flex:1;min-height:0;border:0;border-top:1px solid var(--line);padding-bottom:calc(74px + env(safe-area-inset-bottom))}
-body.celular .inspector{display:none}body.celular.ver-ajustes .inspector{display:flex}body.celular.ver-ajustes .drawer{display:none}
-body.celular .rail{position:fixed;left:0;right:0;bottom:0;z-index:30;flex-direction:row;justify-content:flex-start;overflow-x:auto;padding:6px 6px calc(6px + env(safe-area-inset-bottom));gap:2px;border:0;border-top:1px solid var(--line);height:auto}
-body.celular .rail button{flex:0 0 64px;min-height:52px}
-body.celular.semFoto .drawer,body.celular.semFoto .rail{display:none}body.celular.semFoto .empty .drop{padding:40px 20px}
-body.celular .pstatus{left:10px;right:10px;bottom:calc(80px + env(safe-area-inset-bottom));max-width:none}
-body.celular input,body.celular select,body.celular textarea{font-size:16px}
-body.celular .projetos-dlg{width:100vw;max-width:100vw;max-height:92dvh;margin:auto 0 0;border-radius:16px 16px 0 0}
-body.celular .pj-head{flex-wrap:wrap}body.celular .pj-lista{grid-template-columns:repeat(2,1fr);gap:10px;padding:12px}
-body.celular .toolbar.side{flex-wrap:wrap}
-/* Abas Foto, Objeto e Textura no celular (Caio 21/12/2026): todo botão do painel com pelo menos 44 px e letra legível. */
-.btn-wide.com-ic{display:flex;align-items:center;justify-content:center;gap:8px}.btn-wide.com-ic .mi{width:16px;height:16px}
-body.celular .drawer button{min-height:44px}body.celular .drawer .btn-wide,body.celular .drawer .fp-grid button{font-size:13px;border-radius:10px}body.celular .drawer .btn-wide.com-ic .mi{width:20px;height:20px}
-body.celular .drawer .seg{padding:4px;border-radius:12px}body.celular .drawer .seg button{min-height:40px;font-size:13px;border-radius:9px}body.celular .drawer .fp-grid{gap:8px}
-body.celular .drawer .tl-acts button,body.celular .drawer #motionPlay{min-height:0}body.celular .drawer .tl-col .tl-act{min-height:56px}body.celular .drawer #motionPlay{height:46px}
-/* Textura no celular: nome e valor na mesma linha, barra embaixo na largura toda, como no editor de Vídeo. Dica da Foto com os gestos do celular. */
-.so-celular{display:none}body.celular .so-celular{display:block}body.celular .so-mac{display:none}
-body.celular .drawer label.fp-row{display:grid;grid-template-columns:1fr auto;align-items:center;gap:4px 10px;font-size:13px;margin:12px 0}
-body.celular .drawer .fp-row span{grid-column:1;flex:none}body.celular .drawer .fp-row output{grid-column:2;grid-row:1;flex:none;font-size:13px;color:#cfd6c9;font-variant-numeric:tabular-nums}
-body.celular .drawer .fp-row input[type=range]{grid-column:1/-1;grid-row:2;width:100%;height:30px}body.celular .drawer .fp-row input[type=color]{grid-column:2;grid-row:1}body.celular .drawer .fp-row input[type=file]{grid-column:1/-1;grid-row:2}
-/* "Detectar pessoa e objetos" fica só na aba Objeto no celular; na aba Ajustes ficam as outras duas formas de marcar. */
-body.celular .inspector #detectar{display:none}
-/* Aba Palavra no celular (Caio 21/12/2026): ícones desenhados, alvos de 44 px e o aviso sai de cima dos botões. */
-.assin-btns .mi{width:14px;height:14px;color:var(--acc);flex:none}.mini-tools button{display:inline-flex;align-items:center;gap:6px}.mini-tools .mi{width:14px;height:14px}
-body.celular .pstatus{top:calc(var(--ms-top,0px) + var(--ms-folga,10px) + 62px);bottom:auto}
-body.celular .add-big{min-height:48px;font-size:14px}body.celular .mini-tools{display:flex;gap:8px}body.celular .mini-tools button{flex:1;min-height:44px;justify-content:center;font-size:12.5px;border-radius:10px;padding:6px 8px}body.celular .mini-tools .mi{width:18px;height:18px}
-body.celular .assin-btns{gap:8px}body.celular .assin-btns button{min-height:44px;font-size:12.5px;border-radius:10px}body.celular .assin-btns .mi{width:17px;height:17px}
-body.celular .editorial-effects button{min-height:46px;justify-content:center;font-size:12.5px;padding:8px 12px}
-/* Ajustes no celular (Caio 21/12/2026): desfazer, refazer e apagar já ficam sobre a foto; frente, trás e duplicar ficam só na lista de camadas. */
-body.celular .toolbar.side #desfazer,body.celular .toolbar.side #refazer,body.celular .toolbar.side #tbFrente,body.celular .toolbar.side #tbTras,body.celular .toolbar.side #tbDuplicar,body.celular .toolbar.side #tbApagar,body.celular .toolbar.side .sep,body.celular .layer-actions #apagar{display:none}
-body.celular .toolbar.side{padding:8px 12px}body.celular .zoom-grupo{width:100%;justify-content:space-between;gap:8px}body.celular .zoom-grupo .ib{width:48px;height:44px;border-color:var(--line);background:var(--panel2);border-radius:10px}body.celular .zoom-grupo .ib .mi{width:21px;height:21px}body.celular #zoomLabel{flex:1;height:44px;font-size:13px;border-radius:10px;background:var(--panel2)}
-body.celular .layer{min-height:48px;padding:4px 4px 4px 10px;font-size:14px;border-radius:10px}body.celular .layer .ic{width:28px;height:28px;border-radius:7px}body.celular .layer .ic .mi{width:17px;height:17px}body.celular .layer .eye{width:44px;height:44px;display:grid;place-items:center}body.celular .layer .eye svg{width:20px;height:20px}body.celular .layer .bd{font-size:11px}body.celular .layer .bd .mi{width:13px;height:13px}
-body.celular .layer-actions{gap:8px}body.celular .layer-actions button{flex-direction:column;gap:5px;min-height:56px;font-size:11px;border-radius:10px;color:#d3dacd}body.celular .layer-actions .mi{width:22px;height:22px}
-#menuToque{position:fixed;z-index:9999;min-width:220px;background:rgba(24,27,25,.97);border:1px solid #3e463a;border-radius:14px;padding:6px;box-shadow:0 18px 50px #000a;backdrop-filter:blur(12px)}#menuToque p{margin:4px 10px 6px;font-size:11px;color:#9aa296;letter-spacing:.06em}#menuToque button{display:flex;align-items:center;gap:12px;width:100%;background:transparent;border:0;border-radius:9px;padding:12px 10px;font-size:15px;text-align:left;color:#e8e9e5;min-height:44px}#menuToque button span{width:22px;text-align:center;color:#c6f578}#menuToque button:active{background:#2e3826}#menuToque button.perigo{color:#ff9d93}#menuToque button.perigo span{color:#ff9d93}
-.ms-inicio{display:inline-flex;align-items:center;gap:4px;padding:7px 12px 7px 8px;border:1px solid #383b3b;border-radius:999px;color:inherit;text-decoration:none;font-size:13px}.ms-switch{display:inline-flex;border:1px solid #383b3b;border-radius:999px;padding:3px;gap:3px}.ms-switch a,.ms-switch span{padding:7px 15px;border-radius:999px;text-decoration:none;color:#9aa296;font-size:13px}.ms-switch .on{background:#c6f578;color:#1a2312;font-weight:bold}
-</style></head><body>
-<header><div class="brand"><b>◉</b> CAIO <span>MEDIA STUDIO</span></div><a class="ms-inicio" href="index.html" title="Voltar ao início"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 6l-6 6 6 6"/></svg><span>Início</span></a>
-<nav><a href="index.html">Edição manual</a><a href="montage.html">Montagem por blocos</a><button class="active">Media Studio</button><a href="estilo.html">Estilo</a></nav>
-<div class="head-actions"><span id="salvoEm" class="salvo-em"></span><button id="projetosBtn">Projetos</button><button id="salvarProjeto">Salvar</button><button id="exportarVideo">Exportar clipe</button><button class="primary" id="exportar">Exportar PNG</button></div></header>
-
-<div class="app">
-<nav class="rail" id="rail">
-  <button data-tab="foto" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-8 8"/></svg>Foto</button>
-  <button data-tab="objeto"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="8" r="4"/><rect x="13" y="13" width="7" height="7" rx="1"/><path d="M4 20l6-6"/></svg>Objeto</button>
-  <button data-tab="texto"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M5 6V4h14v2M12 4v16M9 20h6"/></svg>Palavra</button>
-  <button data-tab="fundo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="7"/><path d="M12 5a7 7 0 000 14z" fill="currentColor" opacity=".35"/></svg>Textura</button>
-  <button data-tab="animar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="9"/><path d="M10 8l6 4-6 4z" fill="currentColor"/></svg>Movimento</button>
-</nav>
-
-<aside class="drawer">
-<section class="tab on" data-tab="foto">
-    <h2>Foto</h2>
-    <button class="btn-wide com-ic" id="iaAbrir" style="margin-bottom:12px"><svg class="mi" viewBox="0 0 24 24"><path d="M12 3l1.9 5.6L19.5 10.5 13.9 12.4 12 18l-1.9-5.6L4.5 10.5l5.6-1.9z"/><path d="M19 16v4M17 18h4"/></svg><span>Montar com IA</span></button>
-    <label class="drop"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg>Trocar a foto<small>ou arraste uma imagem para a tela</small><input type="file" id="arquivo" accept="image/*"></label>
-    <label class="drop"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/></svg>Antes e depois<small>escolha as duas fotos juntas: antes primeiro</small><input type="file" id="antesDepoisFoto" accept="image/*" multiple></label>
-    <h3>Conferência das regras</h3><button class="btn-wide" id="conferirFoto">Conferir esta peça</button><div id="conferenciaFoto"></div>
-    <h3>Formato</h3>
-    <div class="seg" id="formato"><button data-v="feed" class="on">Feed 4:5</button><button data-v="story">Story 9:16</button></div>
-    <h3>Enquadramento</h3>
-    <div class="hint so-mac">Arraste a foto num ponto sem camada: ela pode sair da tela e volta encaixando no centro e nas bordas (linhas rosa). Dois dedos na trackpad (ou ⌥ + roda) aproximam ou afastam a foto a partir do cursor. Segure ⌥ ao arrastar para soltar sem ímã.</div><div class="hint so-celular">Arraste a foto com um dedo, num ponto sem camada. Sem nada selecionado, dois dedos aproximam e movem a foto. Com uma camada selecionada, dois dedos aumentam, diminuem e giram a camada.</div>
-    <input type="hidden" id="fx" value="0.5"><input type="hidden" id="fy" value="0.5"><input type="hidden" id="fz" value="1"><input type="hidden" id="ox" value="0"><input type="hidden" id="oy" value="0">
-    <button class="btn-wide" id="enquadrarReset">Centralizar a foto</button>
-    <h3>Encaixe automático</h3>
-    <div id="compPainel"></div>
-    <h3>Pele</h3>
-    <div class="hint">Sangue e casquinhas do pós-laser na cor da pele ou em preto.</div>
-    <div id="sanguePainel"></div>
-  </section>
-  <section class="tab" data-tab="objeto">
-    <h2>Objeto</h2>
-    <button class="btn-wide com-ic" id="detectarObj"><svg class="mi" viewBox="0 0 24 24"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="10" r="2.5"/><path d="M7.5 17a4.5 4.5 0 0 1 9 0"/></svg><span>Detectar pessoa e objetos</span></button>
-    <div class="hint">Toque aqui primeiro quando quiser apontar ou destacar algo da foto. O que for encontrado aparece em Planos da foto.</div>
-    <h3>Apontar e destacar</h3>
-    <div class="elems editorial-effects" id="objetoApontar"></div>
-    <h3>Peças sobre a foto</h3>
-    <div class="elems editorial-effects" id="objetoPecas"></div>
-    <h3>Formas</h3>
-    <div class="elems" id="elems"></div>
-    <h3>Recorte fotográfico</h3>
-    <label class="drop"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 5v14M5 12h14"/></svg>Adicionar PNG recortado<input type="file" id="objetoPng" accept="image/png,image/webp,image/*"></label>
-  </section>
-<section class="tab" data-tab="texto">
-    <h2>Palavra</h2>
-    <button class="add-big" id="addTexto"><svg class="mi" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span>Adicionar texto livre</span></button>
-    <h3>Conteúdo dos estilos</h3>
-    <label>Frase<textarea id="frase" placeholder="Frase usada pelas miniaturas abaixo (opcional)"></textarea></label>
-    <div class="mini-tools"><button id="fraseNegrito" title="Selecione palavras na frase e toque aqui"><svg class="mi" viewBox="0 0 24 24"><path d="M7 19V5l10 14V5" stroke-width="3"/></svg><span>Negrito na seleção</span></button><button id="fraseQuebra" title="Quebra a linha onde está o cursor"><svg class="mi" viewBox="0 0 24 24"><path d="M19 5v7a3 3 0 0 1-3 3H5"/><path d="M9 11l-4 4 4 4"/></svg><span>Quebrar linha</span></button></div>
-    <label>Palavra grande<input id="palavra" value="" placeholder="Palavra usada pelas miniaturas abaixo"></label>
-    <h3>Composições</h3>
-    <div class="thumbs" id="thumbs"></div>
-    <div class="hint">Os estilos marcados "planos" detectam a pessoa e os objetos e passam a palavra por trás deles.</div>
-    <h3>Palavra com movimento</h3>
-    <div class="elems editorial-effects" id="receitas"></div>
-    <div class="hint">Com um texto selecionado, o estilo vai para ele. Sem nada selecionado, cria um texto novo. As palavras se editam no painel à direita ou com dois toques na arte. No clipe (aba Animar) se movem como no Video Studio.</div>
-    <h3>Palavra e foco</h3>
-    <div class="elems editorial-effects" id="palavraEfeitos"></div>
-    <h3>Assinatura</h3>
-    <input type="hidden" id="assinatura" value="">
-    <div class="assin-btns" id="assinBtns"><button data-a="nome"><svg class="mi" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span>CAIO ENDLICH</span></button><button data-a="arroba"><svg class="mi" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span>@caioendlich.md</span></button><button data-a="dr"><svg class="mi" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span>Dr. Caio Endlich</span></button><button data-a="crm"><svg class="mi" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span>Dr. Caio Endlich · CRM</span></button></div>
-    <div class="hint">Entra como um texto comum: dá para mover, mudar a fonte e apagar.</div>
-  </section>
-<section class="tab" data-tab="fundo">
-    <h2>Textura</h2>
-    <div class="hint">Os tratamentos da Montagem, na foto: o fundo, a pessoa e a frente são tratados separados, criando planos. Os textos podem passar entre eles.</div>
-    <div id="fundoPainel"></div>
-    <h3>Desfoques e vidros</h3>
-    <div class="elems editorial-effects" id="desfoques"></div>
-    <div class="hint">Cada desfoque é uma camada: arraste, redimensione e ajuste à direita. Dá para combinar mais de um.</div>
-    <h3>Luz e superfície</h3>
-    <div class="elems editorial-effects" id="editoriais"></div>
-  </section>
-<section class="tab" data-tab="animar">
-    <h2>Movimento</h2>
-    <div class="tl-col">
-      <div class="tl-play"><button id="motionPlay" title="Prévia da animação" aria-label="Tocar a prévia"><svg class="mi" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z"/></svg></button><span id="motionClock">0.00 s</span><label class="tl-dur" style="margin-left:auto">Duração <input id="motionDuration" type="number" inputmode="numeric" min="2" max="20" step="1" value="6"> s</label></div>
-      <div class="tl-track" id="tlTrack"><input id="motionTime" type="range" min="0" max="6" value="0" step=".033333"></div>
-      <div class="tl-acts"><button id="motionMark" class="tl-act pri" title="Grava a posição da camada selecionada neste instante"><svg class="mi" viewBox="0 0 24 24"><path d="M12 3.5l8.5 8.5-8.5 8.5L3.5 12z"/><path d="M12 9v6M9 12h6"/></svg><span>Gravar ponto</span></button><button id="motionDelete" class="tl-act" title="Remove o ponto gravado neste instante"><svg class="mi" viewBox="0 0 24 24"><path d="M12 3.5l8.5 8.5-8.5 8.5L3.5 12z"/><path d="M9 12h6"/></svg><span>Excluir ponto</span></button><button id="motionEdit" class="tl-act" title="Traz a camada para o estado deste instante, para editar"><svg class="mi" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg><span>Editar aqui</span></button></div>
-    </div>
-    <div class="hint" id="motionHint">Selecione uma camada, grave um ponto, avance o tempo, mova a camada e grave outro ponto. Os losangos na barra são os pontos gravados.</div>
-  </section>
-<section class="tab" data-tab="ia">
-    <h2>Montar com IA</h2>
-    <div class="hint">Escreva o que você quer. A IA olha a foto e monta enquadramento, textos, efeitos e elementos como camadas editáveis, seguindo a tipografia e a linguagem do consultório.</div>
-    <textarea id="iaPedido" rows="7" placeholder="Ex.: post sério sobre laser de CO₂, título curto em cima com General Sans e uma frase menor embaixo dizendo que a recuperação é acompanhada de perto. Nada sobre o rosto."></textarea>
-    <label class="chk"><input type="checkbox" id="iaManter"> Manter as camadas que já estão na arte</label>
-    <button class="btn-wide primary-wide" id="iaMontar">Montar com IA</button>
-    <div class="ia-resumo" id="iaResumo"></div>
-    <div class="hint">Leva uns segundos e usa a mesma chave de API da Montagem. Desfazer (⌘Z) volta as camadas de antes.</div>
-  </section>
-</aside>
-
-<section class="stagecol">
-  <div class="pstage" id="pstage">
-    <div class="acoes-tela" id="acoesTela"><div class="lado"><button id="atDesfazer" title="Desfazer" aria-label="Desfazer">Desfazer</button><button id="atRefazer" title="Refazer" aria-label="Refazer">Refazer</button></div><button id="atApagar" class="perigo" title="Apagar o selecionado" aria-label="Apagar"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button></div>
-    <div class="canvas-wrap" id="canvasWrap"><canvas id="canvas" width="1080" height="1350"></canvas><textarea id="inlineEdit" spellcheck="false"></textarea></div>
-    <div class="empty" id="empty"><label class="drop"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-8 8"/></svg><b style="font-weight:600">Comece por uma foto</b><small>Clique para escolher ou arraste para cá</small><input type="file" id="arquivoVazio" accept="image/*"></label><div class="recentes" id="recentes"></div></div>
-    <div class="pstatus hide" id="status"></div>
+<main id="inicio" class="tela">
+  <header class="alto"><button id="voltarInicio" class="texto"></button><span class="vao"></span><button id="maisFoto" class="so-icone" aria-label="Meus padrões e mais opções"></button></header>
+  <div class="rolo">
+    <button id="novaFoto" class="novo"><span class="anel" aria-hidden="true"></span><b>Nova foto</b><small>Uma foto, ou duas para antes e depois</small></button>
   </div>
-</section>
+</main>
 
-<aside class="inspector">
-  <div class="toolbar side">
-    <button class="ib" id="desfazer" title="Desfazer (⌘Z)">Desfazer</button>
-    <button class="ib" id="refazer" title="Refazer (⇧⌘Z)">Refazer</button>
-    <span class="sep"></span>
-    <span class="zoom-grupo"><button class="ib" id="zoomMenos" title="Diminuir zoom" aria-label="Diminuir zoom"><svg class="mi" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3M8 11h6"/></svg></button><button id="zoomLabel" title="Ajustar à tela">Ajustar</button><button class="ib" id="zoomMais" title="Aumentar zoom" aria-label="Aumentar zoom"><svg class="mi" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3M8 11h6M11 8v6"/></svg></button></span>
-    <span class="sep"></span>
-    <button class="ib" id="tbFrente" title="Trazer para frente"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="8" y="3" width="13" height="13" rx="2" fill="currentColor" opacity=".25"/><rect x="3" y="8" width="13" height="13" rx="2"/></svg></button>
-    <button class="ib" id="tbTras" title="Enviar para trás"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="8" width="13" height="13" rx="2" fill="currentColor" opacity=".25"/><rect x="8" y="3" width="13" height="13" rx="2"/></svg></button>
-    <button class="ib" id="tbDuplicar" title="Duplicar (⌘D)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 00-1-1H5a1 1 0 00-1 1v10a1 1 0 001 1h3"/></svg></button>
-    <button class="ib" id="tbApagar" title="Apagar (Delete)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg></button>
-      </div>
-  <div class="selname" id="selName"></div>
-  <div class="insp-sec">
-    <h3>Camadas</h3>
-    <div class="layers" id="layers"></div>
-    <div class="layer-actions"><button id="subir" title="Trazer para frente"><svg class="mi" viewBox="0 0 24 24"><rect x="8" y="3" width="13" height="13" rx="2" fill="currentColor" opacity=".25"/><rect x="3" y="8" width="13" height="13" rx="2"/></svg><span>Para frente</span></button><button id="descer" title="Enviar para trás"><svg class="mi" viewBox="0 0 24 24"><rect x="3" y="8" width="13" height="13" rx="2" fill="currentColor" opacity=".25"/><rect x="8" y="3" width="13" height="13" rx="2"/></svg><span>Para trás</span></button><button id="duplicar" title="Duplicar a camada"><svg class="mi" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg><span>Duplicar</span></button><button id="apagar" class="danger" title="Apagar a camada"><svg class="mi" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg><span>Apagar</span></button></div>
-  </div>
-  <div id="props"></div>
-  <div class="insp-sec">
-    <h3>Planos da foto</h3>
-    <button id="detectar" class="btn-wide">Detectar pessoa e objetos</button>
-    <div class="objs" id="objs"></div>
-  </div>
-</aside>
-</div>
+<main id="editor" class="tela" hidden>
+  <header class="alto">
+    <button id="sair" class="texto"></button>
+    <span class="vao"></span>
+    <button id="desfazer" class="texto" disabled>Desfazer</button><button id="refazer" class="texto" disabled>Refazer</button>
+    <button id="exportar" class="perola">Salvar</button>
+  </header>
+  <section id="palco">
+    <div id="molde"><canvas id="tela" width="1080" height="1920"></canvas><div class="zona cima">nome e foto do perfil</div><div class="zona baixo">barra de resposta</div><i id="guiaV" hidden></i><i id="guiaH" hidden></i><div id="pontos"></div></div>
+    <div id="moldura" hidden><i data-a="tl"></i><i data-a="tr"></i><i data-a="bl"></i><i data-a="br"></i><i data-a="r"></i><i data-a="b"></i></div>
+    <div id="mira" hidden></div>
+    <span id="recado" role="status"></span>
+    <button id="verOriginal" aria-label="Segure para ver a foto original"></button>
+    <button id="soltarSel" hidden>Pronto</button>
+  </section>
+  <section id="bandeja" hidden></section>
+  <nav id="doca"></nav>
+</main>
 
-<script type="module" src="celular/autonomo.js"></script>
-<script type="module" src="posts.js"></script>
-<script>if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');</script><dialog id="projetosDlg" class="projetos-dlg"><div class="pj-head"><b>Projetos</b><span class="pj-sub">Salvos no Mac, com salvamento automático enquanto você edita.</span><span style="flex:1"></span>
-<button id="pjNovo">Novo projeto</button><label class="post-open-label">Abrir arquivo<input type="file" id="abrirProjeto" accept=".json,application/json" hidden></label><button id="pjBaixar">Baixar cópia do atual</button><button id="pjFechar" aria-label="Fechar">✕</button></div>
-<div id="pjLista" class="pj-lista"></div></dialog>
-</body></html>
+<section id="espera" hidden aria-live="polite"><div class="anelzao"><i></i><b id="esperaN"></b></div><h2 id="esperaT"></h2><p id="esperaD"></p><p id="esperaO"></p><button id="esperaX" class="texto">Parar</button></section>
+
+<dialog id="folha"></dialog>
+<dialog id="recadoGrande"></dialog>
+<input type="file" id="arq" hidden>
+<script type="module" src="estudio/foto/app.js"></script>
+</body>
+</html>

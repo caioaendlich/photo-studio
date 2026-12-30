@@ -1,5 +1,5 @@
 // Ponte entre o motor e a tela. O motor nunca mexe em botão nem em painel: avisa por aqui e a tela decide o que mostrar.
-export const VERSAO = '20261230-estudio4', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
+export const VERSAO = '20261230-estudio5', SESSAO = Math.random().toString(36).slice(2, 6), T0 = Date.now();
 export const ui = {};
 const passa = n => (...a) => ui[n]?.(...a);
 export const status = passa('status'), progresso = passa('progresso'), avisoPreparo = passa('avisoPreparo'), atualizarTempo = passa('tempo'), botaoPlay = passa('play'),
