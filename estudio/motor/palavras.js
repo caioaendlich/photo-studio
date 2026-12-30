@@ -163,7 +163,7 @@ async function analisarClipe(c, usarMascara, postura, broll=false) {
   const g=cv.getContext('2d',{willReadFrequently:true}), mg=mask.getContext('2d',{willReadFrequently:true});
   let v,anterior;
   try {
-    v=await abrirVideo(m.url,m.nome);
+    v=await abrirVideo(m.prox||m.url,m.nome);   // a cópia leve busca o quadro na hora; no 4K do iPhone cada busca custa meio segundo
     const vw=v.videoWidth,vh=v.videoHeight;
     if(!vw||!vh) return amostras;
     const s=(c.modo==='ajustar'?Math.min:Math.max)(w/vw,h/vh)*(c.zoom||1);
@@ -224,10 +224,15 @@ async function posicionarStory() {
     usarMascara=!!(seg||await segmentador());
   }
   const postura=usarMascara&&!st.cancelar&&P.clipes.some(c=>!ehAD(c))?await posturaStory():null;
-  try{for (const c of P.clipes) {
-    if(st.cancelar) break;
-    const dados=await analisarClipe(c,usarMascara,ehAD(c)?null:postura);
-    if(postura)reg("story: postura em "+dados.filter(a=>a.pose).length+" de "+dados.length+" amostras");    Object.assign(c,encaixeStory(dados,P.leg.yManual?P.leg.y:null));
+  try{
+  // Uma gravação cortada em vários takes tem uma altura só de legenda: antes cada pedaço escolhia a sua e o texto pulava no corte.
+  const lidos=new Map(),altura=new Map();
+  for (const c of P.clipes) { if(st.cancelar) break; lidos.set(c,await analisarClipe(c,usarMascara,ehAD(c)?null:postura)); }
+  for (const c of P.clipes) { if(altura.has(c.media)||!lidos.has(c))continue; const irmaos=P.clipes.filter(x=>x.media===c.media&&lidos.has(x)); altura.set(c.media,irmaos.length>1?encaixeStory(irmaos.flatMap(x=>lidos.get(x)),P.leg.yManual?P.leg.y:null).legY:null); }
+  for (const c of P.clipes) {
+    if(!lidos.has(c)) break;
+    const dados=lidos.get(c);
+    if(postura)reg("story: postura em "+dados.filter(a=>a.pose).length+" de "+dados.length+" amostras");    Object.assign(c,encaixeStory(dados,P.leg.yManual?P.leg.y:altura.get(c.media)));
     c.kwMascara=usarMascara&&dados.some(a=>ALTURAS_STORY.some(y=>a[y].pessoa>.03));
     leiturasStory.set(c,{dados,mascara:c.kwMascara});
     if(cena&&!usarMascara)c.kwTopoOcupado=true;

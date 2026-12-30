@@ -3,7 +3,7 @@
 import { P, M, st, clamp, novoId, ls, ehAD, V, projAtual } from '../motor/estado.js';
 import { bufDe, picoDe, soltarVideo } from '../motor/midia.js';
 import { corrigirTermos, corrigirVocab, aplicarAprendido } from '../motor/vocabulario.js';
-import { dbPut, dbGet } from '../motor/guarda.js';
+import { refazPor, refazLer } from '../motor/guarda.js';
 import { reg } from '../motor/ganchos.js';
 import { trechosDeVoz, vozPeloVolume, cobertura } from './voz.js';
 
@@ -12,7 +12,9 @@ export const MOTORES = [{ motor: 'v2', modelo: 'base', palavra: true }, { motor:
 if (ls('ms-video-motor-v') !== '3') { ls('ms-video-motor-i', '0'); ls('ms-video-motor-v', '3'); }
 export const indice = n => Number.isInteger(+n) ? clamp(+n, 0, MOTORES.length - 1) : 0;
 export const motorAtual = () => indice(new URLSearchParams(location.search).get('motor') ?? ls('ms-video-motor-i'));
-export const marcaLeg = m => ls('ms-video-leg', m);
+// Se ele troca de app no meio, o iPhone pode fechar a página por conta própria: isso não é falha do motor e não o rebaixa.
+let emUso = null; export const marcaLeg = m => { emUso = m; ls('ms-video-leg', document.visibilityState === 'hidden' ? null : m); };
+document.addEventListener('visibilitychange', () => { if (emUso !== null) ls('ms-video-leg', document.visibilityState === 'hidden' ? null : emUso); });
 
 let parar = null;
 export const cancelarFala = () => { parar?.(); };
@@ -45,7 +47,7 @@ export async function escreverFala(andar, { deNovo = false } = {}) {
   const dono = projAtual, vivo = () => { if (st.cancelar || projAtual !== dono) throw new Error(CANCELADO); };
   for (const [k, m] of ms.entries()) {
     const parte = p => (k + p) / ms.length, qual = ms.length > 1 ? ` · vídeo ${k + 1} de ${ms.length}` : '';
-    let F = deNovo ? null : await dbGet('fala:' + m.id).catch(() => null);
+    let F = deNovo ? null : await refazLer('fala:' + m.id).catch(() => null);
     if (!(F?.completa && F.versao === 3)) {
       andar({ etapa: 'Lendo o som' + qual, p: parte(.02) }); const vz = await mapaDeVoz(m); vivo(); if (vz.mudo) { mudos++; continue; } if (!vz.trechos.length) continue;
       const rel = ([a, b]) => [a - vz.de, b - vz.de], prontas = F?.versao === 3 ? F.ws : []; let ws = [...prontas], r = null;
@@ -55,11 +57,11 @@ export async function escreverFala(andar, { deNovo = false } = {}) {
           r = await trabalhar('escuta-worker.js', true, { audio: a, voz: vz.trechos.map(rel), prontas: ws.map(w => ({ ...w, de: w.de - vz.de, ate: w.ate - vz.de })), cfg, base: new URL('../../celular/', import.meta.url).href }, [a.buffer], d => {
             if (d.baixando !== undefined) andar({ etapa: 'Baixando o modelo de fala, só na primeira vez', p: parte(.04 + d.baixando * .1), baixa: d.baixando });
             else if (d.ouvindo !== undefined) andar({ etapa: (d.conferindo ? 'Conferindo o que faltou' : 'Ouvindo a fala') + qual, p: parte(.15 + d.ouvindo * .83) });
-            else if (d.parte) { ws.push(...d.parte.map(w => ({ ...w, de: w.de + vz.de, ate: w.ate + vz.de }))); andar({ texto: d.parte.map(w => w.w).join(' ') }); dbPut('fala:' + m.id, { versao: 3, ws, completa: false }).catch(() => {}); }
+            else if (d.parte) { ws.push(...d.parte.map(w => ({ ...w, de: w.de + vz.de, ate: w.ate + vz.de }))); andar({ texto: d.parte.map(w => w.w).join(' ') }); refazPor('fala:' + m.id, { versao: 3, ws, completa: false }).catch(() => {}); }
             else if (d.etapa) reg('legenda: ' + d.etapa + ' · ' + d.mb + ' MB'); });
         } catch (e) { marcaLeg(null); vivo(); if (e.message === CANCELADO) throw e; erro = e; reg('legenda: motor ' + mi + ' falhou: ' + e.message); if (/fetch|network|load failed|carregar/i.test(e.message) && !navigator.onLine) break; } }
       marcaLeg(null); if (!r) throw new Error(erro?.message || 'o modelo de fala não abriu'); vivo();
-      F = { versao: 3, completa: true, ws: r.ws.map(w => ({ ...w, de: w.de + vz.de, ate: w.ate + vz.de })), faltas: r.faltas.map(([a, b]) => [a + vz.de, b + vz.de]) }; dbPut('fala:' + m.id, F).catch(() => {});
+      F = { versao: 3, completa: true, ws: r.ws.map(w => ({ ...w, de: w.de + vz.de, ate: w.ate + vz.de })), faltas: r.faltas.map(([a, b]) => [a + vz.de, b + vz.de]) }; refazPor('fala:' + m.id, F).catch(() => {});
       coberto += cobertura(vz.trechos, F.ws); falado++; reg('legenda: ' + F.ws.length + ' palavras, ' + Math.round(cobertura(vz.trechos, F.ws) * 100) + '% da voz com texto, ' + F.faltas.length + ' trecho(s) sem texto');
     }
     let ws = F.ws.map(w => ({ ...w })); ws.forEach((w, i) => { if (/^lazer/i.test(w.w) && ws.slice(Math.max(0, i - 4), i + 5).some(v => /^(co2|fracionado|ablativo|disparo|pulsado)/i.test(v.w))) w.w = w.w.replace(/lazer/i, x => x[0] === 'L' ? 'Laser' : 'laser'); });

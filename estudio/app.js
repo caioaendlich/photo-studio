@@ -13,7 +13,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 /* ---------- o motor fala, a tela mostra ---------- */
 let ouvido = '';
 ui.status = (m, erro, ms) => recado(m, erro, ms ?? 3600);
-ui.progresso = (t, d, p) => { if (t === undefined) { ouvido = ''; return espera(); } espera(t, d, p, { parar: st.ouvindo || st.montando || st.exportando || /melhores|trecho/i.test(t) }); };
+ui.progresso = (t, d, p) => { if (t === undefined) { ouvido = ''; return espera(); } espera(t, d, p, { parar: st.ouvindo || st.montando || st.exportando || /melhores|trecho|destaque/i.test(t) }); };
 ui.ouvido = t => { ouvido = t; $('esperaO').textContent = t.slice(-110).replace(/^\S*\s/, t.length > 110 ? '' : '$&'); };
 $('esperaX').onclick = () => { $('esperaD').textContent = 'Parando'; F.cancelar(); };
 ui.aviso = (t, m, b) => avisar(t, m, b); ui.play = () => { $('tocar').innerHTML = ic(st.tocando ? 'pausa' : 'tocar'); $('tocar').setAttribute('aria-label', st.tocando ? 'Pausar' : 'Tocar'); if (!st.tocando) { leg.parouDeTocar(); setTimeout(leg.agulha, 0); } palco.marcar(); };
@@ -26,7 +26,7 @@ ui.escreverLegenda = async deNovo => { const r = await F.legendar({ deNovo }); i
 
 /* ---------- telas ---------- */
 function telaEditor() { $('inicio').hidden = true; $('editor').hidden = false; if (!history.state?.ed) history.pushState({ ed: 1 }, ''); ui.play(); ui.tudo(); }
-async function telaInicio() { fechaFolha(); document.activeElement?.blur?.(); band.fechar(); parar(); commitJa(); await salvarAgora().catch(e => ui.semEspaco(e)); $('editor').hidden = true; $('inicio').hidden = false; limparEditor(); inicio.mostrar(); }
+async function telaInicio() { fechaFolha(); document.activeElement?.blur?.(); band.fechar(); parar(); commitJa(); await salvarAgora().catch(e => ui.semEspaco(e)); $('editor').hidden = true; $('inicio').hidden = false; limparEditor(); inicio.mostrar(); ui.trocaVersao?.(); }
 addEventListener('popstate', () => { if ($('folha').open && !$('folha').dataset.presa) { fechaFolha(); return history.pushState({ ed: 1 }, ''); } if (!$('editor').hidden) { if (st.exportando || st.ouvindo || st.montando) return history.pushState({ ed: 1 }, ''); telaInicio(); } });
 $('sair').innerHTML = ic('volta') + 'Projetos'; $('sair').onclick = () => { if (history.state?.ed) history.back(); else telaInicio(); };
 $('tocar').onclick = () => { st.tocando ? parar() : tocar(); }; $('desfazer').onclick = desfazer; $('refazer').onclick = refazer; $('exportar').onclick = folhaExportar; $('lupa').innerHTML = ic('lupa'); $('lupa').onclick = linha.ciclarZoom;
@@ -48,7 +48,8 @@ document.addEventListener('keydown', e => { if ($('editor').hidden || /INPUT|TEX
 for (const ev of ['gesturestart', 'gesturechange']) document.addEventListener(ev, e => e.preventDefault(), { passive: false }); document.addEventListener('dblclick', e => e.preventDefault()); document.addEventListener('touchmove', e => { if (!e.target.closest?.('.rolo,.fila,.bts,.looks,.cores,.sug,#folha,#recadoGrande,#disco,textarea')) e.preventDefault(); }, { passive: false });
 band.montarDoca(); palco.encaixar(); PL.guardarDeVez(); fontesProntas().then(() => pedirTinta()); try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
 (async () => { for (const [id] of PD.SONS) { const f = await dbGet('som:' + id).catch(() => null); if (f) await carregarSom(id, f); } })();
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+// Versão nova publicada: com o app na tela inicial, troca na hora. No meio de uma edição, espera ele sair.
+if ('serviceWorker' in navigator && location.protocol === 'https:') { const tinha = !!navigator.serviceWorker.controller; let nova = false; const troca = () => { if (nova && !$('inicio').hidden && !$('folha').open && !sessionStorage.getItem('ms-trocou-' + VERSAO)) { sessionStorage.setItem('ms-trocou-' + VERSAO, '1'); location.reload(); } }; navigator.serviceWorker.addEventListener('controllerchange', () => { if (tinha) { nova = true; troca(); } }); ui.trocaVersao = troca; navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {}); }
 reg('abriu · ' + navigator.userAgent.replace(/Mozilla\/5.0 /, '')); history.replaceState(null, '');
 await migrar(); await inicio.mostrar(); document.body.classList.remove('abrindo');
 // Se o iPhone fechou a página no meio da legenda, volta ao projeto e segue de onde parou, com o motor mais leve.

@@ -5,7 +5,7 @@ import { reg } from './ganchos.js';
 
 // Termos do consultório que o modelo de fala pequeno erra (Caio, 07/12/2026: "bar e HD" no lugar de Body HD).
 // Cada regra troca uma sequência de palavras por outra, mantendo o tempo da primeira à última palavra trocada.
-const TERMOS = [
+const TERMOS = [[/^Ac[aâ]nula$/, 'A cânula'], [/^ac[aâ]nula$/, 'a cânula'], 
   [/^rejuv[eê]\s*-?necer$/i,'rejuvenescer'],
   [/^(bar(e|i)?|bad|bari|body|bode|bóde|bodi|bori|boi)\s+(e\s+)?(hd|agá\s*dê|aga\s*de|h\.?d\.?)$/i, 'Body HD'],
   [/^(rennova|renova|renóva|re\s*nova)$/i, 'Rennova'],

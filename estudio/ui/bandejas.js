@@ -27,7 +27,7 @@ export function selecionar(s) { // toque na prévia ou na linha: abre a ferramen
 // A agulha saiu do take: a escolha vai junto e os controles passam a mostrar o take que está na tela.
 let chaveAg = ''; export function agulha() { if (st.tocando || st.arrastando) return; if (st.sel?.tipo === 'clipe') { const o = selObj(), l = o && A.linhaDe(o); if (!l || st.t < l.ini - .02 || st.t > l.ini + l.d + .02) { st.sel = null; palco.marcar(); linha.pedir(); } }
   const c = A.takeAtual(), l = c && A.linhaDe(c), z = c && (c.enfases || []).some(z => { const t = c.ini + (st.t - l.ini) * c.vel; return t >= z.ini && t < z.fim; }), k = (c?.id || '') + z; if (k === chaveAg) return; chaveAg = k; if (aba === 'video' || aba === 'visual' || aba === 'som') { clearTimeout(agulha.t); agulha.t = setTimeout(refazer, 160); } }
-ui.selecionar = selecionar; ui.abrir = abrir; ui.alvoImagem = A.alvoImagem;
+ui.selecionar = selecionar; ui.abrir = abrir; ui.ajustou = () => { if (sub === 'enquadrar' || aba === 'texto') refazer(); }; ui.alvoImagem = A.alvoImagem;
 const poe = (...els) => D.replaceChildren(...els.flat(3).filter(Boolean));
 const titulo = (n, volta, direita) => el('div', { className: 'titulo-b' }, volta && el('button', { className: 'so-icone', html: ic('volta'), 'aria-label': 'Voltar', onclick: volta }), el('b', { textContent: n }), direita);
 const alcance = f => chips([[false, 'Este'], [true, 'Todos']], todos, v => { todos = v; localStorage.setItem('ms-alcance', v ? 'todos' : 'este'); f?.(v); }, { partes: true });

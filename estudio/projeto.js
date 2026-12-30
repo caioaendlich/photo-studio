@@ -4,7 +4,7 @@ import { P, M, V, st, porP, projAtual, porProjeto, porFormato, novoProjeto, novo
 import { adicionarMidia, adicionarImagem, iniciarImagem, bufDe, soltarVideo, limparVideos, sincronizarRotulos, filaMiniaturas } from './motor/midia.js';
 import { ajustarTela, pedirDesenho } from './motor/cena.js';
 import { parar, irPara, esParado } from './motor/som.js';
-import { dbGet, dbPut, dbDel, lerLista, lerMidia, apagarMidia, guardarArquivo } from './motor/guarda.js';
+import { dbGet, dbPut, dbDel, lerLista, lerMidia, apagarMidia, guardarArquivo, tirarRefaz } from './motor/guarda.js';
 import { referenciaBR, soltarCena } from './motor/roteiro.js';
 import { ui, reg, status, progresso, aviso, pedirArquivo } from './motor/ganchos.js';
 import { garantirLinhas, mexeu } from './legenda.js';
@@ -81,7 +81,7 @@ export async function apagarProjeto(id) {
   const s = await dbGet('proj:' + id).catch(() => null), lista = (await lerLista()).filter(p => p.id !== id); await dbPut('projs', lista); await dbDel('proj:' + id); if (!s) return;
   const p = JSON.parse(s), meus = new Set([...p.clipes.flatMap(c => [c.media, c.depois]), ...(p.camadas || []).map(b => b.media), p.musica?.media].filter(Boolean));
   for (const o of lista) { const q = await dbGet('proj:' + o.id).catch(() => null); if (q) for (const m of [...meus]) if (q.includes(m)) meus.delete(m); }   // mídia usada em outro projeto fica
-  for (const m of meus) { await apagarMidia('midia:' + m).catch(() => {}); await dbDel('fala:' + m).catch(() => {}); }
+  for (const m of meus) { await apagarMidia('midia:' + m).catch(() => {}); await tirarRefaz(m); }
 }
 export async function duplicarProjeto(id) { const s = await dbGet('proj:' + id); if (!s) return; const p = JSON.parse(s), l = await lerLista(), o = l.find(x => x.id === id), n = novoId('p'); p.nome = (p.nome || 'Projeto') + ' (cópia)'; await dbPut('proj:' + n, JSON.stringify(p)); l.unshift({ ...o, id: n, nome: p.nome, atualizado: Date.now() }); await dbPut('projs', l); }
 export async function renomearProjeto(id, nome) { const s = await dbGet('proj:' + id); if (!s) return; const p = JSON.parse(s); p.nome = nome; await dbPut('proj:' + id, JSON.stringify(p)); const l = await lerLista(), o = l.find(x => x.id === id); if (o) o.nome = nome; await dbPut('projs', l); }

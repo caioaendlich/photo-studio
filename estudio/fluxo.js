@@ -2,7 +2,7 @@
 import * as PD from '../video-padrao.js';
 import { P, M, st, layout, total, ls, projAtual, F_LEG, ehAD, novoId } from './motor/estado.js';
 import { escreverFala, mapaDeVoz, midiasComFala, cancelarFala } from './fala/ouvir.js';
-import { agendarAudio, prepararAudio, irPara, parar } from './motor/som.js'; import { adicionarMidia } from './motor/midia.js';
+import { agendarAudio, prepararAudio, irPara, parar } from './motor/som.js'; import { adicionarMidia, emPreparo } from './motor/midia.js';
 import { posicionarStory, aplicarPalavrasChave, diario, pesoKW, KIT } from './motor/palavras.js'; import { limparFalaAgora } from './motor/automatico.js';
 import { commit, porFala, salvarAgora, prepararImagens, novoClipe } from './projeto.js'; import { ui, reg, progresso, status, aviso } from './motor/ganchos.js'; import { mexeu } from './legenda.js';
 
@@ -41,8 +41,10 @@ export async function cortarFala() { // pausas e erros de fala
   progresso('Cortando pausas e erros', 'Vendo onde a fala para', .3); try { const env = await envelopeSeguro(); tirarDaPausa(env); const r = limparFalaAgora(env); progresso(); return r; } finally { progresso(); }
 }
 export const contarCortes = r => { const L = []; if (r?.pausas) L.push(r.pausas + (r.pausas > 1 ? ' pausas cortadas' : ' pausa cortada')); if (r?.erros) L.push(r.erros + (r.erros > 1 ? ' erros de fala cortados' : ' erro de fala cortado')); return L.join(' e '); };
+// A cópia leve serve à leitura da cena, à prévia e à exportação. Vale esperar por ela uma vez só.
+async function copiaPronta(titulo) { prepararImagens(); for (;;) { const m = P.clipes.map(c => M[c.media]).find(emPreparo); if (!m || st.cancelar) return; progresso(titulo, 'Preparando a imagem para editar', m._leveProg || 0); await new Promise(r => setTimeout(r, 150)); } }
 export async function destacarPalavras() { // escolhe as palavras fortes e o lugar de cada uma na cena
-  st.montando = true; st.cancelar = false; try { P.story ||= { kwEstilo: 'cena', kwMax: -1 }; diario('ler a cena'); progresso('Palavras em destaque', 'Vendo a luz e o espaço de cada take', .5); await posicionarStory(); if (st.cancelar) return 0; const n = aplicarPalavrasChave(); commit(); return n; }
+  st.cancelar = false; await copiaPronta('Palavras em destaque'); if (st.cancelar) { progresso(); return 0; } st.montando = true; st.cancelar = false; try { P.story ||= { kwEstilo: 'cena', kwMax: -1 }; diario('ler a cena'); progresso('Palavras em destaque', 'Vendo a luz e o espaço de cada take', .5); await posicionarStory(); if (st.cancelar) return 0; const n = aplicarPalavrasChave(); commit(); return n; }
   finally { st.montando = false; diario(null); progresso(); }
 }
 // Vídeo falado do começo ao fim, com o que ele deixou ligado na entrada.

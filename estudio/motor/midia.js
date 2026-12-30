@@ -1,7 +1,7 @@
 import { Muxer, ArrayBufferTarget } from '../../celular/mp4-muxer.mjs';
 import { P, st, total, novoId, ZERO, M, layout, H, W, ehAD, clamp, V, camadas, brollsEm, projAtual, selObj } from './estado.js';
 import { irPara, AC } from './som.js';
-import { guardarArquivo, lerMidia } from './guarda.js';
+import { guardarArquivo, lerMidia, refazLer, guardarLeve } from './guarda.js';
 import { AD_T, pedirDesenho } from './cena.js';
 import { status, commit, selecionar, atualizarTudo, aviso, salvarDepois, desenharTL, avisoPreparo, progresso, pedirArquivo, reg } from './ganchos.js';
 
@@ -84,8 +84,11 @@ async function adicionarMidia(file, guardar = true, idFixo, adiarImagem = false)
   else iniciarImagem(m);
   return m;
 }
-function iniciarImagem(m) {
+async function iniciarImagem(m) {
   delete m.imagemPendente;
+  if (precisaLeve(m)) { m._fazendoLeve = true; m._leveProg = 0;   // já preparado em outra abertura: entra na hora
+    const g = await refazLer('leve:' + m.id).catch(() => null); m._fazendoLeve = false; if (M[m.id] !== m) return;
+    if (g?.blob?.size) { m.proxBlob = g.blob; m.prox = URL.createObjectURL(g.blob); m.thumbs = g.thumbs || []; m.capa = g.capa; if (g.fps) m.fps ||= g.fps; reg('cópia leve guardada: ' + m.nome); trocarParaLeve(m); desenharTL(); avisoPreparo(); return; } }
   if (precisaLeve(m)) { m.thumbsPelaLeve = true; pedirLeve(m); }   // miniaturas saem da mesma leitura da cópia: o 4K é lido uma vez só
   else { filaMiniaturas.push(m); rodarMiniaturas(); }
 }
@@ -167,7 +170,7 @@ async function rodarLeve() {
   while (filaLeve.length) { const m = filaLeve.shift(); if (!M[m.id] || m.prox) continue;
     while (st.ouvindo || st.montando) await new Promise(r => setTimeout(r, 400));   // não disputa memória com legenda, story e exportação
     const t0 = performance.now();
-    m._fazendoLeve = true; let url = null; try { url = await criarLeve(m); if (url) { m.prox = url; reg('cópia leve pronta: ' + m.nome + ' em ' + ((performance.now() - t0) / 1000).toFixed(1) + ' s'); trocarParaLeve(m); } }
+    m._fazendoLeve = true; let url = null; try { url = await criarLeve(m); if (url) { m.prox = url; reg('cópia leve pronta: ' + m.nome + ' em ' + ((performance.now() - t0) / 1000).toFixed(1) + ' s'); trocarParaLeve(m); guardarLeve(m.id, { blob: m.proxBlob, thumbs: m.thumbs, capa: m.capa, fps: m.fps }).catch(e => reg('cópia leve não coube no aparelho: ' + (e?.message || e))); } }
     catch (e) { const msg = String(e?.message || e); if (!m._tentouDeNovo && /configur|closed|reclaim|abort/i.test(msg)) { m._tentouDeNovo = true; reg('cópia leve caiu (' + msg + '), tentando de novo'); setTimeout(() => { if (M[m.id] && !m.prox) pedirLeve(m); }, 3000); }
       else reg('cópia leve não saiu (' + m.nome + '): ' + msg + '. A prévia segue com o original.'); } finally { m._fazendoLeve = false; m._leveProg = 1; avisoPreparo(); if (!url && m.thumbsPelaLeve && M[m.id]) { m.thumbs = []; filaMiniaturas.push(m); rodarMiniaturas(); } } }
   leveRodando = false;

@@ -57,4 +57,12 @@ async function migrar() { // o projeto único das versões anteriores vira o pri
     await dbDel('projeto'); } catch (e) { console.warn(e); }
 }
 
-export { db, abrirDB, dbPut, guardarArquivo, lerMidia, apagarMidia, midiaDoRegistro, dbGet, dbDel, lerLista, migrar };
+// Coisas que o app consegue refazer (cópia leve, fala já ouvida) ficam num banco à parte: não pesam na cópia de segurança.
+let dbR = null; const abrirR = () => dbR ||= new Promise((ok, no) => { const r = indexedDB.open('media-studio-refaz', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => ok(r.result); r.onerror = () => { dbR = null; no(r.error); }; });
+const comR = async (modo, f) => { const d = await abrirR(); return new Promise((ok, no) => { const t = d.transaction('kv', modo), q = f(t.objectStore('kv')); t.oncomplete = () => ok(q?.result); t.onabort = t.onerror = () => no(t.error); }); };
+const refazPor = (k, v) => comR('readwrite', s => s.put(v, k)), refazLer = k => comR('readonly', s => s.get(k)), refazTirar = k => comR('readwrite', s => s.delete(k));
+// Guarda no máximo 1,5 GB de cópias leves; sai primeiro a que está há mais tempo sem abrir.
+async function guardarLeve(id, reg) { const idx = (await refazLer('leves')) || []; const L = [{ id, t: Date.now(), n: reg.blob.size }, ...idx.filter(x => x.id !== id)]; let soma = 0; const fica = []; for (const x of L) { soma += x.n; if (soma < 1.5e9 || x.id === id) fica.push(x); else await refazTirar('leve:' + x.id).catch(() => {}); } await refazPor('leve:' + id, reg); await refazPor('leves', fica); }
+async function tirarRefaz(id) { await refazTirar('leve:' + id).catch(() => {}); await refazTirar('fala:' + id).catch(() => {}); const idx = (await refazLer('leves').catch(() => null)) || []; await refazPor('leves', idx.filter(x => x.id !== id)).catch(() => {}); }
+
+export { db, abrirDB, dbPut, guardarArquivo, lerMidia, apagarMidia, midiaDoRegistro, dbGet, dbDel, lerLista, migrar, refazPor, refazLer, guardarLeve, tirarRefaz };
