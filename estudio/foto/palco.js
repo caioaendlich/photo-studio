@@ -1,7 +1,7 @@
 // A prévia da foto: ocupa o espaço livre, cresce durante um ajuste e aproxima no texto com o teclado aberto. Uma seleção só, desenhada por cima.
 import { st, W, H, ganchos, render, cobrir, enquadramento, posicionarFoto, encaixarFoto } from './motor.js';
 import { ativo } from '../../posts-fundo.js'; import { alvoAmpliacao } from '../../posts-editorial-effects.js';
-import { ui } from '../motor/ganchos.js'; import { guardar } from './projeto.js'; import { porTam, medida, linhasGuia, sel } from './acoes.js'; import { $ } from '../ui/pecas.js';
+import { ui } from '../motor/ganchos.js'; import { guardar } from './projeto.js'; import { porTam, medida, linhasGuia, sel, recolocar } from './acoes.js'; import { $ } from '../ui/pecas.js';
 const palco = $('palco'), molde = $('molde'), tela = $('tela'), moldura = $('moldura'), mira = $('mira'), ctx = tela.getContext('2d'), cl = (v, a, b) => Math.max(a, Math.min(b, v));
 let caixa = { x: 0, y: 0, k: 1 }, regulando = null, foco = null, quadro = 0, original = false;
 
@@ -45,7 +45,7 @@ const zonas = v => document.body.classList.toggle('zonas', v && st.formato === '
 function guias(v, h) { $('guiaV').hidden = !v; $('guiaH').hidden = !h; }
 // Enquanto a foto anda, a cor e o ambiente já prontos andam junto: não pisca de volta para a foto crua.
 function pegarFoto() { st.rapido = true; st.retrato = null; if (!ativo(st.fundo)) return; try { const c = pegarFoto.c ||= document.createElement('canvas'); c.width = W(); c.height = H(); const cs = st.camadas; st.camadas = []; st.rapido = false; try { render(c.getContext('2d'), { tempo: null }); } finally { st.camadas = cs; st.rapido = true; } st.retrato = { c, E: enquadramento() }; } catch {} }
-function soltarFoto() { st.rapido = false; st.retrato = null; encaixarFoto(); }
+function soltarFoto() { st.rapido = false; st.retrato = null; encaixarFoto(); recolocar(); }
 const dedos = new Map(); let g = null, seg = 0, capta = null;
 export const captarToque = f => { capta = f; document.body.classList.toggle('captando', !!f); };   // tocar no objeto, marcar os cantos
 palco.addEventListener('pointerdown', e => { if (e.target.closest('button') || document.body.classList.contains('regulando') || !st.img) return; e.preventDefault(); palco.setPointerCapture(e.pointerId); dedos.set(e.pointerId, e); const p = ponto(e); ui.pararPrevia?.();
