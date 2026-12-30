@@ -20,3 +20,7 @@
 @font-face{font-family:Figtree;src:url(fonte/figtree-500.woff2);font-weight:500;font-display:swap}
 @font-face{font-family:Figtree;src:url(fonte/figtree-600.woff2);font-weight:600;font-display:swap}
 @font-face{font-family:Figtree;src:url(fonte/figtree-700.woff2);font-weight:700;font-display:swap}
+@font-face{font-family:"Space Grotesk";src:url(../fonts/SpaceGrotesk-Bold.ttf);font-weight:700}
+@font-face{font-family:"Supreme";src:url(../fonts/Supreme-Bold.ttf);font-weight:700}
+@font-face{font-family:"Supreme";src:url(../fonts/Supreme-Light.ttf);font-weight:300}
+@font-face{font-family:"Archivo Leve";src:url(../fonts/fontshare/Archivo-Light.woff2);font-weight:300}

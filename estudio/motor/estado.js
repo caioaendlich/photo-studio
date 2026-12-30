@@ -6,11 +6,12 @@ const FONTES = [
   ['Anton', '400', 'Anton'], ['Archivo', '900', 'Archivo'], ['Jost', '300', 'Jost fina'], ['Jost', '500', 'Jost'],
   ['Satoshi', '300', 'Satoshi fina'], ['Instrument Serif', 'italic 400', 'Serif itálica'], ['Instrument Serif', '400', 'Serif'],
   ['Bodoni Moda', '900', 'Bodoni'], ['Melodrama', '400', 'Melodrama'],
-  ['Noto Sans ExtraCondensed', '900', 'Noto condensada'], ['Six Caps', '400', 'Six Caps']
-];
+  ['Noto Sans ExtraCondensed', '900', 'Noto condensada'], ['Six Caps', '400', 'Six Caps'],
+  ['Space Grotesk', '700', 'Space Grotesk'], ['Supreme', '700', 'Supreme'], ['Supreme', '300', 'Supreme fina'], ['Figtree', '300', 'Figtree fina'], ['Archivo Leve', '300', 'Archivo fina']
+];   // a posição na lista é o que o projeto guarda: fonte nova entra sempre no fim
 const F_LEG = 4;
 const F_SIXCAPS = 13;
-const CORES = ['#ffffff', '#000000', '#c6f578', '#ffe14d', '#ff5a4f', '#ff8fb1', '#7cc4ff', '#3b5bff', '#f4e9dc', '#b8a48c', '#2f4f3a', '#6b4cff'];
+const CORES = ['#ffffff', '#d7dbe2', '#9aa1ad', '#4a4f59', '#000000', '#9fc4ff', '#3b7bff', '#ff3a34'];   // branco e cinzas primeiro; azul e vermelho do laser. Qualquer outra cor fica no seletor
 const ZERO = { br: 0, co: 0, sa: 0, te: 0, ti: 0, sh: 0, hi: 0, fa: 0, vi: 0, ni: 0, so: 0, sol: 0 };
 const AJUSTES = [['br', 'Brilho', -1, 1], ['co', 'Contraste', -1, 1], ['sa', 'Saturação', -1, 1], ['te', 'Temperatura', -1, 1], ['ti', 'Matiz', -1, 1],
   ['sh', 'Sombras', -1, 1], ['hi', 'Realces', -1, 1], ['fa', 'Desbotado', 0, 1], ['vi', 'Vinheta', 0, 1], ['ni', 'Nitidez', 0, 1], ['so', 'Suavizar pele', 0, 1], ['sol', 'Luz de sol', 0, 1]];
@@ -50,12 +51,12 @@ const TRANS = [['nenhuma', 'Corte seco'], ['dissolver', 'Dissolver'], ['preto', 
   ['janela', 'Um dentro do outro'], ['fatias', 'Recorte em fatias'], ['abrir', 'Abrir no meio']];   // Caio 08/12/2026: transições de recorte de tela
 const EST_TEXTO = [['suave', 'Sombra suave'], ['simples', 'Simples'], ['sombra', 'Sombra'], ['caixa', 'Caixa escura'], ['caixaClara', 'Caixa clara'], ['caixaCor', 'Caixa colorida'], ['oco', 'Texto em dois planos'], ['janela', 'Janela (faixa vazada)']];
 const ehAtras = tx => tx.atras || tx.estilo === 'oco';   // o contorno no objeto sempre usa o recorte da pessoa
-const EST_LEG = [['padrao', 'Padrão Caio'], ['reels', 'Reels'], ['caixa', 'Palavra em caixa'], ['karaoke', 'Karaokê'], ['limpa', 'Limpa'], ['editorial', 'Editorial']];
+const EST_LEG = [['padrao', 'Uma linha'], ['reels', 'Palavra cresce'], ['caixa', 'Palavra em caixa'], ['karaoke', 'Karaokê'], ['limpa', 'Acende com a fala'], ['editorial', 'Fina']];
 const FORMATOS = { '9:16': [1080, 1920], '4:5': [1080, 1350], '1:1': [1080, 1080], '16:9': [1920, 1080] };
 let uid = 0;
 const novoId = p => p + Date.now().toString(36) + (++uid).toString(36);
 const novoProjeto = () => ({ formato: '9:16', clipes: [], textos: [], palavras: [], camadas: [],
-  leg: { estilo: 'padrao', fonte: F_LEG, tam: 56, cor: '#ffffff', corAtiva: '#ffe14d', y: 0.70, ppl: 5, caixaAlta: false },
+  leg: { estilo: 'padrao', fonte: F_LEG, tam: 56, cor: '#ffffff', corAtiva: '#ffffff', y: 0.70, ppl: 5, caixaAlta: false },
   musica: null });
 let P = novoProjeto();
 const porP = p => { P = p; };

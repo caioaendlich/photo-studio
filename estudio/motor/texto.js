@@ -224,7 +224,7 @@ function desenharLegenda(t) {
     for (const w of ln) {
       const ativa = t >= w.de && t < w.ate + .02, dita = t >= w.de;
       ctx.save(); ctx.translate(x + w.lw / 2, y);
-      if (L.estilo === 'reels') { if (ativa) ctx.scale(1.08, 1.08); ctx.textAlign='center'; ctx.shadowColor='transparent'; ctx.shadowBlur=0; ctx.shadowOffsetY=0; ctx.fillStyle = ativa ? L.corAtiva : L.cor; ctx.fillText(w.s, 0, 0); }
+      if (L.estilo === 'reels') { if (ativa) ctx.scale(1.08, 1.08); ctx.textAlign='center'; tintaRelevo(ctx,w.s,0,0,tam,(ativa ? L.corAtiva : L.cor) || '#fff',luzTipografica,'legenda'); }
       else if (L.estilo === 'caixa') { ctx.textAlign = 'center'; if (ativa) { ctx.fillStyle = L.corAtiva; rr(-w.lw / 2 - tam * .18, -tam * .62, w.lw + tam * .36, tam * 1.2, tam * .2); }
         ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.fillStyle = ativa ? '#111' : L.cor; ctx.fillText(w.s, 0, 0); }
       else if (L.estilo === 'karaoke') { ctx.textAlign = 'center'; ctx.textAlign='center'; ctx.shadowColor='transparent'; ctx.shadowBlur=0; ctx.shadowOffsetY=0; ctx.fillStyle = dita ? L.corAtiva : L.cor; ctx.fillText(w.s, 0, 0); }

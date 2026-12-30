@@ -42,11 +42,11 @@ palco.addEventListener('pointermove', e => { if (!dedos.has(e.pointerId) || !g) 
     if (g.t === 'texto') { mexer(o); o.tam = clamp(i.tam * f, 20, 420); o.rot = rot; o.x = i.x + dx; o.y = i.y + dy; return tinta(); } o.zoom = clamp(i.zoom * f, .3, 5); o.rot = rot; o.x = i.x + dx; o.y = i.y + dy; return pedirDesenho(); }
   if (dedos.size !== 1 || g.pinca) return; if (!g.moveu) { if (Math.hypot(e.clientX - g.cx, e.clientY - g.cy) < 6) return; g.moveu = true; if (g.t === 'texto') selecionar({ tipo: 'texto', id: o.id }); else if (g.t === 'legenda' && st.sel?.tipo !== 'legenda') selecionar({ tipo: 'legenda' }); }
   if (!o || !g.ini) return; const dx = (e.clientX - g.cx) / caixa.k / W, dy = (e.clientY - g.cy) / caixa.k / H;
-  if (g.t === 'legenda') { o.y = clamp(g.ini.y + dy, .08, .94); o.yManual = true; return tinta(); }
+  if (g.t === 'legenda') { o.y = clamp(g.ini.y + dy, .08, .94); o.yManual = true; st.verZonas = true; return tinta(); }
   let x = g.ini.x + dx, y = g.ini.y + dy; const c = g.t === 'imagem' ? 0 : .5, v = Math.abs(x - c) < .014, hz = Math.abs(y - c) < .009; if (v) x = c; if (hz) y = c; st.guias = v || hz ? { v, h: hz } : null; if (g.t === 'texto') mexer(o); o.x = x; o.y = y; g.t === 'texto' ? tinta() : pedirDesenho(); });
-const mexer = o => { meu(o); soltarCena(o); delete o.ad; }, tinta = () => { st.sobTinta = true; pedirTinta(); };
+const mexer = o => { meu(o); soltarCena(o); delete o.ad; o.lugarMeu = true; st.verZonas = true; }, tinta = () => { st.sobTinta = true; pedirTinta(); };
 function selecionar(s) { ui.selecionar?.(s); }
-const fim = e => { if (!dedos.delete(e.pointerId) || !g) return; if (dedos.size) return; const G = g; g = null; if (st.guias) { st.guias = null; pedirTinta(); }
+const fim = e => { if (!dedos.delete(e.pointerId) || !g) return; if (dedos.size) return; const G = g; g = null; if (st.guias || st.verZonas) { st.guias = null; st.verZonas = false; pedirTinta(); }
   if (G.moveu) { if (G.o) { commit(); ui.ajustou?.(); } return; } if (e.type !== 'pointerup') return;
   if (G.t === 'texto') return selecionar({ tipo: 'texto', id: G.o.id }, true); if (G.t === 'legenda') return ui.tocouLegenda?.(G.h.g);
   if (document.body.classList.contains('digitando')) return ui.fechaTeclado?.(); if (st.sel?.tipo === 'texto' || st.sel?.tipo === 'legenda' || st.sel?.tipo === 'broll') return selecionar(null); st.tocando ? parar() : tocar(); };

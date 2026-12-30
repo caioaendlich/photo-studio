@@ -283,7 +283,7 @@ const fundo = { c: document.createElement('canvas'), pronto: false, t: -1, w: 0,
 function guardarFundo(t, tinta) { const f = fundo.c; if (f.width !== tela.width || f.height !== tela.height) { f.width = tela.width; f.height = tela.height; } const g = f.getContext('2d'); g.globalCompositeOperation = 'copy'; g.drawImage(tela, 0, 0); Object.assign(fundo, { pronto: true, t, w: tela.width, tinta }); }
 function soTinta(t) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.drawImage(fundo.c, 0, 0); ctx.setTransform(ES, 0, 0, ES, 0, 0); tintas(t, fundo.tinta); sobras(false); }
 function sobras(exportando) {
-  if (!exportando && P.padrao?.zonas && P.formato === '9:16') PD.desenharZonas(ctx, W, H);
+  if (!exportando && (P.padrao?.zonas || st.verZonas) && P.formato === '9:16') PD.desenharZonas(ctx, W, H);
   if (!exportando && st.compGuia && Date.now() < st.compGuia.ate) desenharGuias(ctx, st.compGuia.regra, W, H, .85, st.compGuia.alvo);
   if (!exportando && st.guias) { ctx.save(); ctx.strokeStyle = '#ff4fd8'; ctx.lineWidth = 3; ctx.setLineDash([18, 14]);
     if (st.guias.v) { ctx.beginPath(); ctx.moveTo(W / 2, 0); ctx.lineTo(W / 2, H); ctx.stroke(); }

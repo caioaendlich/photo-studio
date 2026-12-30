@@ -48,11 +48,12 @@ export async function destacarPalavras() { // escolhe as palavras fortes e o lug
   finally { st.montando = false; diario(null); progresso(); }
 }
 // Vídeo falado do começo ao fim, com o que ele deixou ligado na entrada.
-export async function montarFalado({ legenda = true, cortar = true, destacar = true } = {}) {
-  let r = null, c = null, n = 0; P.preparo = { legenda, cortar, destacar };
-  if (legenda || cortar || destacar) { r = await legendar({ titulo: 'Preparando o vídeo' }); if (!r) { prepararImagens(); return null; } }
+export async function montarFalado({ legenda = true, cortar = true, destacar = true, zoom = false } = {}) {
+  let r = null, c = null, n = 0; P.preparo = { legenda, cortar, destacar, zoom };
+  if (legenda || cortar || destacar || zoom) { r = await legendar({ titulo: 'Preparando o vídeo' }); if (!r) { prepararImagens(); return null; } }
   if (r && cortar) c = await cortarFala().catch(e => { reg('corte de pausas falhou: ' + e.message); return null; });
   if (r && destacar) n = await destacarPalavras().catch(e => { reg('destaques falharam: ' + e.message); return 0; });
+  if (r && zoom) PD.gerarRitmo(P, layout(), total(), pesoKW);
   if (r && !legenda) { P.leg.fora = true; commit(); } delete P.preparo; commit(); irPara(0); ui.tudo?.(); salvarAgora().catch(() => {}); prepararImagens(); return { ...r, cortes: c, destaques: n };
 }
 // Ritmo: zoom nas palavras fortes.

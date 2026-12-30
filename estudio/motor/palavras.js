@@ -6,10 +6,11 @@ import { seg, segmentador, mascaraDe, rosto, detectorRosto, corDePele } from './
 import { pedirDesenho } from './cena.js';
 import { status, reg, commit, atualizarTudo } from './ganchos.js';
 import { duvidaFala } from './vocabulario.js';
+import { MODELOS, letraDe, mudei } from '../padroes.js';
 
 // Kit editorial do Video Studio (padroes/kit.json) como estilos de texto comuns: o texto continua texto, editável (Caio, 03/12/2026)
 const KIT = {
-  titulo: { nome: 'Título', fonte: 1, tam: 150, caixaAlta: true, larg: .86, estilo: 'suave', anim: 'palavra', saida: 'sumir', y: .42 },
+  titulo: { nome: 'Título', fonte: 3, tam: 190, caixaAlta: true, larg: .86, estilo: 'suave', anim: 'palavra', saida: 'sumir', y: .42 },
   destaque_central: { nome: 'Destaque central', fonte: 1, tam: 120, caixaAlta: true, larg: .84, estilo: 'suave', anim: 'aproximar', saida: 'sumir', y: .53 },
   nome: { nome: 'Nome de pessoa', fonte: 2, tam: 62, caixaAlta: false, larg: .8, estilo: 'sombra', anim: 'surgir', saida: 'sumir', y: .2 },
   etiqueta: { nome: 'Etiqueta de procedimento', fonte: 5, tam: 52, caixaAlta: true, larg: .8, estilo: 'suave', anim: 'surgir', saida: 'sumir', y: .16 },
@@ -433,7 +434,7 @@ function comporDestaque(f,est,pico) {
   const leitura=leiturasStory.get(c),dados=leitura?.dados||[];
   const trecho=dados.filter((_,i)=>ini+i*d/dados.length<ate&&ini+(i+1)*d/dados.length>de);
   const mapa=trecho.length?encaixeStory(trecho,c.legY):c;
-  const cena=est===KW.cena, mascara=!!(leitura?.mascara??c.kwMascara);
+  const cena=est===KW.cena||est.cena, mascara=!!(leitura?.mascara??c.kwMascara);
   const maior=cena&&pico&&!pergunta&&peso>=9;
   const motivo=f.efeito||ideiaStory(termo);
   const pref=maior?preferenciasStory()[motivo]:null;
@@ -442,7 +443,7 @@ function comporDestaque(f,est,pico) {
   const {atras,x,y,plano}=lugar;
   const max=k=>Math.max(0,...trecho.map(a=>a[y]?.[k]??0));
   const proposto=typeof pref?.anim==='string'?pref.anim:motivo;
-  let anim=pergunta?'surgir':'aproximar',tam=cena?(maior?184:120):est.tam;
+  let anim=pergunta?'surgir':'aproximar',tam=(cena?(maior?184:120):est.tam)*(est.escala||1);
   if(maior&&ate-de>=.84){
     if(proposto==='lampada'&&mascara){anim='lampada';tam=205}
     else if(proposto==='parede'&&atras&&max('claro')<.32){anim='parede';tam=138}
@@ -457,7 +458,7 @@ function comporDestaque(f,est,pico) {
   const larg=limite-2*extra*tam/1080;
   if(larg<.13||tam<55||larg*1080<texto.length*19)return null;
   if(plano==='torax')tam=Math.min(tam,Math.floor(1080*larg/(.408*texto.length)));
-  return {kw:true,atras,texto,fonte:anim==='parede'?1:est.fonte,tam,cor:'#ffffff',cor2:'#000000',
+  return {kw:true,atras,texto,fonte:anim==='parede'?1:est.fonte,tam,cor:est.cor||'#ffffff',cor2:'#000000',
     estilo:est.estilo,alinh:'center',caixaAlta:anim==='parede'?false:est.caixaAlta,caber:true,larg,
     x,y,sombraPlano:'fundo',rot:0,anim,fundoClaro:max('tomCentro')>.44,potencia:.54,saida:'sumir',de,ate,
     direcao:{motivo,plano,funcao:f.funcao,pico:maior,acao:f.acao,
@@ -465,8 +466,11 @@ function comporDestaque(f,est,pico) {
 }
 function aplicarPalavrasChave() {
   P.textos=P.textos.filter(t=>!t.kw||t.manual);
-  const est=KW[P.story?.kwEstilo]||KW.letreiro, auto=!(P.story?.kwMax>=0);
-  const maxN=auto?Math.ceil(total()/(est===KW.cena?8:5)):P.story.kwMax;
+  let est=KW[P.story?.kwEstilo]||KW.letreiro; const naCena=est===KW.cena;
+  // O destaque que o app escolhe sozinho sai com a letra que Caio usa nos dele.
+  if(naCena&&mudei('destaque')){const l=letraDe('destaque');est={...est,cena:true,fonte:l.fonte,cor:l.cor,caixaAlta:l.caixaAlta,estilo:['oco','janela'].includes(l.estilo)?est.estilo:l.estilo,escala:Math.max(.4,Math.min(1.5,l.tam/MODELOS.destaque.tam))}}
+  const auto=!(P.story?.kwMax>=0);
+  const maxN=auto?Math.ceil(total()/(naCena?8:5)):P.story.kwMax;
   if(!maxN||!P.palavras.length)return 0;
   const escolhas=[], usados=new Set();
   for(const f of candidatosStory(P.palavras,layout())) {

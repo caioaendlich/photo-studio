@@ -7,7 +7,7 @@ import { parar, irPara, esParado } from './motor/som.js';
 import { dbGet, dbPut, dbDel, lerLista, lerMidia, apagarMidia, guardarArquivo, tirarRefaz } from './motor/guarda.js';
 import { referenciaBR, soltarCena } from './motor/roteiro.js';
 import { ui, reg, status, progresso, aviso, pedirArquivo } from './motor/ganchos.js';
-import { garantirLinhas, mexeu } from './legenda.js';
+import { garantirLinhas, mexeu } from './legenda.js'; import * as PR from './padroes.js';
 
 /* ---------- guardar e desfazer ---------- */
 let hist = [], futuro = [], ultimo = '', legUltima, tSalvar = 0, tCommit = 0, guardando = null;
@@ -18,12 +18,12 @@ export function commit() {
     soltarCena(tx); delete r.trilha; delete r.box; delete r.superficie; delete r.automatico; r.corpo = false; r.protecao = 0; r.direcao = false; }
   sincronizarRotulos(); legUltima = PD.sincronizarLegenda(P, planos, legUltima); mexeu();
   if (P.camadas?.length > 1) P.camadas.sort((a, b) => a.de - b.de);
-  const s = JSON.stringify(P); if (s === ultimo) return false;
+  PR.notar(st.sel?.tipo === 'texto' ? st.sel.id : null); const s = JSON.stringify(P); if (s === ultimo) return false;
   if (ultimo) hist.push(ultimo); if (hist.length > 80) hist.shift(); futuro = []; ultimo = s; historico(); salvarDepois(); return true;
 }
 export const commitDepois = (ms = 500) => { clearTimeout(tCommit); tCommit = setTimeout(() => { commit(); }, ms); };
 export const commitJa = () => { if (tCommit) { clearTimeout(tCommit); tCommit = 0; commit(); } };
-function restaurar(s) { porP(JSON.parse(s)); PD.padrao(P); ultimo = s; legUltima = JSON.stringify(P.palavras || []); mexeu(); porFormato(P.formato); ajustarTela(esParado()); if (st.sel && !selObj()) st.sel = null; limparVideos(); irPara(st.t); ui.tudo?.(); salvarDepois(); historico(); }
+function restaurar(s) { porP(JSON.parse(s)); PD.padrao(P); PR.desfez(); ultimo = s; legUltima = JSON.stringify(P.palavras || []); mexeu(); porFormato(P.formato); ajustarTela(esParado()); if (st.sel && !selObj()) st.sel = null; limparVideos(); irPara(st.t); ui.tudo?.(); salvarDepois(); historico(); }
 export function desfazer() { commitJa(); if (!hist.length) return; parar(); futuro.push(ultimo); restaurar(hist.pop()); }
 export function refazer() { if (!futuro.length) return; parar(); hist.push(ultimo); restaurar(futuro.pop()); }
 // Troca a fala inteira do projeto: as palavras entram presas ao vídeo e aparecem onde o take estiver.
@@ -41,7 +41,7 @@ export async function salvarAgora() {
 export function limparEditor() {
   clearTimeout(tCommit); clearTimeout(tSalvar); parar(); st.sel = null; st.t = 0; st.cancelar = false; for (const id in V) soltarVideo(id); filaMiniaturas.length = 0;
   for (const id in M) { try { URL.revokeObjectURL(M[id].url); M[id].prox && URL.revokeObjectURL(M[id].prox); } catch {} delete M[id]; }
-  porP(novoProjeto()); zerarTela(); hist = []; futuro = []; ultimo = ''; legUltima = undefined; porProjeto(null); mexeu(); historico();
+  porP(novoProjeto()); PR.esquecer(); zerarTela(); hist = []; futuro = []; ultimo = ''; legUltima = undefined; porProjeto(null); mexeu(); historico();
 }
 function nomePadrao(ini = 'Vídeo') { const d = new Date(); return ini + ' ' + d.toLocaleDateString('pt-BR', { day: 'numeric', month: 'short' }).replace('.', '') + ', ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); }
 export async function abrirProjeto(id) {
@@ -65,13 +65,13 @@ async function carregarMidias(p) {
 export const ehVideo = f => /^video\//.test(f.type) || /\.(mov|mp4|m4v|webm)$/i.test(f.name);
 export const novoClipe = m => ({ id: novoId('c'), media: m.id, ini: 0, fim: m.dur, vel: 1, vol: 1, fIn: 0, fOut: 0, modo: 'preencher', fundo: 'video', zoom: 1, x: 0, y: 0, rot: 0, adj: { ...ZERO }, look: 0, tr: { tipo: 'nenhuma', d: .5 } });
 export async function criarProjeto(files) {
-  limparEditor(); porProjeto(novoId('p')); P.nome = nomePadrao(); PD.padrao(P); P.leg.fonte = F_LEG; porFormato(P.formato); ajustarTela(esParado());
+  limparEditor(); porProjeto(novoId('p')); P.nome = nomePadrao(); PD.padrao(P); P.leg = PR.legendaInicial(); PR.aplicarSom(); porFormato(P.formato); ajustarTela(esParado());
   const ok = await receberVideos(files); if (!ok) { limparEditor(); return false; } hist = []; historico(); salvarAgora().catch(e => ui.semEspaco?.(e)); return true;
 }
 export async function receberVideos(files, onde = P.clipes.length) {
   files = [...files].filter(ehVideo); if (!files.length) { await aviso('Nenhum vídeo', 'Escolha um ou mais vídeos da galeria.'); return 0; } let n = 0; const erros = [], pos0 = onde;
   for (const [k, f] of files.entries()) { progresso('Abrindo ' + (files.length > 1 ? 'os vídeos' : 'o vídeo'), files.length > 1 ? (k + 1) + ' de ' + files.length : '', k / files.length);
-    try { const m = await adicionarMidia(f, true, undefined, true); P.clipes.splice(onde++, 0, novoClipe(m)); n++; } catch (e) { erros.push((f.name || 'vídeo') + ': ' + (e?.message || e)); reg('não abriu: ' + erros.at(-1)); } }
+    try { const m = await adicionarMidia(f, true, undefined, true), c = novoClipe(m), viz = P.clipes[onde - 1] || P.clipes[0]; if (viz && !ehAD(viz) && ui.cenaEmTodos?.()) PR.vestirCena(viz, c); P.clipes.splice(onde++, 0, c); n++; } catch (e) { erros.push((f.name || 'vídeo') + ': ' + (e?.message || e)); reg('não abriu: ' + erros.at(-1)); } }
   progresso(); if (erros.length) await aviso(n ? 'Alguns vídeos não abriram' : 'O vídeo não abriu', erros.join('\n'));
   if (n) { commit(); irPara(layout()[pos0]?.ini || 0); ui.tudo?.(); } return n;
 }
@@ -87,6 +87,6 @@ export async function duplicarProjeto(id) { const s = await dbGet('proj:' + id);
 export async function renomearProjeto(id, nome) { const s = await dbGet('proj:' + id); if (!s) return; const p = JSON.parse(s); p.nome = nome; await dbPut('proj:' + id, JSON.stringify(p)); const l = await lerLista(), o = l.find(x => x.id === id); if (o) o.nome = nome; await dbPut('projs', l); }
 export async function porMusica(f) {
   const id = novoId('m'), m = { id, file: f, url: URL.createObjectURL(f), nome: f.name || 'música', thumbs: [], buf: undefined, audio: true }; M[id] = m; await bufDe(m); if (!m.buf) { delete M[id]; throw new Error('Não consegui ler o som desse arquivo.'); }
-  m.dur = m.buf.duration; guardarArquivo('midia:' + id, { file: f, nome: m.nome, audio: true }).catch(() => {}); P.musica = { media: id, de: 0, ini: 0, dur: Math.min(m.dur, Math.max(total(), 1)), vol: P.musica?.vol ?? .8, fIn: .5, fOut: 1.5 }; commit();
+  m.dur = m.buf.duration; guardarArquivo('midia:' + id, { file: f, nome: m.nome, audio: true }).catch(() => {}); P.musica = { media: id, de: 0, ini: 0, dur: Math.min(m.dur, Math.max(total(), 1)), ...PR.somInicial(), ...(P.musica ? { vol: P.musica.vol } : {}) }; commit();
 }
 ui.commit = commit; ui.salvarDepois = salvarDepois;
