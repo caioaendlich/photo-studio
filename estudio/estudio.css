@@ -60,7 +60,7 @@ button:active,a:active{transform:scale(.975);transition:transform .08s}
 #recado{flex:1;min-width:0;text-align:right;font-size:13px;line-height:1.2;color:#d6dae2;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;opacity:0;transition:opacity .2s}#recado.v{opacity:1}#recado.erro{color:#ffc9a3}
 #linha{flex:none;background:var(--topo);position:relative;z-index:2;touch-action:none;padding-bottom:4px}
 #linhaTela{display:block;width:100%;touch-action:none}
-#bandeja{flex:none;background:linear-gradient(#1d1e22,#191a1e);border-top:.5px solid var(--fio);padding:8px 0 6px;position:relative;z-index:3;min-height:172px;max-height:236px;overflow:hidden;display:flex;flex-direction:column;gap:8px}
+#bandeja{flex:none;background:linear-gradient(#1d1e22,#191a1e);border-top:.5px solid var(--fio);padding:8px 0 6px;position:relative;z-index:3;min-height:172px;max-height:254px;overflow:hidden;display:flex;flex-direction:column;gap:8px}
 #doca{flex:none;display:flex;background:var(--topo);padding:3px 4px var(--pe);position:relative;z-index:4;border-top:.5px solid #ffffff10}
 #doca button{flex:1;display:grid;justify-items:center;gap:2px;padding:6px 0 4px;color:var(--mudo);font-size:12px;font-weight:500;border-radius:12px;position:relative}
 #doca .on{color:var(--fg)}
@@ -88,6 +88,7 @@ button:active,a:active{transform:scale(.975);transition:transform .08s}
 .trilho .zero{position:absolute;width:2px;height:9px;border-radius:1px;background:#ffffff66;transform:translateX(-1px)}
 .trilho .pino{position:absolute;width:26px;height:26px;border-radius:50%;background:linear-gradient(#fff,#d9dde3);box-shadow:0 2px 8px #000a;transform:translateX(-13px)}
 .trilho output{position:absolute;bottom:39px;transform:translateX(-50%);font-size:14px;font-weight:600;background:#17181be6;border-radius:9px;padding:3px 9px;opacity:0;white-space:nowrap;pointer-events:none}
+.trilho.com-nome{height:54px;align-items:flex-end;padding-bottom:12px;box-sizing:border-box}.trilho.com-nome .pino{bottom:0}.trilho.com-nome .via,.trilho.com-nome .cheio{bottom:11.5px}.trilho.com-nome .zero{bottom:8.5px}.trilho .nome{position:absolute;left:0;top:0;font-size:12.5px;color:var(--mudo)}.trilho .nome b{font-weight:500;color:var(--fg);font-variant-numeric:tabular-nums}.regulando .trilho .nome{opacity:0}
 .regulando .trilho output{opacity:1}
 .regulando #bandeja,.regulando #doca,.regulando #tempo,.regulando #linha,.regulando #editor .alto{background:none;border-color:#0000}
 .regulando #bandeja>*:not(.trilho),.regulando #doca>*,.regulando #tempo>*,.regulando #linha>*,.regulando #editor .alto>*,.regulando #soltarSel{opacity:0;pointer-events:none}
