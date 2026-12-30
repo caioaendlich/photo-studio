@@ -4,8 +4,8 @@ import * as LT from '../../video-luz.js';
 import * as BR from '../../video-roteiro.js';
 import { luzDaCena } from '../../posts-materia.js';
 import * as TM from '../../titulos-motion.js';
-import { M, W, H, radC, clamp, suave, rampa, st, P, ZERO, camadas, ehAD, layout, brollsEm, alfaBroll, ehAtras } from './estado.js';
-import { fonteDe } from './midia.js';
+import { V, M, W, H, radC, clamp, suave, rampa, st, P, ZERO, camadas, ehAD, layout, brollsEm, alfaBroll, ehAtras } from './estado.js';
+import { videoDe, fonteDe } from './midia.js';
 import { borrarOlhos, seg, segP, segmentador, quadroRecortado, mascC, mascaraDe, textoEmPlano } from './recorte.js';
 import { fonteCss, ocoTexto, desenharTexto, desenharLegenda } from './texto.js';
 import { mascaraBroll } from './roteiro.js';
@@ -275,7 +275,8 @@ function pintarClipe(c, src, o = {}) {
   else if (c.modo === 'ajustar' && c.fundo === 'branco' && !o.semFundo) { /* fundo branco pintado no 2D */ }
   pintarCamada(src, c, o);
 }
-let hits = [];
+let hits = [], pintou = false;
+const zerarTela = () => { pintou = false; fundo.pronto = false; hits = []; ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#000'; ctx.fillRect(0, 0, tela.width, tela.height); };
 // A imagem com a luz já aplicada fica guardada enquanto a agulha está parada. Digitar, mover ou trocar a cor de um texto
 // redesenha só a tinta por cima dela: é o que deixa a legenda responder na hora.
 const fundo = { c: document.createElement('canvas'), pronto: false, t: -1, w: 0, tinta: null };
@@ -292,8 +293,11 @@ function sobras(exportando) {
 const planosTransicao={zoom:1,deslizar:2,janela:3,fatias:4,abrir:5};
 function desenhar(t = st.t, exportando = false) {
   if (!exportando && st.soTexto && fundo.pronto && fundo.t === t && fundo.w === tela.width) { st.soTexto = false; return soTinta(t); }
-  st.soTexto = false; fundo.pronto = false;
+  st.soTexto = false;
   const cs = camadas(t), maxLado = exportando ? Math.max(tela.width, tela.height) : previaLeve() ? 720 : st.arrastando ? 720 : 1280;
+  // O vídeo deste ponto ainda está abrindo: segura a última imagem em vez de piscar preto. Quando ele chega, avisa e desenha.
+  if (!exportando && pintou && cs.some(l => !ehAD(l.c) && !(V[l.c.id]?.readyState >= 2))) { if (!st.ouvindo) cs.forEach(l => ehAD(l.c) || videoDe(l.c)); atualizarTempo(); return; }
+  fundo.pronto = false; pintou = cs.length > 0 && cs.every(l => ehAD(l.c) || V[l.c.id]?.readyState >= 2 || exportando);
   ctx.setTransform(ES, 0, 0, ES, 0, 0); ctx.globalAlpha = 1;
   const branco = cs.length && cs[0].c.modo === 'ajustar' && cs[0].c.fundo === 'branco';
   // Caio 11/12 00:51: prévia preta com legendas e títulos sobrepostos. Com pouca memória (modelo de fala + vídeo 4K) o iPhone
@@ -465,4 +469,4 @@ function tintas(t, { frente, mkAtual, luz, emCena }) {
   desenharLegenda(t);
 }
 
-export { luzTipografica, tela, ctx, AD_T, cobrir, quadroAD, quadroADMov, glc, ES, previaAlta, ultimaMascara, previaLeve, ajustarTela, encaixarTela, gl, ambientes, novoAmbiente, luzDoTake, fundoReduzido, texturaFundo, ambienteGL, VS, FS, prog, uni, tex, rasc, quadroDe, matriz, pintarCamada, pintarClipe, hits, planosTransicao, desenhar, pedido, pedirDesenho, planoLuz, chaveRetrato, luzRetrato, relogioLuz, zoomLuz, requerRecorteLuz, fonteLuz, erroLuz, acabamentoStory, esquecerMascara, teveMascara, pedirTinta, fundo, tintas, soTinta };
+export { luzTipografica, tela, ctx, AD_T, cobrir, quadroAD, quadroADMov, glc, ES, previaAlta, ultimaMascara, previaLeve, ajustarTela, encaixarTela, gl, ambientes, novoAmbiente, luzDoTake, fundoReduzido, texturaFundo, ambienteGL, VS, FS, prog, uni, tex, rasc, quadroDe, matriz, pintarCamada, pintarClipe, hits, planosTransicao, desenhar, pedido, pedirDesenho, planoLuz, chaveRetrato, luzRetrato, relogioLuz, zoomLuz, requerRecorteLuz, fonteLuz, erroLuz, acabamentoStory, esquecerMascara, teveMascara, zerarTela, pedirTinta, fundo, tintas, soTinta };

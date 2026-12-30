@@ -13,7 +13,9 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 /* ---------- o motor fala, a tela mostra ---------- */
 let ouvido = '';
 ui.status = (m, erro, ms) => recado(m, erro, ms ?? 3600);
-ui.progresso = (t, d, p) => { if (t === undefined) { ouvido = ''; return espera(); } espera(t, d, p, { parar: st.ouvindo || st.montando || st.exportando || /melhores|trecho|destaque/i.test(t) }); };
+// Tela acesa enquanto o app trabalha sozinho: se apagar, o iPhone congela a página no meio.
+const acesa = v => { if (st.exportando || !!PL.telaAcesa.pedida === v) return; PL.telaAcesa.pedida = v; PL.telaAcesa(v); };
+ui.progresso = (t, d, p) => { if (t === undefined) { ouvido = ''; acesa(false); return espera(); } acesa(true); espera(t, d, p, { parar: st.ouvindo || st.montando || st.exportando || /melhores|trecho|destaque/i.test(t) }); };
 ui.ouvido = t => { ouvido = t; $('esperaO').textContent = t.slice(-110).replace(/^\S*\s/, t.length > 110 ? '' : '$&'); };
 $('esperaX').onclick = () => { $('esperaD').textContent = 'Parando'; F.cancelar(); };
 ui.aviso = (t, m, b) => avisar(t, m, b); ui.play = () => { $('tocar').innerHTML = ic(st.tocando ? 'pausa' : 'tocar'); $('tocar').setAttribute('aria-label', st.tocando ? 'Pausar' : 'Tocar'); if (!st.tocando) { leg.parouDeTocar(); setTimeout(leg.agulha, 0); } palco.marcar(); };

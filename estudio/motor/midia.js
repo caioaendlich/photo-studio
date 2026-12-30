@@ -178,7 +178,7 @@ async function rodarLeve() {
 function trocarParaLeve(m) { // reabre os vídeos desta mídia com a cópia leve (no play, espera parar)
   if (st.tocando || st.exportando) { m._trocar = true; return; } m._trocar = false;
   for (const c of [...P.clipes, ...(P.camadas || [])]) if (c.media === m.id && V[c.id]) soltarVideo(c.id);
-  pedirDesenho();
+  if (layout().some(l => l.c.media === m.id) || P.camadas?.some(b => b.media === m.id)) irPara(st.t, false);   // reabre na agulha; a imagem de antes fica na tela até a nova chegar
 }
 function precisaLeve(m) { return typeof VideoDecoder !== 'undefined' && typeof VideoEncoder !== 'undefined' && typeof VideoFrame !== 'undefined' && typeof OffscreenCanvas !== 'undefined' && !m.imagem
   && !(Math.max(m.vw || 0, m.vh || 0) <= 1920 && (m.file?.size || 0) / Math.max(1, m.dur) < 2.5e6); }   // vídeo já leve não precisa de cópia

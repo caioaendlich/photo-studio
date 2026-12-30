@@ -2,7 +2,7 @@
 import * as PD from '../video-padrao.js';
 import { P, M, V, st, porP, projAtual, porProjeto, porFormato, novoProjeto, novoId, ZERO, F_LEG, layout, total, ls, ehAD, selObj, clamp } from './motor/estado.js';
 import { adicionarMidia, adicionarImagem, iniciarImagem, bufDe, soltarVideo, limparVideos, sincronizarRotulos, filaMiniaturas } from './motor/midia.js';
-import { ajustarTela, pedirDesenho } from './motor/cena.js';
+import { ajustarTela, zerarTela } from './motor/cena.js';
 import { parar, irPara, esParado } from './motor/som.js';
 import { dbGet, dbPut, dbDel, lerLista, lerMidia, apagarMidia, guardarArquivo, tirarRefaz } from './motor/guarda.js';
 import { referenciaBR, soltarCena } from './motor/roteiro.js';
@@ -41,7 +41,7 @@ export async function salvarAgora() {
 export function limparEditor() {
   clearTimeout(tCommit); clearTimeout(tSalvar); parar(); st.sel = null; st.t = 0; st.cancelar = false; for (const id in V) soltarVideo(id); filaMiniaturas.length = 0;
   for (const id in M) { try { URL.revokeObjectURL(M[id].url); M[id].prox && URL.revokeObjectURL(M[id].prox); } catch {} delete M[id]; }
-  porP(novoProjeto()); hist = []; futuro = []; ultimo = ''; legUltima = undefined; porProjeto(null); mexeu(); historico();
+  porP(novoProjeto()); zerarTela(); hist = []; futuro = []; ultimo = ''; legUltima = undefined; porProjeto(null); mexeu(); historico();
 }
 function nomePadrao(ini = 'Vídeo') { const d = new Date(); return ini + ' ' + d.toLocaleDateString('pt-BR', { day: 'numeric', month: 'short' }).replace('.', '') + ', ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); }
 export async function abrirProjeto(id) {
