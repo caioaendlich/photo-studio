@@ -1,5 +1,5 @@
 // Media Studio, editor de vídeo. Entrada do app: liga o motor à tela e segue a ordem de uso, do vídeo escolhido ao arquivo pronto.
-import * as PD from '../video-padrao.js'; import * as PL from '../celular/plataforma.js';
+import './motor/silencio.js'; import * as PD from '../video-padrao.js'; import * as PL from '../celular/plataforma.js';
 import { P, st, ls, total, projAtual, SB } from './motor/estado.js'; import { tocar, parar, irPara, carregarSom } from './motor/som.js'; import { pedirTinta } from './motor/cena.js';
 import { dbGet, migrar } from './motor/guarda.js'; import { ui, reg, VERSAO } from './motor/ganchos.js';
 import { criarProjeto, abrirProjeto, limparEditor, salvarAgora, desfazer, refazer, commitDepois, commitJa, prepararImagens, receberVideos } from './projeto.js';
@@ -20,7 +20,7 @@ ui.ouvido = t => { ouvido = t; $('esperaO').textContent = t.slice(-110).replace(
 $('esperaX').onclick = () => { $('esperaD').textContent = 'Parando'; F.cancelar(); };
 ui.aviso = (t, m, b) => avisar(t, m, b); ui.play = () => { $('tocar').innerHTML = ic(st.tocando ? 'pausa' : 'tocar'); $('tocar').setAttribute('aria-label', st.tocando ? 'Pausar' : 'Tocar'); if (!st.tocando) { leg.parouDeTocar(); setTimeout(leg.agulha, 0); } palco.marcar(); };
 ui.historico = (a, b) => { $('desfazer').disabled = !a; $('refazer').disabled = !b; }; ui.tudo = soMarca => { linha.pedir(); linha.relogio(); band.refazer(); if (!soMarca) palco.encaixar(); };
-ui.commitDepois = commitDepois; ui.tocarTrecho = leg.ouvirTrecho; const linhaEm = ui.linhaEm; ui.linhaEm = t => { linhaEm(t); leg.andou(); }; const tempo = ui.tempo; ui.tempo = () => { tempo(); if (!st.tocando) { leg.agulha(); band.agulha(); } };
+ui.commitDepois = commitDepois; ui.tocarTrecho = leg.ouvirTrecho; const linhaEm = ui.linhaEm; ui.linhaEm = t => { linhaEm(t); leg.andou(); }; const tempo = ui.tempo; ui.tempo = () => { tempo(); if (!st.tocando) { leg.agulha(); band.agulha(); } band.andou(); };
 let avisouEspaco = false; ui.semEspaco = e => { if (avisouEspaco) return; avisouEspaco = true; avisar('O aparelho não guardou', 'Falta espaço para guardar este projeto. Você pode editar e exportar agora, mas ele não vai estar aqui depois de fechar.\n\nDetalhe: ' + (e?.message || e)); };
 ui.avisoPreparo = q => { if (q === 'sem-guardar') ui.semEspaco(new Error('vídeo grande demais para o espaço livre')); };
 ui.pedirArquivo = async (t, m) => (await avisar(t, m, [['Escolher o vídeo', 'sim', true], ['Agora não', null]])) === 'sim' ? (await escolherArquivo('video/*', false))[0] : null;
@@ -47,7 +47,7 @@ addEventListener('message', async e => { if (!$('disco').open || e.source !== $(
 
 /* ---------- arranque ---------- */
 document.addEventListener('keydown', e => { if ($('editor').hidden || /INPUT|TEXTAREA/.test(e.target.tagName) || $('folha').open || $('recadoGrande').open) return; if (e.code === 'Space') { e.preventDefault(); st.tocando ? parar() : tocar(); } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? refazer() : desfazer(); } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); parar(); irPara(st.t + (e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 1 : 1 / 30)); } });
-for (const ev of ['gesturestart', 'gesturechange']) document.addEventListener(ev, e => e.preventDefault(), { passive: false }); document.addEventListener('dblclick', e => e.preventDefault()); document.addEventListener('touchmove', e => { if (!e.target.closest?.('.rolo,.fila,.bts,.looks,.cores,.sug,#folha,#recadoGrande,#disco,textarea')) e.preventDefault(); }, { passive: false });
+for (const ev of ['gesturestart', 'gesturechange']) document.addEventListener(ev, e => e.preventDefault(), { passive: false }); document.addEventListener('dblclick', e => e.preventDefault()); document.addEventListener('touchmove', e => { if (!e.target.closest?.('.rolo,.fila,.bts,.looks,.cores,.fita,.sug,#folha,#recadoGrande,#disco,textarea')) e.preventDefault(); }, { passive: false });
 band.montarDoca(); palco.encaixar(); PL.guardarDeVez(); fontesProntas().then(() => pedirTinta()); try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
 (async () => { for (const [id] of PD.SONS) { const f = await dbGet('som:' + id).catch(() => null); if (f) await carregarSom(id, f); } })();
 // Versão nova publicada: com o app na tela inicial, troca na hora. No meio de uma edição, espera ele sair.

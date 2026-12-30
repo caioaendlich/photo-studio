@@ -349,7 +349,7 @@ export function sincronizarLegenda(P, L, ultima) {
   P.palavras = out;
   // palavras-chave automáticas (kw) acompanham o take da palavra; se o trecho saiu, somem (vão para antes do zero)
   for (const t of P.textos || []) {
-    if (!t.kw) continue; const dur = Math.max(.2, t.ate - t.de);
+    if (!t.kw && !t.pals) continue; const dur = Math.max(.2, t.ate - t.de);   // destaque feito com um toque na palavra (pals) também acompanha a fala
     if (t.km === undefined || Math.abs(t.de - (t.kde ?? NaN)) > 1e-6) {   // nova ou movida à mão: prende ao take de agora
       const l = Lv.find(l => t.de >= l.ini - 1e-3 && t.de < l.ini + l.d); if (!l) continue;
       t.km = l.c.media; t.ks = l.c.ini + (t.de - l.ini) * (l.c.vel || 1); }

@@ -1,5 +1,6 @@
 import { Muxer, ArrayBufferTarget } from '../../celular/mp4-muxer.mjs';
 import { P, st, total, novoId, ZERO, M, layout, H, W, ehAD, clamp, V, camadas, brollsEm, projAtual, selObj } from './estado.js';
+import { vestirCena } from '../padroes.js';
 import { irPara, AC } from './som.js';
 import { guardarArquivo, lerMidia, refazLer, guardarLeve } from './guarda.js';
 import { AD_T, pedirDesenho } from './cena.js';
@@ -18,6 +19,7 @@ async function adicionarBrolls(fs) {
     try { const m = await adicionarMidia(f), d = Math.min(2.5, m.dur), fimSeq = total();
       const de = Math.min(t, Math.max(0, fimSeq - .3)), b = { id: novoId('b'), media: m.id, de, ate: Math.min(de + d, Math.max(de + .3, fimSeq)), ini: 0, vel: 1, vol: 0, fade: .15,
         modo: 'preencher', fundo: 'video', zoom: 1, x: 0, y: 0, rot: 0, adj: { ...ZERO }, look: 0 };
+      { const base = camadas(de)[0]?.c; if (base && !ehAD(base)) vestirCena(base, b, true); }   // a cor do B-roll acompanha a do vídeo
       P.camadas.push(b); t = b.ate; ult = b; } catch (e) { status(e.message, true); } }
   status(''); commit(); if (ult) selecionar({ tipo: 'broll', id: ult.id }); atualizarTudo(); if (ult) irPara(ult.de + Math.min(.4, (ult.ate - ult.de) / 2));
 }

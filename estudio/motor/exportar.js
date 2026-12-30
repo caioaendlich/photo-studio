@@ -113,8 +113,10 @@ async function conferirSom0(blob, codec) {
     if (codec === 'opus' && blob.size > 32000000) return { ok:null, motivo:'MP4 grande para decodificar inteiro' };
     const adts = codec === 'opus' ? await blob.arrayBuffer() : await aacDoArquivo(blob, {});
     if (!adts) return { ok: codec === 'aac' ? false : null, motivo: 'faixa AAC não identificada' };
-    const ac = AC || new (window.AudioContext || window.webkitAudioContext)(), b = await new Promise((ok, no) => { const r = ac.decodeAudioData(adts, ok, no); if (r && r.then) r.then(ok, no); });
-    return { ok: picoDe(b) >= .002, pico: picoDe(b), dur: b.duration }; } catch (err) { return { ok: null, motivo: String(err?.message || err) }; }
+    const ac = AC || new (window.AudioContext || window.webkitAudioContext)(), le = d => new Promise((ok, no) => { const r = ac.decodeAudioData(d, ok, no); if (r && r.then) r.then(ok, no); });
+    // O Safari às vezes recusa a faixa solta e lê o arquivo inteiro sem problema.
+    let b, como = 'faixa'; try { b = await le(adts); } catch (e) { if (blob.size > 160e6) throw e || new Error('faixa recusada'); como = 'arquivo'; b = await le(await blob.arrayBuffer()); }
+    return { ok: picoDe(b) >= .002, pico: picoDe(b), dur: b.duration, como }; } catch (err) { return { ok: null, motivo: String(err?.message || err || 'o aparelho não leu a faixa') }; }
 }
 async function exportarTempoReal(e) { // aparelho sem WebCodecs: toca do começo ao fim gravando a tela
   const tipos = ['video/mp4;codecs=avc1.640028,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm'];
