@@ -32,7 +32,7 @@ export const liga = (nome, valor, f, sub) => el('button', { className: 'liga', r
 export function regua(itens, { ativo = 0, aoSoltar, semChips } = {}) {
   let k = Math.min(ativo, itens.length - 1); const fila = el('div', { className: 'fila' }), via = el('div', { className: 'via' }), cheio = el('div', { className: 'cheio' }), zero = el('div', { className: 'zero' }), pino = el('div', { className: 'pino' }), out = el('output');
   const tr = el('div', { className: 'trilho', role: 'slider', tabIndex: 0 }, via, zero, cheio, pino, out); const mostra = (it, v) => (it.fmt || (x => Math.round(x * 100)))(v), P13 = 13;
-  const chipsEl = itens.map((it, i) => el('button', { className: 'chip valor', html: `${esc(it.n)}<small></small>`, onclick: () => { k = i; pinta(); chipsEl[i].scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' }); } })); if (itens.length > 1 && !semChips) fila.append(...chipsEl);
+  const chipsEl = itens.map((it, i) => el('button', { className: 'chip valor', html: `${esc(it.n)}<small></small>`, onclick: () => { k = i; pinta(); chipsEl[i].scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' }); } })); if (!semChips) fila.append(...chipsEl);
   const pos = (it, v) => (clamp(v, it.min, it.max) - it.min) / (it.max - it.min);
   function pinta(so) { itens.forEach((it, i) => { if (so && i !== k) return; chipsEl[i].lastChild.textContent = mostra(it, it.pega()); chipsEl[i].classList.toggle('on', i === k); });
     const it = itens[k], v = it.pega(), p = pos(it, v), z = pos(it, it.padrao ?? (it.min < 0 && it.max > 0 ? 0 : it.min)), c0 = it.min < 0 && it.max > 0 ? pos(it, 0) : 0, px = q => `calc(${P13}px + ${q} * (100% - ${2 * P13}px))`; pino.style.left = out.style.left = px(p); cheio.style.left = px(Math.min(p, c0)); cheio.style.width = `calc(${Math.abs(p - c0)} * (100% - ${2 * P13}px))`; zero.style.left = px(z); zero.style.display = z > .001 ? '' : 'none'; out.textContent = it.n + ' ' + mostra(it, v); tr.setAttribute('aria-label', it.n); tr.setAttribute('aria-valuetext', mostra(it, v)); tr.setAttribute('aria-valuenow', v); }
@@ -43,13 +43,15 @@ export function regua(itens, { ativo = 0, aoSoltar, semChips } = {}) {
       const it = itens[k], agora = performance.now(); if (agora - (tr._t || 0) < 320) { poe(it.padrao ?? (it.min < 0 && it.max > 0 ? 0 : it.min)); tr._t = 0; } else { tr._t = agora; const r = tr.getBoundingClientRect(); poe(it.min + clamp((x - r.left - P13) / G.w, 0, 1) * (it.max - it.min)); } aoSoltar?.(); } };
   tr.addEventListener('pointerup', fim); tr.addEventListener('pointercancel', fim);
   tr.addEventListener('keydown', e => { const it = itens[k], q = it.passo || .01, d = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key]; if (!d) return; e.preventDefault(); poe(it.pega() + d * q * (e.shiftKey ? 10 : 1)); aoSoltar?.(); });
-  pinta(); return { els: [itens.length > 1 && !semChips ? fila : null, tr], pinta, get ativo() { return k; }, escolher(i) { k = i; pinta(); } };
+  pinta(); return { els: [semChips ? null : fila, tr], pinta, get ativo() { return k; }, escolher(i) { k = i; pinta(); } };
 }
 
 /* ---------- folhas, avisos e espera ---------- */
 let aoFechar = null;   // quem abriu a folha fica sabendo na hora em que ela fecha, sem depender do aviso atrasado do navegador
 export function folha(...filhos) { const d = $('folha'); aoFechar = null; d.replaceChildren(...filhos.flat().filter(Boolean)); d.classList.remove('saida'); if (!d.open) d.showModal(); d.scrollTop = 0; return d; }
 export const fechaFolha = () => { const d = $('folha'), f = aoFechar; aoFechar = null; delete d.dataset.presa; if (d.open) d.close(); f?.(); };
+// Com o teclado aberto, a folha sobe junto: o campo e o botão continuam à vista.
+{ const v = window.visualViewport, d = $('folha'), sobe = () => { const k = d.open ? Math.max(0, innerHeight - v.height - v.offsetTop) : 0; d.style.bottom = k > 60 ? k + 'px' : ''; d.style.maxHeight = k > 60 ? v.height - 24 + 'px' : ''; }; v?.addEventListener('resize', sobe); v?.addEventListener('scroll', sobe); }
 export const quandoFechar = f => { aoFechar = f; };
 export const cabeca = (t, f = fechaFolha) => el('div', { className: 'cab' }, el('h2', { textContent: t }), el('button', { className: 'so-icone', html: ic('fecha'), 'aria-label': 'Fechar', onclick: f }));
 $('folha').addEventListener('click', e => { if (e.target === e.currentTarget && !e.currentTarget.dataset.presa) fechaFolha(); });

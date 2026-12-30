@@ -7,8 +7,9 @@ import { el, ic, chips, folha, fechaFolha, quandoFechar, cabeca, liga, avisar, e
 
 /* ---------- entrada: que vídeo é este? ---------- */
 const TIPOS = [['falado', 'fala', 'Vídeo falado', 'Legenda, cortes e destaques já montados'], ['rapido', 'cortes', 'Cortes rápidos', 'Procedimento sem fala, trechos curtos'], ['cena', 'cena', 'Texto na cena', 'Você escreve e o texto entra nos takes'], ['mao', 'mao', 'Montar à mão', 'Abre o editor sem mexer em nada']];
+const entradaDeAntes = () => { try { return JSON.parse(localStorage.getItem('ms-entrada') || '{}') || {}; } catch { return {}; } };
 export async function escolherTipo() {
-  const n = P.clipes.length; let tipo = n >= 4 ? 'rapido' : 'falado', tocou = false; const op = { legenda: true, cortar: true, destacar: true, ...JSON.parse(localStorage.getItem('ms-entrada') || '{}') };
+  const n = P.clipes.length; let tipo = n >= 4 ? 'rapido' : 'falado', tocou = false; const op = { legenda: true, cortar: true, destacar: true, ...entradaDeAntes() };
   const lig = el('div'), cx = el('div', { className: 'tipos', role: 'radiogroup' }), dica = el('p', { className: 'resumo' }), pinta = () => { for (const b of cx.children) { b.classList.toggle('on', b.dataset.t === tipo); b.setAttribute('aria-checked', String(b.dataset.t === tipo)); } lig.hidden = tipo !== 'falado'; };
   cx.append(...TIPOS.map(([t, i, a, b]) => el('button', { role: 'radio', 'data-t': t, html: ic(i) + `<b>${a}</b><small>${b}</small>`, onclick: () => { tipo = t; tocou = true; pinta(); } })));
   const g = k => v => { op[k] = v; localStorage.setItem('ms-entrada', JSON.stringify(op)); }; lig.append(liga('Legenda', op.legenda, g('legenda')), liga('Cortar pausas e erros de fala', op.cortar, g('cortar')), liga('Destacar palavras fortes na tela', op.destacar, g('destacar')));
