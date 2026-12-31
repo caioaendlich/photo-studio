@@ -4,7 +4,7 @@
 // por ela, fecha e abre a seguinte. Nunca há mais de uma parte na memória.
 import * as ort from './ort/ort.wasm.min.mjs';
 import { JsPreprocessor } from './mel.js';
-import { janelas, audioDaJanela, semTexto, faltasDeVerdade, lim } from './voz.js'; import { PARTES, TAM, TOT, GUARDA, endereco } from './modelo.js';
+import { janelas, audioDaJanela, semTexto, faltasDeVerdade, lim } from './voz.js'; import { PARTES, TAM, TOT, GUARDA, endereco, reserva } from './modelo.js';
 const SR = 16000, PASSO = .08, VAZIO = 8192, aqui = n => new URL(n, import.meta.url).href;
 const diz = (etapa, x = {}) => self.postMessage({ etapa, mb: 0, ...x });
 
@@ -12,7 +12,7 @@ const diz = (etapa, x = {}) => self.postMessage({ etapa, mb: 0, ...x });
 async function guardadas() { try { return await caches.open(GUARDA); } catch { return null; } }
 async function ler(k, aoBaixar) {
   const url = endereco(PARTES[k]), c = await guardadas(), g = await c?.match(url); if (g) return new Uint8Array(await g.arrayBuffer());
-  const r = await fetch(url); if (!r.ok) throw new Error('network ' + r.status); const n = +r.headers.get('content-length') || TAM[k] * 1e6; let d = null, o = 0;
+  let r = await fetch(url).catch(() => null); if (!r?.ok) r = await fetch(reserva(PARTES[k])); if (!r.ok) throw new Error('network ' + r.status); const n = +r.headers.get('content-length') || TAM[k] * 1e6; let d = null, o = 0;
   if (r.body?.getReader && !r.headers.get('content-encoding')) { d = new Uint8Array(n); const L = r.body.getReader(); for (;;) { const { done, value } = await L.read(); if (done) break; if (o + value.length > d.length) { const m = new Uint8Array(o + value.length); m.set(d.subarray(0, o)); d = m; } d.set(value, o); o += value.length; aoBaixar?.(o / n); } d = o === d.length ? d : d.slice(0, o); }
   else d = new Uint8Array(await r.arrayBuffer());
   if (d.length < TAM[k] * .9e6) throw new Error('network: parte incompleta'); if (c && !(await c.match(url))) await c.put(url, new Response(d.slice())).catch(() => {}); return d;
@@ -26,7 +26,7 @@ const abrir = d => ort.InferenceSession.create(d, { executionProviders: ['wasm']
 const solta = o => { for (const t of o) try { t?.dispose?.(); } catch {} };
 
 let vocab = null;
-async function lerVocab() { if (vocab) return; const t = await (await fetch(aqui('br-vocab.txt'))).text(); vocab = []; for (const l of t.split('\n')) { const i = l.lastIndexOf(' '); if (i > 0) vocab[+l.slice(i + 1)] = l.slice(0, i); } }
+async function lerVocab() { if (vocab) return; const r = await fetch(aqui('br-vocab.txt')); if (!r.ok) throw new Error('network: vocabulário ' + r.status); const t = await r.text(); vocab = []; for (const l of t.split('\n')) { const i = l.lastIndexOf(' '); if (i > 0) vocab[+l.slice(i + 1)] = l.slice(0, i); } }
 
 // Da saída do modelo às palavras, com o instante e a segurança de cada uma.
 async function decodificar(s, enc, T) {
