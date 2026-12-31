@@ -36,9 +36,12 @@ async function envelopeSeguro() {
   return env;
 }
 // O modelo às vezes marca a palavra um pouco dentro da pausa. Sem isto, ao cortar a pausa a palavra sumia da legenda com a fala ainda no vídeo.
+// A ordem da fala nunca muda: palavras vizinhas na mesma pausa encostam na borda uma atrás da outra (30/12: "seu rosto" virava "rosto seu").
 function tirarDaPausa(env) {
-  const Q = PD.quietos(env, .3); let n = 0; for (const w of P.palavras) { const c = (w.de + w.ate) / 2, q = Q.find(([a, b]) => c > a - .02 && c < b + .02); if (!q) continue; const d = Math.min(w.ate - w.de, .3); if (c - q[0] < q[1] - c) { w.ate = Math.max(.08, q[0] + .02); w.de = Math.max(0, w.ate - d); } else { w.de = q[1] - .02; w.ate = w.de + d; } n++; }
-  if (n) { P.palavras.sort((a, b) => a.de - b.de); mexeu(); commit(); reg('legenda: ' + n + ' palavra(s) trazida(s) da pausa para a fala'); }
+  const Q = PD.quietos(env, .3), W = P.palavras; let n = 0; const dur = w => Math.min(w.ate - w.de, .3), em = w => { const c = (w.de + w.ate) / 2; return Q.find(([a, b]) => c > a - .02 && c < b + .02); };
+  for (let i = 0; i < W.length; i++) { const q = em(W[i]); if (!q) continue; let j = i; while (W[j + 1] && em(W[j + 1]) === q) j++; const G = W.slice(i, j + 1), E = G.filter(w => (w.de + w.ate) / 2 - q[0] < q[1] - (w.de + w.ate) / 2);
+    let x = q[0] + .02; for (const w of [...E].reverse()) { const d = dur(w); w.ate = Math.max(.08, x); w.de = Math.max(0, x - d); x = w.de; } x = q[1] - .02; for (const w of G.slice(E.length)) { const d = dur(w); w.de = x; w.ate = x = x + d; } n += G.length; i = j; }
+  if (n) { for (let i = 1; i < W.length; i++) { if (W[i].de < W[i - 1].de + .05) W[i].de = W[i - 1].de + .05; W[i - 1].ate = Math.max(W[i - 1].de + .05, Math.min(W[i - 1].ate, W[i].de)); if (W[i].ate < W[i].de + .05) W[i].ate = W[i].de + .05; } mexeu(); commit(); reg('legenda: ' + n + ' palavra(s) trazida(s) da pausa para a fala'); }
 }
 // Pausas saem pelo som, sem depender de texto nenhum. Erros de fala precisam da legenda, que diz o que foi repetido.
 export async function cortarFala({ erros = true } = {}) {

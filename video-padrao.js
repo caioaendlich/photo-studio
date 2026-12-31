@@ -18,15 +18,15 @@ const suave = p => p * p * (3 - 2 * p);
 // ---------- gancho ----------
 // O gancho é a primeira frase. Os cortes automáticos partem a mesma fala em vários pedaços: o zoom atravessa todos, porque
 // o take continua o mesmo (Caio 30/12: "ativo o gancho e ele não faz nada"; ele acabava no primeiro corte, às vezes em 1 s).
-// Termina no take seguinte, se ele vier em até 4 s; senão, no primeiro corte da fala entre 1,5 e 4 s; senão, na primeira
+// Termina no take seguinte, se ele vier em até 4 s; senão, no primeiro corte da fala entre 2,2 e 4,6 s; senão, na primeira
 // pausa; sem legenda, em 3 s. No fim o zoom volta a 1 de uma vez, em cima do corte.
 function ganchoEm(P, L) {
   if (!L.length) return { fim: 0, k: 0, ate: 0 }; const a = L[0]; let k = 0;
   while (L[k + 1] && L[k + 1].c?.media === a.c?.media && L[k + 1].c?.tipo !== 'ad' && !L[k + 1].c?.respiro) k++;
   const prox = L[k + 1], fimTake = L[k].ini + L[k].d; if (prox && prox.ini - a.ini <= 4) return { fim: prox.ini, k, ate: prox.ini + (L[k].ov || 0) };
-  const seco = L.slice(1, k + 1).find(l => l.ini - a.ini >= 1.5 && l.ini - a.ini <= 4); if (seco) return { fim: seco.ini, k, ate: seco.ini };
+  const seco = L.slice(1, k + 1).find(l => l.ini - a.ini >= 2.2 && l.ini - a.ini <= 4.6); if (seco) return { fim: seco.ini, k, ate: seco.ini };
   const ws = [...(P.palavras || [])].filter(w => w.de >= a.ini).sort((x, y) => x.de - y.de); let fim = Math.min(fimTake, a.ini + 3);
-  for (let i = 0; i < ws.length - 1; i++) { const f = ws[i].ate; if (f - a.ini >= 1.5 && (ws[i + 1].de - f > .3 || /[.?!,…]["”]?$/.test(ws[i].w))) { fim = Math.min(fimTake, Math.min(a.ini + 4, f + .05)); break; } }
+  for (let i = 0; i < ws.length - 1; i++) { const f = ws[i].ate; if (f - a.ini >= 2.2 && (ws[i + 1].de - f > .3 || /[.?!,…]["”]?$/.test(ws[i].w))) { fim = Math.min(fimTake, Math.min(a.ini + 4, f + .05)); break; } }
   return { fim, k, ate: fim };
 }
 export const fimGancho = (P, L) => ganchoEm(P, L).fim;
