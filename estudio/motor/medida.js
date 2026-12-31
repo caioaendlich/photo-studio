@@ -1,19 +1,22 @@
 // Mede cada vídeo uma vez: quanto o rosto está claro, onde ele está, e que cor tem o branco da sala.
 // A cor nova e a "Luz no rosto" partem desta medida, então o mesmo botão serve num rosto escuro e num já iluminado.
-import { M, P, clamp, ehAD } from './estado.js'; import { abrirVideo, seekV } from './midia.js'; import { seg, segmentador, mascaraDe, rosto, detectorRosto, corDePele } from './recorte.js'; import { reg } from './ganchos.js';
+import { M, P, V, clamp, ehAD } from './estado.js'; import { abrirVideo, seekV } from './midia.js'; import { seg, segmentador, mascaraDe, rosto, detectorRosto, corDePele } from './recorte.js'; import { reg } from './ganchos.js';
 const feitas = new Map();   // id da mídia → promessa
 export const jaMedida = c => c?.medida || M[c?.media]?.medida || null;
 export function medir(m) { if (m.medida) return Promise.resolve(m.medida); if (!feitas.has(m.id)) feitas.set(m.id, fazer(m).catch(e => { feitas.delete(m.id); reg('medida da luz falhou: ' + e.message); return null; })); return feitas.get(m.id); }
 async function fazer(m) {
   const t0 = performance.now(); if (!m?.url || m.audio) return null; if (!seg) await segmentador().catch(() => null); if (!rosto) await detectorRosto().catch(() => null);
   const usados = P.clipes.concat(P.brolls || []).filter(c => c.media === m.id && c.fim > c.ini), a = usados.length ? Math.min(...usados.map(c => c.ini)) : 0, z = usados.length ? Math.max(...usados.map(c => c.fim)) : m.dur || 1;
-  let v; try { v = await abrirVideo(m.prox || m.url, m.nome); const vw = v.videoWidth, vh = v.videoHeight; if (!vw) return null; const k = 448 / Math.max(vw, vh), w = Math.round(vw * k), h = Math.round(vh * k), cv = document.createElement('canvas'); cv.width = w; cv.height = h; const g = cv.getContext('2d', { willReadFrequently: true }), mk = document.createElement('canvas'); mk.width = w; mk.height = h; const mg = mk.getContext('2d', { willReadFrequently: true }), L = [];
-    for (const f of [.12, .38, .62, .86]) { await seekV(v, a + (z - a) * f); g.drawImage(v, 0, 0, w, h); const d = g.getImageData(0, 0, w, h).data, r = seg ? mascaraDe(cv, w, h, true) : null; let al = null; if (r) { mg.clearRect(0, 0, w, h); mg.drawImage(r, 0, 0, w, h); al = mg.getImageData(0, 0, w, h).data; }
-      L.push(ler(d, al, w, h, acharRosto(cv, al, w, h))); }
+  // O quadro que já está aberto na prévia responde na hora. Só quando não há rosto nele é que vale buscar outros.
+  const aberto = Object.entries(V).find(([id, x]) => x._m === m.id && x.readyState >= 2 && x.videoWidth)?.[1];
+  let v; for (const rapido of aberto ? [true, false] : [false]) try { v = rapido ? aberto : await abrirVideo(m.prox || m.url, m.nome); const vw = v.videoWidth, vh = v.videoHeight; if (!vw) return null; const k = 448 / Math.max(vw, vh), w = Math.round(vw * k), h = Math.round(vh * k), cv = document.createElement('canvas'); cv.width = w; cv.height = h; const g = cv.getContext('2d', { willReadFrequently: true }), mk = document.createElement('canvas'); mk.width = w; mk.height = h; const mg = mk.getContext('2d', { willReadFrequently: true }), L = [];
+    for (const f of rapido ? [0] : [.12, .38, .62, .86]) { if (!rapido) await seekV(v, a + (z - a) * f); g.drawImage(v, 0, 0, w, h); const d = g.getImageData(0, 0, w, h).data, r = seg ? mascaraDe(cv, w, h, true) : null; let al = null; if (r) { mg.clearRect(0, 0, w, h); mg.drawImage(r, 0, 0, w, h); al = mg.getImageData(0, 0, w, h).data; }
+      const cx = acharRosto(cv, al, w, h); if (rapido && !cx) break; L.push(ler(d, al, w, h, cx)); }
+    if (!L.length) continue;
     const med = f => { const x = L.map(f).filter(x => x != null).sort((p, q) => p - q); return x.length ? x[x.length >> 1] : null; };
     m.medida = { cena: +med(q => q.cena).toFixed(3), w: [0, 1, 2].map(i => +(med(q => q.branco?.[i]) ?? 1).toFixed(3)), rosto: med(q => q.rosto), x: med(q => q.x), y: med(q => q.y), pe: med(q => q.pe) }; for (const q of ['rosto', 'x', 'y', 'pe']) if (m.medida[q] != null) m.medida[q] = +m.medida[q].toFixed(3);
     reg('medida da luz: rosto ' + m.medida.rosto + ', cena ' + m.medida.cena + ', branco ' + m.medida.w.join('/') + ' em ' + Math.round(performance.now() - t0) + ' ms'); return m.medida;
-  } finally { if (v) { v.remove(); v.removeAttribute('src'); v.load(); } }
+  } finally { if (v && v !== aberto) { v.remove(); v.removeAttribute('src'); v.load(); } }
 }
 const rc = document.createElement('canvas');
 function acharRosto(cv, al, w, h) { // quadro inteiro, depois a região da cabeça ampliada: de corpo inteiro o rosto é pequeno demais para o detector
