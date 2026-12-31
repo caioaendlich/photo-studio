@@ -26,7 +26,7 @@ const abrir = d => ort.InferenceSession.create(d, { executionProviders: ['wasm']
 const solta = o => { for (const t of o) try { t?.dispose?.(); } catch {} };
 
 let vocab = null;
-async function lerVocab() { if (vocab) return; const t = await (await fetch(aqui('br-vocab.txt'))).text(); vocab = []; for (const l of t.split('\n')) { const i = l.lastIndexOf(' '); if (i > 0) vocab[+l.slice(i + 1)] = l.slice(0, i); } }
+async function lerVocab() { if (vocab) return; const r = await fetch(aqui('br-vocab.txt')); if (!r.ok) throw new Error('network: vocabulário ' + r.status); const t = await r.text(); vocab = []; for (const l of t.split('\n')) { const i = l.lastIndexOf(' '); if (i > 0) vocab[+l.slice(i + 1)] = l.slice(0, i); } }
 
 // Da saída do modelo às palavras, com o instante e a segurança de cada uma.
 async function decodificar(s, enc, T) {
