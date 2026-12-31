@@ -1,7 +1,7 @@
 // As montagens que o app faz sozinho: escrever a legenda, cortar pausas e erros, destacar palavras, cortes rápidos.
 import * as PD from '../video-padrao.js';
 import { P, M, st, layout, total, ls, projAtual, F_LEG, ehAD, novoId } from './motor/estado.js';
-import { escreverFala, mapaDeVoz, midiasComFala, cancelarFala } from './fala/ouvir.js';
+import { escreverFala, mapaDeVoz, midiasComFala, cancelarFala, temOuvido, motorAtual, OUVIDO_MB } from './fala/ouvir.js';
 import { agendarAudio, prepararAudio, irPara, parar } from './motor/som.js'; import { adicionarMidia, emPreparo } from './motor/midia.js';
 import { posicionarStory, aplicarPalavrasChave, diario, pesoKW, KIT } from './motor/palavras.js'; import { limparFalaAgora } from './motor/automatico.js';
 import { commit, porFala, salvarAgora, prepararImagens, novoClipe } from './projeto.js'; import { ui, reg, progresso, status, aviso } from './motor/ganchos.js'; import { mexeu } from './legenda.js';
@@ -11,14 +11,17 @@ export function cancelar() { st.cancelar = true; cancelarFala(); }
 
 // Legenda. Devolve { palavras, faltas } ou null. Em erro, explica e deixa tudo como estava.
 export async function legendar({ deNovo = false, titulo = 'Escrevendo a legenda' } = {}) {
-  if (st.ouvindo) return null; parar(); st.cancelar = false; st.ouvindo = true; let tx = '';
+  if (st.ouvindo) return null; parar(); let simples = false;
+  if (motorAtual() === 0 && !(await temOuvido())) { const q = await aviso('Transcrição nova, em português do Brasil', 'Ela acerta muito mais a sua fala. Precisa baixar ' + OUVIDO_MB + ' MB uma vez só e depois funciona até sem internet. Prefira o Wi-Fi e deixe o app aberto.', [['Baixar agora', 'sim', true], ['Usar a antiga desta vez', 'nao'], ['Cancelar', null]]); if (!q) return null; simples = q === 'nao'; }
+  st.cancelar = false; st.ouvindo = true; let tx = '';
   ls('ms-video-retomar', projAtual); ls('ms-video-etapa', JSON.stringify({ e: 'escrever a legenda', t: Date.now() }));
   try {
-    const r = await escreverFala(({ etapa, p, texto }) => { if (texto) { tx = (tx + ' ' + texto).trim(); ui.ouvido?.(tx); } if (etapa) progresso(titulo, etapa, p); }, { deNovo });
+    const r = await escreverFala(({ etapa, p, texto }) => { if (texto) { tx = (tx + ' ' + texto).trim(); ui.ouvido?.(tx); } if (etapa) progresso(titulo, etapa, p); }, { deNovo, simples });
     if (!r.fonte.length) { progresso(); await aviso('Não encontrei fala', 'O app ouviu o vídeo inteiro e não reconheceu palavras. Dá para escrever a legenda à mão ou seguir sem ela.'); return null; }
     porFala(r.fonte, r.faltas); commit(); reg('legenda pronta: ' + P.palavras.length + ' palavras, ' + r.faltas.length + ' trecho(s) para ouvir'); return { palavras: P.palavras.length, faltas: r.faltas.length };
   } catch (e) { progresso(); if (e.message === 'cancelado') { status('Legenda interrompida. O que já foi ouvido fica guardado.'); return null; }
     reg('legenda FALHOU: ' + e.message); if (e.message === 'som-mudo') await aviso('O vídeo chegou sem som', 'O app não conseguiu ler o som deste vídeo, então não há fala para escrever.\n\nDetalhe: ' + midiasComFala().map(m => m.somErro || (m.buf ? 'som sem volume' : 'faixa de som ausente')).join('; '));
+    else if (e.message === 'baixa-parou') await aviso('O download parou no meio', 'O que já baixou fica guardado. Com a internet de volta, peça a legenda de novo e ele segue de onde parou.');
     else await aviso('A legenda não saiu', (navigator.onLine === false ? 'O aparelho está sem internet e o modelo de fala ainda não foi baixado.' : 'O modelo de fala não abriu neste aparelho.') + '\n\nDetalhe: ' + e.message); return null;
   } finally { st.ouvindo = false; ls('ms-video-retomar', null); diario(null); progresso(); prepararImagens(); }
 }

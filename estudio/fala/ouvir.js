@@ -8,14 +8,19 @@ import { reg } from '../motor/ganchos.js';
 import { trechosDeVoz, vozPeloVolume, cobertura } from './voz.js';
 
 // Do melhor para o mais leve. Se o iPhone derrubar a página com um deles aberto, na volta o app usa o seguinte.
-export const MOTORES = [{ motor: 'v2', modelo: 'base', palavra: true }, { motor: 'v2', modelo: 'tiny', palavra: true }, { motor: 'v2', modelo: 'tiny', palavra: false }, { motor: 'v3', modelo: 'tiny', palavra: false }];
-if (ls('ms-video-motor-v') !== '3') { ls('ms-video-motor-i', '0'); ls('ms-video-motor-v', '3'); }
+// 'br' é o modelo treinado em português do Brasil. Medido com a voz do Caio, em 31/12/2026: quase sem erro. Os outros são reserva.
+export const MOTORES = [{ motor: 'br', modelo: 'português do Brasil', palavra: true }, { motor: 'v2', modelo: 'base', palavra: true }, { motor: 'v2', modelo: 'tiny', palavra: true }, { motor: 'v2', modelo: 'tiny', palavra: false }, { motor: 'v3', modelo: 'tiny', palavra: false }];
+if (ls('ms-video-motor-v') !== '4') { ls('ms-video-motor-i', '0'); ls('ms-video-motor-v', '4'); }
 export const indice = n => Number.isInteger(+n) ? clamp(+n, 0, MOTORES.length - 1) : 0;
 export const motorAtual = () => indice(new URLSearchParams(location.search).get('motor') ?? ls('ms-video-motor-i'));
 // Se ele troca de app no meio, o iPhone pode fechar a página por conta própria: isso não é falha do motor e não o rebaixa.
 let emUso = null; export const marcaLeg = m => { emUso = m; ls('ms-video-leg', document.visibilityState === 'hidden' ? null : m); };
 document.addEventListener('visibilitychange', () => { if (emUso !== null) ls('ms-video-leg', document.visibilityState === 'hidden' ? null : emUso); });
 
+// O modelo bom já está neste aparelho? São sete arquivos, guardados uma vez só.
+export const OUVIDO_MB = 440;
+export async function temOuvido() { try { const c = await caches.open('ps-modelos-1'); for (const p of ['1', '2', '3', '4', '5', '6', 'd']) if (!(await c.match(new URL('br-' + p + '.onnx', import.meta.url).href))) return false; return true; } catch { return false; } }
+export const baixarOuvido = andar => trabalhar('ouvido-worker.js', true, { soBaixar: true }, [], d => { if (d.baixando !== undefined) andar(d.baixando); });
 let parar = null;
 export const cancelarFala = () => { parar?.(); };
 const CANCELADO = 'cancelado';
@@ -42,26 +47,26 @@ export async function mapaDeVoz(m) {
 export const midiasComFala = () => [...new Set(P.clipes.filter(c => !ehAD(c) && c.vol > 0 && !c.respiro).map(c => c.media))].map(id => M[id]).filter(m => m && !m.imagem);
 
 // andar({etapa, p, texto}) alimenta a tela. Devolve { palavras, faltas, cobertura } ou lança erro.
-export async function escreverFala(andar, { deNovo = false } = {}) {
+export async function escreverFala(andar, { deNovo = false, simples = false } = {}) {
   const ms = midiasComFala(), fonte = [], faltas = []; let coberto = 0, falado = 0, mudos = 0, erro = null;
   const dono = projAtual, vivo = () => { if (st.cancelar || projAtual !== dono) throw new Error(CANCELADO); };
   for (const [k, m] of ms.entries()) {
     const parte = p => (k + p) / ms.length, qual = ms.length > 1 ? ` · vídeo ${k + 1} de ${ms.length}` : '';
     let F = deNovo ? null : await refazLer('fala:' + m.id).catch(() => null);
-    if (!(F?.completa && F.versao === 3)) {
+    const alvo = Math.max(motorAtual(), simples ? 1 : 0); if (!(F?.completa && F.versao === 4 && (F.br || alvo > 0))) {
       andar({ etapa: 'Lendo o som' + qual, p: parte(.02) }); const vz = await mapaDeVoz(m); vivo(); if (vz.mudo) { mudos++; continue; } if (!vz.trechos.length) continue;
-      const rel = ([a, b]) => [a - vz.de, b - vz.de], prontas = F?.versao === 3 ? F.ws : []; let ws = [...prontas], r = null;
+      const rel = ([a, b]) => [a - vz.de, b - vz.de], prontas = F?.versao === 4 && alvo > 0 && !F.br ? F.ws : []; let ws = [...prontas], r = null, usado = false;
       for (const id in V) soltarVideo(id);   // o modelo de fala precisa da memória dos vídeos abertos
-      for (let mi = motorAtual(); mi < MOTORES.length && !r; mi++) { marcaLeg(String(mi)); const cfg = MOTORES[mi]; reg('legenda: motor ' + mi + ' (' + cfg.motor + ' ' + cfg.modelo + (cfg.palavra ? ', palavra' : ', frase') + ')');
+      for (let mi = alvo; mi < MOTORES.length && !r; mi++) { marcaLeg(String(mi)); const cfg = MOTORES[mi], br = cfg.motor === 'br'; usado = br; reg('legenda: motor ' + mi + ' (' + cfg.motor + ' ' + cfg.modelo + (cfg.palavra ? ', palavra' : ', frase') + ')');
         try { const a = vz.audio.slice();
-          r = await trabalhar('escuta-worker.js', true, { audio: a, voz: vz.trechos.map(rel), prontas: ws.map(w => ({ ...w, de: w.de - vz.de, ate: w.ate - vz.de })), cfg, base: new URL('../../celular/', import.meta.url).href }, [a.buffer], d => {
+          r = await trabalhar(br ? 'ouvido-worker.js' : 'escuta-worker.js', true, { audio: a, voz: vz.trechos.map(rel), prontas: ws.map(w => ({ ...w, de: w.de - vz.de, ate: w.ate - vz.de })), cfg, base: new URL('../../celular/', import.meta.url).href }, [a.buffer], d => {
             if (d.baixando !== undefined) andar({ etapa: 'Baixando o modelo de fala, só na primeira vez', p: parte(.04 + d.baixando * .1), baixa: d.baixando });
             else if (d.ouvindo !== undefined) andar({ etapa: (d.conferindo ? 'Conferindo o que faltou' : 'Ouvindo a fala') + qual, p: parte(.15 + d.ouvindo * .83) });
-            else if (d.parte) { ws.push(...d.parte.map(w => ({ ...w, de: w.de + vz.de, ate: w.ate + vz.de }))); andar({ texto: d.parte.map(w => w.w).join(' ') }); refazPor('fala:' + m.id, { versao: 3, ws, completa: false }).catch(() => {}); }
+            else if (d.parte) { ws.push(...d.parte.map(w => ({ ...w, de: w.de + vz.de, ate: w.ate + vz.de }))); andar({ texto: d.parte.map(w => w.w).join(' ') }); refazPor('fala:' + m.id, { versao: 4, br, ws, completa: false }).catch(() => {}); }
             else if (d.etapa) reg('legenda: ' + d.etapa + ' · ' + d.mb + ' MB'); });
-        } catch (e) { marcaLeg(null); vivo(); if (e.message === CANCELADO) throw e; erro = e; reg('legenda: motor ' + mi + ' falhou: ' + e.message); if (/fetch|network|load failed|carregar/i.test(e.message) && !navigator.onLine) break; } }
+        } catch (e) { marcaLeg(null); vivo(); if (e.message === CANCELADO) throw e; erro = e; ws = [...prontas]; reg('legenda: motor ' + mi + ' falhou: ' + e.message); if (br && /network|fetch|load failed/i.test(e.message)) throw new Error('baixa-parou'); if (/fetch|network|load failed|carregar/i.test(e.message) && !navigator.onLine) break; } }
       marcaLeg(null); if (!r) throw new Error(erro?.message || 'o modelo de fala não abriu'); vivo();
-      F = { versao: 3, completa: true, ws: r.ws.map(w => ({ ...w, de: w.de + vz.de, ate: w.ate + vz.de })), faltas: r.faltas.map(([a, b]) => [a + vz.de, b + vz.de]) }; refazPor('fala:' + m.id, F).catch(() => {});
+      F = { versao: 4, br: usado, completa: true, ws: r.ws.map(w => ({ ...w, de: w.de + vz.de, ate: w.ate + vz.de })), faltas: r.faltas.map(([a, b]) => [a + vz.de, b + vz.de]) }; refazPor('fala:' + m.id, F).catch(() => {});
       coberto += cobertura(vz.trechos, F.ws); falado++; reg('legenda: ' + F.ws.length + ' palavras, ' + Math.round(cobertura(vz.trechos, F.ws) * 100) + '% da voz com texto, ' + F.faltas.length + ' trecho(s) sem texto');
     }
     let ws = F.ws.map(w => ({ ...w })); ws.forEach((w, i) => { if (/^lazer/i.test(w.w) && ws.slice(Math.max(0, i - 4), i + 5).some(v => /^(co2|fracionado|ablativo|disparo|pulsado)/i.test(v.w))) w.w = w.w.replace(/lazer/i, x => x[0] === 'L' ? 'Laser' : 'laser'); });

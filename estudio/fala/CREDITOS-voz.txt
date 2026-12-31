@@ -1,0 +1,13 @@
+Modelo de fala em português do Brasil (br-1 a br-6, br-d, br-vocab.txt)
+
+Parakeet TDT 0.6B v3, da NVIDIA, licença CC BY 4.0
+https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3
+Ajuste para o português do Brasil, de Alexandre Costa Ferro Filho, com os dados TAGARELA
+https://huggingface.co/alexandreacff/parakeet-tdt-0.6b-v3-ptBR-plus
+Exportação ONNX, de Alef Iury
+https://huggingface.co/alefiury/parakeet-tdt-0.6b-v3-ptBR-TAGARELA-onnx
+Versão em 4 bits, de sandovs, CC BY 4.0
+https://huggingface.co/sandovs/parakeet-tdt-0.6b-v3-ptBR-TAGARELA-onnx-q4
+
+Mudanças feitas aqui em 31/12/2026: convoluções pontuais em 4 bits, decodificador em 8 bits e corte do codificador em seis partes.
+Texto da licença: https://creativecommons.org/licenses/by/4.0/
