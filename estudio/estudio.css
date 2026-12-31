@@ -150,6 +150,13 @@ dialog::backdrop{background:#0009}
 .anelzao i{position:absolute;inset:0;border-radius:50%;background:var(--espectro);-webkit-mask:radial-gradient(circle,#0000 74px,#000 76px 79px,#0000 85px);mask:radial-gradient(circle,#0000 74px,#000 76px 79px,#0000 85px);animation:gira 5.5s linear infinite}
 .anelzao b{font-size:38px;font-weight:300;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
 @keyframes gira{to{transform:rotate(1turn)}}
+/* vídeo em preparo: anel pequeno na barra do tempo, fora da imagem. Some depois de avisar que pode editar */
+#preparo{flex:none;display:flex;align-items:center;gap:7px;font-size:13px;color:#d6dae2;white-space:nowrap;font-variant-numeric:tabular-nums}#preparo b{font-weight:400}
+#preparo i{--p:0;width:20px;height:20px;border-radius:50%;flex:none;position:relative;background:conic-gradient(#ffffff2e 0 0);-webkit-mask:radial-gradient(circle,#0000 6.6px,#000 7.4px);mask:radial-gradient(circle,#0000 6.6px,#000 7.4px)}
+#preparo i::before{content:"";position:absolute;inset:0;border-radius:50%;background:var(--espectro);-webkit-mask:conic-gradient(#000 calc(var(--p)*1turn),#0000 0);mask:conic-gradient(#000 calc(var(--p)*1turn),#0000 0)}
+#preparo:not(.ok) i{animation:gira 2.4s linear infinite}
+#preparo.ok{color:var(--fg)}#preparo.ok i{display:none}#preparo svg{width:20px;height:20px;margin-right:-1px;stroke:#a8e2a4;stroke-width:2.2}
+#recado.v+#preparo b{display:none}
 #espera h2{font-size:19px;font-weight:600}#espera p{color:var(--mudo);max-width:320px;min-height:20px}
 #esperaO{min-height:66px!important;color:#d6d9e0!important;font-size:16px;display:flex;align-items:flex-end;justify-content:center;max-height:66px;overflow:hidden;-webkit-mask:linear-gradient(#0000,#000 60%);mask:linear-gradient(#0000,#000 60%)}
 #espera .texto{margin-top:10px;color:var(--mudo)}
