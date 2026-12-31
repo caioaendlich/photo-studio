@@ -1,6 +1,6 @@
 // Media Studio • Luz de cena. Relógio da montagem, sem temporizadores nem histórico de quadros.
 // Todas as posições estão no quadro já enquadrado. A máscara é a do próprio editor.
-export const planos = [['off','Original'],['janela','Sol de janela'],['baixo','Lanterna'],['tres','Três refletores'],['vidro','Lâmina de vidro'],['apoio','Luz de apoio']];
+export const planos = [['off','Original'],['janela','Sol de janela'],['baixo','Lanterna'],['tres','Três refletores'],['vidro','Lâmina de vidro'],['apoio','Luz de apoio'],['rosto','Luz no rosto']];
 export const entradas = [['lampada','Emitir luz'],['parede','Letreiro na parede'],['inflar','Inflar em três tempos']];
 const sat = x=>Math.max(0,Math.min(1,x));
 const curva = x=>{x=sat(x);return x*x*(3-2*x)};
@@ -28,9 +28,10 @@ export function zoom(c,s,d){
 export function estado(c,s,d){
  const modo=comPlano(c)?planos.findIndex(a=>a[0]===c.luzPlano):0;
  const p=batidas(s,d), f=curva(s/Math.max(.01,d)), dir=c?.luzLado??-1;
- const lado=modo===3?dir*(1-2*sat(p[1])+2*sat(p[2])):dir;
- const nivel=modo===3?.62*p[0]+.21*p[1]+.25*p[2]:modo===2?curva(s/.24):1;
- return {modo,lado,f,forca:nivel*(c?.luzForca??1),desloc:c?.luzDist??1};
+ const parada=c?.luzMovel===false;   // luz parada: o sol não anda e os refletores já estão acesos
+ const lado=modo===3&&!parada?dir*(1-2*sat(p[1])+2*sat(p[2])):dir;
+ const nivel=parada?1:modo===3?.62*p[0]+.21*p[1]+.25*p[2]:modo===2?curva(s/.24):1;
+ return {modo,lado,f:parada?.34:f,forca:nivel*(c?.luzForca??1),desloc:c?.luzDist??1};
 }
 // A sombra do letreiro segue a tinta. O reflexo na cena é calculado separadamente.
 export function titulo(g,tx,t,W,H,fonte){
@@ -90,7 +91,8 @@ in vec2 uv;out vec4 outColor;
 uniform sampler2D filme,mask,glyph;
 uniform vec4 plano;
 uniform float distancia,aspecto,op,protecao;
-uniform vec4 lamp;
+uniform vec4 lamp,rostoU;
+uniform vec2 salaU;
 uniform vec3 tinta;
 float G(float x){return exp(-x*x);}
 float bola(vec2 p, vec2 r){p/=r;return exp(-dot(p,p));}
@@ -111,10 +113,22 @@ float sombra(vec2 origem,float tam){
  float z=textureLod(mask,q,1.85+distancia*.55).a;
  return smoothstep(.04,.92,z)*smoothstep(0.,.035,min(min(q.x,q.y),min(1.-q.x,1.-q.y)));
 }
+// Desfoque de lente: 24 amostras num disco. A pessoa fica fora da conta, para a cor do cabelo não vazar no fundo.
+vec3 desfocado(float raio){
+ vec3 s=vec3(0.);float w=0.;vec2 e=vec2(raio,raio/aspecto);float lod=max(0.,log2(raio*float(textureSize(filme,0).x)*.42));
+ for(int i=0;i<24;i++){float k=(float(i)+.5)/24.,g=float(i)*2.39996;vec2 p=uv+e*sqrt(k)*vec2(cos(g),sin(g));vec3 q=textureLod(filme,p,lod).rgb;
+  float a=textureLod(mask,p,max(0.,lod-2.4)).a,l=max(q.r,max(q.g,q.b)),v=(.004+pow(1.-a,3.))*(1.+2.6*l*l*l*l);s+=q*v;w+=v;}
+ return s/w;
+}
 void main(){
  vec3 c=texture(filme,uv).rgb;
  int m=int(plano.x+.5);float x=uv.x,y=uv.y,l=plano.y,f=plano.z,ganho=plano.w;
  float a=m==5?0.:pessoa(c);
+  if(salaU.x>0.&&a<.998){
+  // Perto dos pés o chão está na mesma distância da pessoa, então continua nítido.
+  float perto=smoothstep(rostoU.w-.30,rostoU.w-.02,uv.y);
+  vec3 b=desfocado(.034*salaU.x*(1.-.86*perto));c=mix(b,c,smoothstep(.12,.96,a));
+ }
  float Y=dot(c,vec3(.2126,.7152,.0722));
  vec3 parede=vec3(1.),corpo=vec3(1.),extra=vec3(0.);
  float janela=.5+l*.49;
@@ -153,7 +167,24 @@ void main(){
   float radial=bola(uv-vec2(.5+.16*l,.34),vec2(.55,.54));
   parede=vec3(.57,.62,.68)+vec3(.64,.56,.45)*radial;
  }
- vec3 expo=mix(vec3(1.),mix(parede,corpo,a),ganho);
+  if(m==6){
+  // Luz grande e macia, ao lado da câmera: cheia no rosto, cai com a distância e sobra um pouco na parede.
+  vec2 d=(uv-rostoU.xy-vec2(l*.10,-.03))*vec2(1.,aspecto);
+  float cai=1./(1.+2.1*dot(d,d)),frente=mix(.70,1.,smoothstep(-.13,.13,(x-rostoU.x)*l));
+  corpo=vec3(1.)+rostoU.z*cai*frente*vec3(1.02,1.,.965);
+  parede=vec3(1.)+.10*rostoU.z*cai;
+ }
+  if(m>0&&m<5&&rostoU.z>0.){vec2 d=(uv-rostoU.xy)*vec2(1.,aspecto);corpo*=1.+.72*rostoU.z/(1.+2.4*dot(d,d));}
+ if(salaU.y>0.){
+  // A sala apaga em degradê a partir da pessoa. O corpo quase não perde e o rosto não perde nada.
+  vec2 d=(uv-vec2(rostoU.x+l*.13,rostoU.y+.07))*vec2(1.,aspecto*.66);
+  float q=salaU.y*(.30+.70*smoothstep(.10,.92,length(d)));
+  parede=mix(vec3(1.),parede,m>0?ganho:0.)*exp2(-2.5*q);corpo=mix(vec3(1.),corpo,m>0?ganho:0.)*exp2(-.55*salaU.y*smoothstep(.12,.75,uv.y-rostoU.y));
+  float cz=dot(c,vec3(.2126,.7152,.0722));c=mix(c,vec3(cz)+(c-cz)*(1.-.30*q),1.-a);
+ }
+ // Fio claro da parede em volta do cabelo e do ombro: na borda, a luz da sala vale mais que a do corpo.
+ float ab=salaU.y>0.||m==6?smoothstep(.50,1.,a):a;
+ vec3 expo=mix(vec3(1.),mix(parede,corpo,ab),salaU.y>0.?1.:ganho);
  if(lamp.w>0.){
   vec2 p=(uv-lamp.xy)*vec2(1.,aspecto);
   float r=lamp.z;
@@ -204,7 +235,7 @@ function criar(){
   gl.attachShader(p,s);gl.deleteShader(s);
  }
  gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));gl.useProgram(p);
- const u=Object.fromEntries(['plano','distancia','aspecto','lamp','op','tinta','protecao'].map(k=>[k,gl.getUniformLocation(p,k)]));
+ const u=Object.fromEntries(['plano','distancia','aspecto','lamp','op','tinta','protecao','rostoU','salaU'].map(k=>[k,gl.getUniformLocation(p,k)]));
  const tex=['filme','mask','glyph'].map((nome,i)=>{
   gl.uniform1i(gl.getUniformLocation(p,nome),i);
   const q=gl.createTexture();gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,q);
@@ -232,9 +263,11 @@ export function aplicar(ctx,mask,estado,tx,t,W,fonte,projetar=null){
   gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,tex[i]);
   if((i===1&&!mask)||(i===2&&!tx))gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(4));
   else gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,i===2?glyph:i?mask:tela);
-  if(i)gl.generateMipmap(gl.TEXTURE_2D);
+  if(!i){const nitido=!(estado.sala?.[0]>0);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,nitido?gl.LINEAR:gl.LINEAR_MIPMAP_LINEAR);if(nitido)continue}
+  gl.generateMipmap(gl.TEXTURE_2D);
  }
  const {modo,lado,f,forca,desloc}=estado;
+ gl.uniform4fv(u.rostoU,estado.rosto||[.5,.32,.4,9]);gl.uniform2fv(u.salaU,estado.sala||[0,0]);
  gl.uniform4f(u.plano,modo,lado,f,forca);gl.uniform1f(u.distancia,desloc);gl.uniform1f(u.aspecto,cv.height/cv.width);
  if(projetar){
    const e=emissao;

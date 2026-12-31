@@ -67,9 +67,9 @@ export function aplicarSom() { const p = P.padrao; if (!p) return; const s = G.s
 function notarSom(novo) { const m = P.musica, r = JSON.stringify([m ? pega(m, ['vol', 'fIn', 'fOut']) : null, P.padrao?.duck, P.padrao?.voz]); if (!novo && somVisto && r !== somVisto) { const [mu, duck, voz] = JSON.parse(r); G.som = { ...G.som, ...(mu ? { musica: mu } : {}), duck, ...(voz ? { voz } : {}) }; guardar(); } somVisto = r; }
 
 /* ---------- imagem: cor, luz, sombra e ambiente ---------- */
-const K_CENA = ['look', 'forcaCor', 'corNova', 'adj', 'luzPlano', 'luzForca', 'luzLado', 'luzDist', 'luzCamera', 'ambiente', 'luzStory'];
+const K_CENA = ['look', 'forcaCor', 'corNova', 'adj', 'luzPlano', 'luzForca', 'luzLado', 'luzDist', 'luzCamera', 'ambiente', 'luzStory', 'luzMovel', 'sala'];
 const K_COR = ['look', 'forcaCor', 'corNova', 'adj'];
-export const temCena = c => !!(c && (c.look || Object.values(c.adj || {}).some(v => v) || (c.luzPlano && c.luzPlano !== 'off') || c.ambiente || c.luzStory?.retrato));
+export const temCena = c => !!(c && (c.look || Object.values(c.adj || {}).some(v => v) || (c.luzPlano && c.luzPlano !== 'off') || c.ambiente || c.luzStory?.retrato || c.sala));
 export const vestirCena = (de, para, soCor) => { const ks = soCor ? K_COR : K_CENA; for (const k of ks) if (de[k] === undefined) { if (k !== 'adj' && k !== 'look') delete para[k]; } else para[k] = copia(de[k]); return para; };
 function notarCena(novo) { const c = P.clipes?.find(c => c.tipo !== 'ad' && !c.respiro); if (!c) return; const r = JSON.stringify(pega(c, K_CENA)); if (!novo && cenaVista && r !== cenaVista && temCena(c)) { (G.cenas ||= {})[P.id0 ||= Date.now().toString(36)] = { t: Date.now(), cena: JSON.parse(r) }; const ks = Object.keys(G.cenas).sort((a, b) => G.cenas[b].t - G.cenas[a].t); for (const k of ks.slice(3)) delete G.cenas[k]; guardar(); } cenaVista = r; }
 // A luz do último vídeo dele, para repetir com um toque. Não entra sozinha: cada gravação tem a sua luz.

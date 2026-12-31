@@ -1,6 +1,6 @@
 /* Media Studio. A imagem manda: tudo o que não é vídeo ocupa o mínimo e sai da frente quando ele está ajustando. */
 :root{--bg:#17181b;--topo:#1a1b1f;--vao:#08090a;--fg:#f1f2f4;--mudo:#969aa3;--fio:#ffffff1c;--perola:#eceef1;--tinta:#111215;--alto1:#2b2c32;--alto2:#202126;--r:14px;
- --faixa:max(8px,env(safe-area-inset-top,0px));--pe:max(10px,env(safe-area-inset-bottom,0px));--espectro:conic-gradient(from 20deg,#7fd8e8,#8f9bf5,#d58ce6,#f3a19b,#f1d489,#a8e2a4,#7fd8e8)}
+ --borrao:0px;--faixa:max(8px,calc(env(safe-area-inset-top,0px) + var(--borrao)));--pe:max(10px,env(safe-area-inset-bottom,0px));--espectro:conic-gradient(from 20deg,#7fd8e8,#8f9bf5,#d58ce6,#f3a19b,#f1d489,#a8e2a4,#7fd8e8)}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;background:var(--topo);color:var(--fg);font:400 15px/1.35 Figtree,-apple-system,system-ui,sans-serif;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-text-size-adjust:100%}
 input,textarea{-webkit-user-select:text;user-select:text}
@@ -11,10 +11,11 @@ svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.7;stroke
 h1,h2,p{margin:0}
 [hidden]{display:none!important}
 .tela{position:fixed;inset:0;display:flex;flex-direction:column;background:linear-gradient(#1b1c20,#1a1b1f) #1a1b1f}
-/* iPhone, app na Tela de Início. O sistema embaça o alto da página, menos quando encontra ali uma tarja lisa e fixa. E abre a
-   tela mais curta que o aparelho, na altura do relógio: por isso sobrava uma faixa vazia embaixo (defeito do iOS 26, WebKit 301108). */
+/* iPhone, app na Tela de Início. Com o ícone criado antes de 27/12 (barra de status transparente), o iOS 26 embaça os 34 px abaixo do
+   relógio, faça a página o que fizer, e trocar o ícone apaga os projetos. Por isso nada mora ali: os botões do editor foram para as laterais
+   da prévia. E a tela abria mais curta que o aparelho, na altura do relógio: sobrava uma faixa vazia embaixo (WebKit 301108). */
 #tarja{position:fixed;left:0;right:0;top:0;height:max(12px,env(safe-area-inset-top,0px));background:var(--topo);z-index:2147483000;display:none}
-@media (display-mode:standalone){#tarja{display:block}html{min-height:min(100lvh,calc(100% + env(safe-area-inset-top,0px)))}}
+@media (display-mode:standalone){:root{--borrao:min(34px,env(safe-area-inset-top,0px))}#tarja{display:block}html{min-height:min(100lvh,calc(100% + env(safe-area-inset-top,0px)))}}
 .alto{flex:none;display:flex;align-items:center;gap:4px;padding:var(--faixa) 10px 6px 12px;background:var(--topo);min-height:calc(var(--faixa) + 44px);position:relative;z-index:6}
 .vao{flex:1}
 .texto{min-height:38px;padding:0 9px;font-weight:500;font-size:15px;display:inline-flex;align-items:center;gap:4px;border-radius:10px;white-space:nowrap}
@@ -48,16 +49,23 @@ button:active,a:active{transform:scale(.975);transition:transform .08s}
 .partes>.on{background:linear-gradient(#33353c,#25262b);color:var(--fg);box-shadow:0 1px 0 #ffffff1f inset,0 2px 6px #0009}
 
 /* ---------- editor ---------- */
-#editor{--b:0px}
-#palco{flex:1 1 0;min-height:0;position:relative;overflow:visible;background:#0c0d0f;z-index:1;touch-action:none}
+#editor{background:#0c0d0f}body:has(#editor:not([hidden])) #tarja{background:#0c0d0f}
+/* Voltar, desfazer, refazer e exportar: em volta da imagem, fora dela. Em pé (.lado), uma coluna de cada lado; senão, uma linha. */
+#editor>.alto{position:absolute;left:0;right:0;top:var(--faixa);padding:2px 8px 0;min-height:0;background:none;align-items:flex-start;pointer-events:none;z-index:6;gap:2px}
+#editor>.alto>*{pointer-events:auto}#editor>.alto>.vao{pointer-events:none}
+#editor>.alto .so-icone{width:42px;height:42px}#editor>.alto .perola{margin-top:3px;padding:0 13px;font-size:14px}
+#editor.lado>.alto{padding:2px 5px 0}#editor.lado #desfazer{position:absolute;left:5px;top:50px}#editor.lado #refazer{position:absolute;left:5px;top:94px}
+#editor.lado>.alto .perola{padding:0 8px;font-size:13px;max-width:74px;min-height:34px}
+#palco{flex:1 1 0;min-height:0;margin-top:var(--faixa);position:relative;overflow:visible;background:#0c0d0f;z-index:1;touch-action:none}
 #molde{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform;touch-action:none}
 #tela{display:block;width:100%;height:100%;border-radius:10px;background:#000;touch-action:none}
 .anda #molde{transition:transform .22s cubic-bezier(.3,.8,.3,1),width .22s cubic-bezier(.3,.8,.3,1),height .22s cubic-bezier(.3,.8,.3,1)}
-#moldura{position:absolute;left:0;top:0;pointer-events:none;border:1.5px solid #fff;border-radius:7px;box-shadow:0 0 0 1px #0005,0 0 0 1px #0004 inset;z-index:2}
+#moldura{position:absolute;left:0;top:0;pointer-events:none;border:1.5px solid #fff;border-radius:7px;box-shadow:0 0 0 1px #0005,0 0 0 1px #0004 inset;z-index:2;transition:border-color .3s,box-shadow .3s}
+#moldura.quieta{border-color:#0000;box-shadow:none}#moldura i{transition:opacity .3s}#moldura.quieta i{opacity:.45}
 #moldura i{position:absolute;width:11px;height:11px;border-radius:50%;background:#fff;box-shadow:0 1px 4px #000a}
 #moldura [data-a=tl]{left:-6.5px;top:-6.5px}#moldura [data-a=tr]{right:-6.5px;top:-6.5px}#moldura [data-a=bl]{left:-6.5px;bottom:-6.5px}#moldura [data-a=br]{right:-6.5px;bottom:-6.5px}
 #moldura.legenda{border-style:solid;border-color:#ffffffb8}#moldura.legenda i{display:none}
-#soltarSel{position:absolute;right:10px;top:10px;min-height:34px;padding:0 13px;border-radius:17px;background:#17181bd9;font-weight:500;font-size:14px;z-index:3;box-shadow:0 0 0 .5px var(--fio)}
+#soltarSel{position:absolute;right:8px;top:48px;min-height:34px;padding:0 13px;border-radius:17px;background:#17181bd9;font-weight:500;font-size:14px;z-index:3;box-shadow:0 0 0 .5px var(--fio)}
 #tempo{flex:none;height:40px;display:flex;align-items:center;gap:8px;padding:0 6px 0 8px;background:var(--topo);position:relative;z-index:2}
 #tocar{width:44px;height:38px;display:grid;place-items:center}#tocar svg{width:25px;height:25px;fill:currentColor;stroke-width:1.2}
 #relogio{font-size:13px;color:var(--mudo);font-variant-numeric:tabular-nums;white-space:nowrap}#relogio b{color:var(--fg);font-weight:500}
@@ -103,8 +111,8 @@ button:active,a:active{transform:scale(.975);transition:transform .08s}
 .cores button{width:34px;height:34px;border-radius:50%;flex:none;box-shadow:0 0 0 1px #ffffff38 inset}.cores .on{box-shadow:0 0 0 2px #17181b,0 0 0 4px #fff}
 .cores label{width:34px;height:34px;border-radius:50%;flex:none;background:var(--espectro);position:relative;overflow:hidden}.cores input{position:absolute;inset:-8px;opacity:0;width:60px;height:60px}
 .looks{display:flex;gap:8px;overflow-x:auto;padding:2px 12px;scrollbar-width:none;flex:none}.looks::-webkit-scrollbar{display:none}
-.looks button{flex:none;width:60px;font-size:11.5px;line-height:1.12;color:var(--mudo);display:grid;gap:4px;justify-items:center;align-content:start;text-align:center}
-.looks canvas{width:56px;height:72px;border-radius:10px;background:#000;display:block}.looks .on{color:#fff}.looks .on canvas{box-shadow:0 0 0 2px #17181b,0 0 0 3.5px #fff}
+.looks button{flex:none;width:72px;font-size:11.5px;line-height:1.12;color:var(--mudo);display:grid;gap:4px;justify-items:center;align-content:start;text-align:center}
+.looks canvas{width:68px;height:86px;border-radius:10px;background:#000;display:block}.looks .on{color:#fff}.looks .on canvas{box-shadow:0 0 0 2px #17181b,0 0 0 3.5px #fff}
 .fonte{flex:none;min-height:46px;padding:0 15px;border-radius:12px;background:#26272c;font-size:19px;white-space:nowrap;box-shadow:0 0 0 .5px #ffffff12}.fonte.on{background:var(--perola);color:var(--tinta)}
 .nota{color:var(--mudo);font-size:13.5px;padding:0 14px;line-height:1.35}
 .linha2{display:flex;gap:8px;padding:0 12px}.linha2>*{flex:1}
@@ -120,7 +128,6 @@ button:active,a:active{transform:scale(.975);transition:transform .08s}
 .sug{display:flex;gap:7px;padding:0 12px;overflow-x:auto;scrollbar-width:none;flex:none}
 .digitando #doca,.digitando #tempo,.digitando #linha,.digitando #editor .alto{display:none}
 .digitando #bandeja{border-top:0;min-height:0;max-height:none;padding-bottom:8px}
-.digitando #palco{padding-top:var(--faixa)}
 .digitando .some-digitando{display:none!important}
 .lista-frases{display:grid;gap:1px;overflow:auto;-webkit-overflow-scrolling:touch}
 .lista-frases button{display:flex;gap:12px;text-align:left;padding:12px 4px;border-bottom:.5px solid #ffffff10;align-items:baseline;font-size:16px}
@@ -197,5 +204,4 @@ dialog::backdrop{background:#0009}
 .tipos.dois{grid-template-columns:1fr 1fr}.tipos.dois button{display:block;min-height:46px;padding:10px 13px;font-weight:500}
 .saidaFoto{max-width:100%;max-height:44vh;margin:0 auto;border-radius:14px;display:block;min-height:120px;background:#0c0d0f}
 .resumo.aviso{color:#ffb0c0;display:grid;gap:6px}.link{text-decoration:underline;text-underline-offset:3px;color:#fff;padding:6px 2px}
-.foto .digitando #palco,.foto.digitando #palco{padding-top:var(--faixa)}
 .linha2 .perola{border-radius:14px}

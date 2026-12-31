@@ -45,7 +45,14 @@ function tirarDaPausa(env) {
 }
 // Pausas saem pelo som, sem depender de texto nenhum. Erros de fala precisam da legenda, que diz o que foi repetido.
 export async function cortarFala({ erros = true } = {}) {
-  progresso(erros ? 'Cortando pausas e erros' : 'Cortando pausas', 'Vendo onde a fala para', .3); try { const env = await envelopeSeguro(); if (P.palavras.length) tirarDaPausa(env); const r = limparFalaAgora(env, { comErros: erros && !!P.palavras.length }); progresso(); return r; } finally { progresso(); }
+  progresso(erros ? 'Cortando pausas e erros' : 'Cortando pausas', 'Vendo onde a fala para', .3); try { const env = await envelopeSeguro(); if (P.palavras.length) tirarDaPausa(env); const r = limparFalaAgora(env, { comErros: erros && !!P.palavras.length }); const n = await apararPontas(); if (n) { r.pausas = (r.pausas || 0) + n; commit(); } progresso(); return r; } finally { progresso(); }
+}
+// Ligar e desligar a câmera não é cena: antes da primeira palavra ficam 0,25 s e depois da última, 0,55 s (31/12: sobrava ele andando até o celular).
+async function apararPontas() {
+  let n = 0; const voz = async c => { const m = M[c.media]; if (!m || ehAD(c) || c.respiro || c.vol <= 0) return null; const V = await mapaDeVoz(m).catch(() => null); return V ? V.trechos.filter(([a, b]) => Math.min(b, c.fim) - Math.max(a, c.ini) > .12) : null; };
+  for (const fim of [true, false]) for (let k = 0; k < 4 && P.clipes.length; k++) { const c = fim ? P.clipes.at(-1) : P.clipes[0], viz = fim ? P.clipes.at(-2) : P.clipes[1], T = await voz(c); if (!T) break; if (!T.length) { if (!viz || viz.media !== c.media) break; P.clipes.splice(P.clipes.indexOf(c), 1); n++; continue; }
+    const x = fim ? Math.min(c.fim, T.at(-1)[1] + .55 * c.vel) : Math.max(c.ini, T[0][0] - .25 * c.vel); if (Math.abs(x - (fim ? c.fim : c.ini)) > .3) { c[fim ? 'fim' : 'ini'] = x; n++; } break; }
+  return n;
 }
 export async function temVoz() { let s = 0; for (const m of midiasComFala()) s += ((await mapaDeVoz(m).catch(() => null))?.trechos || []).reduce((q, [a, b]) => q + b - a, 0); return s > 1; }
 export const contarCortes = r => { const L = []; if (r?.pausas) L.push(r.pausas + (r.pausas > 1 ? ' pausas cortadas' : ' pausa cortada')); if (r?.erros) L.push(r.erros + (r.erros > 1 ? ' erros de fala cortados' : ' erro de fala cortado')); return L.join(' e '); };
@@ -55,11 +62,14 @@ export async function destacarPalavras() { // escolhe as palavras fortes e o lug
   st.cancelar = false; await copiaPronta('Palavras em destaque'); if (st.cancelar) { progresso(); return 0; } st.montando = true; st.cancelar = false; try { P.story ||= { kwEstilo: 'cena', kwMax: -1 }; diario('ler a cena'); progresso('Palavras em destaque', 'Vendo a luz e o espaço de cada take', .5); await posicionarStory(); if (st.cancelar) return 0; const n = aplicarPalavrasChave(); commit(); return n; }
   finally { st.montando = false; diario(null); progresso(); }
 }
+// 1,1x em todos os takes com fala que ainda estão na velocidade normal. A legenda acompanha no commit.
+function acelerar(v = 1.1) { for (const c of P.clipes) if (c.tipo !== 'ad' && !c.respiro && c.vol > 0 && (c.vel || 1) === 1) c.vel = v; commit(); }
 // Vídeo falado do começo ao fim, com o que ele deixou ligado na entrada.
-export async function montarFalado({ legenda = true, cortar = true, destacar = true, zoom = false } = {}) {
-  let r = null, c = null, n = 0; P.preparo = { legenda, cortar, destacar, zoom };
-  if (legenda || cortar || destacar || zoom) { r = await legendar({ titulo: 'Preparando o vídeo' }); if (!r) { c = cortar && !st.cancelar && await temVoz() ? await cortarFala({ erros: false }).catch(() => null) : null; delete P.preparo; commit(); irPara(0); ui.tudo?.(); prepararImagens(); return c ? { palavras: 0, faltas: 0, destaques: 0, cortes: c } : null; } }
+export async function montarFalado({ legenda = true, cortar = true, destacar = true, zoom = false, rapida = false } = {}) {
+  let r = null, c = null, n = 0; P.preparo = { legenda, cortar, destacar, zoom, rapida };
+  if (legenda || cortar || destacar || zoom) { r = await legendar({ titulo: 'Preparando o vídeo' }); if (!r) { c = cortar && !st.cancelar && await temVoz() ? await cortarFala({ erros: false }).catch(() => null) : null; if (rapida && !st.cancelar) acelerar(); delete P.preparo; commit(); irPara(0); ui.tudo?.(); prepararImagens(); return c ? { palavras: 0, faltas: 0, destaques: 0, cortes: c } : null; } }
   if (r && cortar) c = await cortarFala().catch(e => { reg('corte de pausas falhou: ' + e.message); return null; });
+  if (rapida) acelerar();
   if (r && destacar) n = await destacarPalavras().catch(e => { reg('destaques falharam: ' + e.message); return 0; });
   if (r && zoom) PD.gerarRitmo(P, layout(), total(), pesoKW);
   if (r && !legenda) { P.leg.fora = true; commit(); } delete P.preparo; commit(); irPara(0); ui.tudo?.(); salvarAgora().catch(() => {}); prepararImagens(); return { ...r, cortes: c, destaques: n };

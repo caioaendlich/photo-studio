@@ -24,7 +24,7 @@ export function tomDaVoz(x, sr) {
   let D = K[0]?.map(c => c.v) || []; const T = []; for (let h = 1; h < N; h++) { const t = [], n = K[h].map((c, i) => { let m = -Infinity, q = 0; K[h - 1].forEach((b, k) => { const v = D[k] - (!b.f !== !c.f ? .14 : b.f ? .35 * Math.abs(Math.log2(b.f / c.f)) : 0); if (v > m) { m = v; q = k; } }); t[i] = q; return m + c.v; }); T.push(t); D = n; }
   for (let h = N - 1, k = D.indexOf(Math.max(...D)); h >= 0; h--) { F[h] = K[h][k]?.f || 0; if (h) k = T[h - 1][k]; }
   // contorno liso: é ele que manda na distância entre os ciclos novos, e não o tremido da medida
-  const R = new Float32Array(N); for (let h = 0; h < N; h++) { if (!F[h]) continue; const v = []; for (let k = -3; k <= 3; k++) { const g = h + k; if (g >= 0 && g < N && F[g] && Math.abs(F[g] / F[h] - 1) < .3) v.push(F[g]); } const o = [...v].sort((a, b) => a - b), md = o[o.length >> 1]; let s = 0, p = 0; for (const y of v) { const w = Math.abs(y / md - 1) < .08 ? 1 : .1; s += y * w; p += w; } R[h] = s / p; }
+  const R = new Float32Array(N); for (let h = 0; h < N; h++) { if (!F[h]) continue; const v = []; for (let k = -2; k <= 2; k++) { const g = h + k; if (g >= 0 && g < N && F[g] && Math.abs(F[g] / F[h] - 1) < .3) v.push(F[g]); } const o = [...v].sort((a, b) => a - b), md = o[o.length >> 1]; let s = 0, p = 0; for (const y of v) { const w = Math.abs(y / md - 1) < .08 ? 1 : .1; s += y * w; p += w; } R[h] = s / p; }
   return R;
 }
 // Uma marca por ciclo da voz, sempre no mesmo ponto da onda. Fora da voz não há marca.

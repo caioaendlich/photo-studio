@@ -3,6 +3,7 @@ import { st, clamp } from '../motor/estado.js';
 import { ui } from '../motor/ganchos.js';
 export const $ = id => document.getElementById(id);
 const IC = {
+  desfaz: '<path d="M8.500 5L4 9.500 8.500 14"/><path d="M4 9.500h10a5.500 5.500 0 0 1 0 11H9"/>', refaz: '<path d="M15.500 5L20 9.500 15.500 14"/><path d="M20 9.500H10a5.500 5.500 0 0 0 0 11h5"/>',
   tocar: '<path d="M8 5.2v13.6L19 12z"/>', pausa: '<rect x="6.5" y="5" width="3.6" height="14" rx="1"/><rect x="13.9" y="5" width="3.6" height="14" rx="1"/>', volta: '<path d="M15 5l-7 7 7 7"/>', ant: '<path d="M14.5 6l-6 6 6 6"/>', prox: '<path d="M9.5 6l6 6-6 6"/>', fecha: '<path d="M6 6l12 12M18 6L6 18"/>', ok: '<path d="M5 12.5l4.6 4.6L19 7.5"/>',
   pontos: '<circle cx="5.5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="18.5" cy="12" r="1.2"/>', mais: '<path d="M12 5v14M5 12h14"/>', lupa: '<circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5M8 10.5h5M10.5 8v5"/>',
   video: '<rect x="3" y="5.5" width="18" height="13" rx="3"/><path d="M10.3 9.4v5.2l4.3-2.6z"/>', legenda: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M7 14.6h4M13.5 14.6H17M7 11h6.5M16 11h1"/>', texto: '<path d="M5 7.5V5h14v2.5M12 5v14M9 19h6"/>', visual: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6L7 7M17 17l1.4 1.4M18.4 5.6L17 7M7 17l-1.4 1.4"/>', som: '<path d="M9 18V6l10-2v12"/><circle cx="6.4" cy="18" r="2.6"/><circle cx="16.4" cy="16" r="2.6"/>',
@@ -14,6 +15,13 @@ const IC = {
 export const ic = n => `<svg viewBox="0 0 24 24" aria-hidden="true">${IC[n] || ''}</svg>`;
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export function el(tag, props = {}, ...filhos) { const e = document.createElement(tag); for (const k in props) { const v = props[k]; if (v == null || v === false) continue; if (k === 'html') e.innerHTML = v; else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else if (k in e && k !== 'list') e[k] = v; else e.setAttribute(k, v); } e.append(...filhos.flat().filter(x => x != null && x !== false)); return e; }
+
+/* ---------- lugar da prévia ---------- */
+// Os botões do alto moram nas laterais pretas do vídeo em pé. Quando a imagem é larga e não sobra lateral, eles ganham uma linha só deles.
+export function assentar(cw, ch, w, h) {
+  const m = 8, lado = 81, ed = $('editor'), A = Math.min((cw - 2 * lado) / w, (ch - 2 - m) / h), B = Math.min((cw - 2 * m) / w, (ch - 48 - m) / h), cabe = A >= B, k = cabe ? A : B, y = cabe ? 2 : 48;
+  ed.classList.toggle('lado', cabe); return { k, x: (cw - w * k) / 2, y: y + Math.max(0, (ch - y - m - h * k) / 2) };
+}
 
 /* ---------- escolhas ---------- */
 export const botoes = (lista, grade) => el('div', { className: grade ? 'grade' : 'bts' }, lista.filter(Boolean).map(b => el('button', { html: ic(b.ic) + `<span>${esc(b.n)}</span>`, disabled: b.off, className: b.on ? 'on' : '', onclick: b.f })));
@@ -52,7 +60,7 @@ export function regua(itens, { ativo = 0, aoSoltar, semChips } = {}) {
 
 /* ---------- folhas, avisos e espera ---------- */
 let aoFechar = null;   // quem abriu a folha fica sabendo na hora em que ela fecha, sem depender do aviso atrasado do navegador
-export function folha(...filhos) { const d = $('folha'); aoFechar = null; d.replaceChildren(...filhos.flat().filter(Boolean)); d.classList.remove('saida'); if (!d.open) d.showModal(); d.scrollTop = 0; return d; }
+export function folha(...filhos) { const d = $('folha'); aoFechar = null; d.replaceChildren(...filhos.flat().filter(Boolean)); d.classList.remove('saida'); if (!d.open) { d.tabIndex = -1; d.showModal(); d.focus({ preventScroll: true }); } d.scrollTop = 0; return d; }
 export const fechaFolha = () => { const d = $('folha'), f = aoFechar; aoFechar = null; delete d.dataset.presa; if (d.open) d.close(); f?.(); };
 // Com o teclado aberto, a folha sobe junto: o campo e o botão continuam à vista.
 { const v = window.visualViewport, d = $('folha'), sobe = () => { const k = d.open ? Math.max(0, innerHeight - v.height - v.offsetTop) : 0; d.style.bottom = k > 60 ? k + 'px' : ''; d.style.maxHeight = k > 60 ? v.height - 24 + 'px' : ''; }; v?.addEventListener('resize', sobe); v?.addEventListener('scroll', sobe); }

@@ -119,6 +119,28 @@ function textoEmPlano(tx,t,i,mask,volume=null) {
   fgG.drawImage(mask,0,0,w,h); fgG.restore();
   ctx.drawImage(fgC,0,0,W,H);
 }
+// Segunda leitura, de perto, da cabeça e dos ombros. O modelo enxerga o quadro inteiro espremido em 256 pontos: de corpo inteiro a
+// cabeça virava um borrão e a planta atrás do cabelo entrava como se fosse dele (31/12/2026). De perto o contorno sai limpo.
+const pertoC = document.createElement('canvas'), pertoG = pertoC.getContext('2d'), alfaC = document.createElement('canvas'), alfaG = alfaC.getContext('2d'), juntaC = document.createElement('canvas'), juntaG = juntaC.getContext('2d'); let custoPerto = 0, semPerto = 0;
+function lugarDoTronco(f, w, h) { // topo da pessoa, centro e largura dos ombros, em frações
+  let topo = -1, x0 = 0, x1 = 0, sx = 0, n = 0; for (let j = 0; j < h; j++) { let a = -1, b = -1; const L = j * w; for (let i = 0; i < w; i++) if (f[L + i] > .55) { if (a < 0) a = i; b = i; } if (a < 0 || b - a < w * .03) continue; if (topo < 0) { topo = j; x0 = a; x1 = b; } if (j > topo + h * .3) break; x0 = Math.min(x0, a); x1 = Math.max(x1, b); sx += (a + b) / 2; n++; }
+  return topo < 0 ? null : { y: topo / h, x: sx / n / w, l: (x1 - x0) / w };
+}
+function refinar(fonte, q, exportando) {
+  if (!exportando && st.tocando && custoPerto > 11 && semPerto++ % 90) return;   // aparelho lento: na prévia tocando fica só a leitura geral; parado e na exportação, sempre as duas
+  const t0 = performance.now(), fw = fonte.width, fh = fonte.height; let lado = Math.min(fw, fh, Math.max(fw * .5, q.l * fw * 2.1)); if (!(lado > 40)) return; const x = clamp(q.x * fw - lado / 2, 0, fw - lado), y = clamp(q.y * fh - lado * .13, 0, fh - lado);
+  if (lado > fh * .93) return; pertoC.width = pertoC.height = 256; pertoG.drawImage(fonte, x, y, lado, lado, 0, 0, 256, 256); let ok = false;
+  seg.segment(pertoC, r => { const m = r.confidenceMasks?.[0]; if (!m) return; const f = m.getAsFloat32Array(), w = m.width, h = m.height; if (alfaC.width !== w || alfaC.height !== h) { alfaC.width = w; alfaC.height = h; } const id = alfaG.createImageData(w, h), d = id.data; let s = 0; for (let i = 0; i < f.length; i++) { const a = clamp((f[i] - .3) / .4, 0, 1); s += a; d[i * 4 + 3] = a * 255; } if (s < w * h * .03) return; alfaG.putImageData(id, 0, 0); ok = true; });
+  custoPerto += (performance.now() - t0 - custoPerto) * .12; if (!ok) return;
+  // As duas leituras se encontram numa emenda macia. Borda que coincide com a borda do quadro não precisa de emenda.
+  const W2 = Math.min(432, Math.max(mascC.width, 384)), H2 = Math.round(W2 * mascC.height / mascC.width), k = W2 / fw, X = x * k, Y = y * k * (H2 / (fh * k)), L = lado * k, A = lado * H2 / fh, e = .12;
+  const janela = alvo => { alvo.save(); alvo.globalCompositeOperation = 'destination-in'; for (const [gx, de, ate] of [[0, x <= 1, x + lado >= fw - 1], [1, y <= 1, y + lado >= fh - 1]]) { const g = gx ? alvo.createLinearGradient(0, Y, 0, Y + A) : alvo.createLinearGradient(X, 0, X + L, 0); g.addColorStop(0, de ? '#000' : 'transparent'); g.addColorStop(e, '#000'); g.addColorStop(1 - e, '#000'); g.addColorStop(1, ate ? '#000' : 'transparent'); alvo.fillStyle = g; alvo.fillRect(X, Y, L, A); } alvo.restore(); };
+  for (const c of [juntaC, somaC]) if (c.width !== W2 || c.height !== H2) { c.width = W2; c.height = H2; } juntaG.clearRect(0, 0, W2, H2); somaG.clearRect(0, 0, W2, H2);
+  juntaG.imageSmoothingQuality = 'high'; juntaG.drawImage(mascC, 0, 0, W2, H2); somaG.fillStyle = '#000'; somaG.fillRect(X, Y, L, A); janela(somaG); juntaG.globalCompositeOperation = 'destination-out'; juntaG.drawImage(somaC, 0, 0); juntaG.globalCompositeOperation = 'source-over';
+  somaG.clearRect(0, 0, W2, H2); somaG.imageSmoothingQuality = 'high'; somaG.drawImage(alfaC, X, Y, L, A); janela(somaG); juntaG.globalCompositeOperation = 'lighter'; juntaG.drawImage(somaC, 0, 0); juntaG.globalCompositeOperation = 'source-over';
+  mascC.width = W2; mascC.height = H2; mascG.drawImage(juntaC, 0, 0);
+}
+const somaC = document.createElement('canvas'), somaG = somaC.getContext('2d');
 function mascaraDe(fonte, sw, sh, exportando) { // máscara da pessoa (alfa) a partir de um quadro
   if (!seg) return null; if (segIn.width !== sw || segIn.height !== sh) { segIn.width = sw; segIn.height = sh; }
   segG.drawImage(fonte, 0, 0, sw, sh);
@@ -134,11 +156,11 @@ function mascaraDe(fonte, sw, sh, exportando) { // máscara da pessoa (alfa) a p
       if (i === anterior.length) return mascC;
     }
   }
-  quadroRecortado = null;
+  quadroRecortado = null; let aperto = null;
   try { seg.segment(segIn, r => { const m = r.confidenceMasks?.[0]; if (!m) return; const f = m.getAsFloat32Array(), w = m.width, h = m.height;
       if (mascC.width !== w || mascC.height !== h) { mascC.width = w; mascC.height = h; }
       const id = mascG.createImageData(w, h), d = id.data; for (let i = 0; i < f.length; i++) d[i * 4 + 3] = clamp((f[i] - .3) / .4, 0, 1) * 255;
-      mascG.putImageData(id, 0, 0); ok = true; }); }
+      mascG.putImageData(id, 0, 0); ok = true; if (w * h < 7e5) aperto = f && lugarDoTronco(f, w, h); }); if (ok && aperto) refinar(fonte, aperto, exportando); }
   catch (e) { console.warn('recorte', e); }
   if (ok) quadroRecortado = atual;
   return ok ? mascC : null;

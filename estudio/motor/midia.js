@@ -126,7 +126,7 @@ function emprestar(c) {
 }
 function videoDe(c) {
   let v = V[c.id] || (st.exportando ? null : emprestar(c));
-  if (!v) { v = document.createElement('video'); v.playsInline = true; v.setAttribute('playsinline', ''); v.muted = true; v.preload = 'auto';
+  if (!v) { v = document.createElement('video'); v.preservesPitch = v.webkitPreservesPitch = true; v.playsInline = true; v.setAttribute('playsinline', ''); v.muted = true; v.preload = 'auto';
     v.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover'; v.src = M[c.media].prox || M[c.media].url; v._m = c.media; caixaVideos.appendChild(v); v.load(); v.onseeked = chegouQuadro;
     v.addEventListener('loadeddata', () => {
       // Na exportação o relógio pertence ao codificador. A agulha da prévia

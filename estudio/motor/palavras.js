@@ -5,7 +5,7 @@ import { abrirVideo, seekV } from './midia.js';
 import { seg, segmentador, mascaraDe, rosto, detectorRosto, corDePele } from './recorte.js';
 import { pedirDesenho } from './cena.js';
 import { status, reg, commit, atualizarTudo } from './ganchos.js';
-import { duvidaFala } from './vocabulario.js';
+import { duvidaFala } from './vocabulario.js'; import { candidatosGerais } from './enfase.js';
 import { MODELOS, letraDe, mudei } from '../padroes.js';
 
 // Kit editorial do Video Studio (padroes/kit.json) como estilos de texto comuns: o texto continua texto, editável (Caio, 03/12/2026)
@@ -60,7 +60,7 @@ function pesoKW(ws, i) { // hierarquia, não proibição (regra de Caio 12/11): 
 // e ajusta zoom e posição para o foco cair no ponto da regra, sem faixa vazia e sem cortar a pessoa.
 async function composicaoClipe(o, regra) {
   const m = M[o.media]; if (!m) return; status('Encaixando na regra…', false, 0);
-  let v; try { v = await abrirVideo(m.url, m.nome); } catch { return status('Não consegui abrir o take.', true); }
+  let v; try { v = await abrirVideo(m.prox || m.url, m.nome); } catch { return status('Não consegui abrir o take.', true); }
   const fim = o.fim ?? (o.ini + (o.ate - o.de) * (o.vel || 1)); await seekV(v, o.ini + Math.max(0, fim - o.ini) / 2);
   const vw = v.videoWidth, vh = v.videoHeight; if (!vw) return status('Não consegui ler o quadro do take.', true);
   const k = 384 / Math.max(vw, vh), cw = Math.round(vw * k), ch = Math.round(vh * k), cv = document.createElement('canvas'); cv.width = cw; cv.height = ch; cv.getContext('2d').drawImage(v, 0, 0, cw, ch);
@@ -124,9 +124,9 @@ function encaixeStory(amostras, yManual) {
     return opcoes.reduce((a,b)=>custo(b)<custo(a)?b:a);
   }
   const legY=yManual ?? melhor([.70,.63,.76,.57,.34],y=>R[y].frente+2*Math.abs(y-.7)+
-    (amostras.some(a=>a.pose?.slice(0,11).some(p=>p&&Math.abs(p.y-y)<.082))?10:0));
+    (amostras.some(a=>naCara(a,y,.035))?10:0));
   const livres=opcoes=>opcoes.filter(y=>Math.abs(y-legY)>.125);
-  const riscoRosto=y=>amostras.some(a=>a.pose?.slice(0,11).some(p=>p&&p.x>.04&&p.x<.96&&Math.abs(p.y-y)<.097))?10:0;
+  const riscoRosto=y=>amostras.some(a=>naCara(a,y))?10:0;
   const kwY=melhor(livres([.23,.28,.34,.45,.57]),y=>R[y].frente+Math.abs(y-.23)*.8+riscoRosto(y));
   const topo=livres([.21,.23,.28,.34]);
   const kwCena=topo.length?melhor(topo,y=>R[y].fundo+Math.abs(y-.21)*1.3+riscoRosto(y)):null;
@@ -156,6 +156,20 @@ async function posturaStory(){
     return await PoseLandmarker.createFromOptions(fs,{baseOptions:{modelAssetBuffer:new Uint8Array(await r.arrayBuffer()),delegate:'CPU'},runningMode:'IMAGE',numPoses:1});
   }catch {reg('Story: usando faixas sem pontos do corpo');return null}
 }
+// Onde está o rosto, com o detector que já vem no app (funciona sem internet). A caixa vai da testa ao queixo.
+const caraC=document.createElement('canvas');
+function acharCara(v,desenha,w,h,alfa) {
+  if(!rosto)return null; const L=384, g=caraC.getContext('2d',{willReadFrequently:true}), tenta=(x0,y0,lw,lh)=>{ // recorte em frações do quadro
+    caraC.width=L;caraC.height=Math.round(L*(lh*h)/(lw*w)); const k=L/(lw*w); g.save();g.scale(k,k);g.translate(-x0*w,-y0*h);desenha(g);g.restore();
+    const F=rosto.detect(caraC).faceLandmarks||[]; if(!F.length)return null;
+    const cx=F.map(ps=>{const X=ps.map(p=>x0+p.x*lw),Y=ps.map(p=>y0+p.y*lh);return [Math.min(...X),Math.min(...Y),Math.max(...X),Math.max(...Y)]}); return cx.sort((a,b)=>(b[2]-b[0])*(b[3]-b[1])-(a[2]-a[0])*(a[3]-a[1]))[0]; };
+  try{ let r=tenta(0,0,1,1); if(r)return r;
+    if(alfa){ let y=0,x=0,n=0; for(let j=0;j<h&&!n;j++){let s=0,q=0;for(let i=0;i<w;i++)if(alfa[(j*w+i)*4+3]>140){s+=i;q++}if(q>w*.03){y=j/h;x=s/q/w;n=1}}
+      if(n){const lw=.5,lh=lw*w/h*1.2;r=tenta(Math.min(1-lw,Math.max(0,x-lw/2)),Math.min(1-lh,Math.max(0,y-.04)),lw,lh);if(r)return r} }
+    return tenta(.2,.12,.6,.42);
+  }catch{return null}
+}
+const naCara=(a,y,folga=.045)=>a.cara?a.cara[2]>.04&&a.cara[0]<.96&&y>a.cara[1]-folga&&y<a.cara[3]+folga:!!a.pose?.slice(0,11).some(p=>p&&p.x>.04&&p.x<.96&&Math.abs(p.y-y)<.097);
 async function analisarClipe(c, usarMascara, postura, broll=false) {
   const m=M[c.media], amostras=[];
   if (!m?.url) return amostras;
@@ -169,18 +183,21 @@ async function analisarClipe(c, usarMascara, postura, broll=false) {
     if(!vw||!vh) return amostras;
     const s=(c.modo==='ajustar'?Math.min:Math.max)(w/vw,h/vh)*(c.zoom||1);
     const n=broll==='busca'?Math.min(22,Math.max(6,Math.ceil(durC(c)*5))):broll?Math.min(40,Math.max(6,Math.ceil(durC(c)*7))):postura?Math.min(36,Math.max(3,Math.ceil((c.fim-c.ini)*3))):c.fim-c.ini<1?2:c.fim-c.ini<6?5:7;
+    const passoCara=Math.max(1,Math.ceil(n/8));
     for(let j=0;j<n&&!st.cancelar;j++) {
       await seekV(v,c.ini+(c.fim-c.ini)*(j+.5)/n);
-      g.fillStyle='#000'; g.fillRect(0,0,w,h); g.save();
-      g.translate((.5+(c.x||0))*w,(.5+(c.y||0))*h);
-      g.rotate((c.rot||0)*Math.PI/180);
-      g.drawImage(v,-vw*s/2,-vh*s/2,vw*s,vh*s); g.restore();
+      const desenha=g=>{g.fillStyle='#000'; g.fillRect(0,0,w,h); g.save();
+        g.translate((.5+(c.x||0))*w,(.5+(c.y||0))*h);
+        g.rotate((c.rot||0)*Math.PI/180);
+        g.drawImage(v,-vw*s/2,-vh*s/2,vw*s,vh*s); g.restore();};
+      desenha(g);
       const d=g.getImageData(0,0,w,h).data;
       const mk=usarMascara && mascaraDe(cv,w,h,true);
       if(mk) {mg.clearRect(0,0,w,h);mg.drawImage(mk,0,0,w,h);}
       const alfa=mk?mg.getImageData(0,0,w,h).data:null;
       const leitura=medirFaixasStory(d,w,h,anterior,alfa);
       amostras.push(leitura);
+      if(!broll){const antes=amostras[j-1]?.cara;leitura.cara=j%passoCara&&antes?antes:acharCara(v,desenha,w,h,alfa);}
       if(broll){
         leitura.lum=ALTURAS_STORY.reduce((s,y)=>s+leitura[y].luz,0)/ALTURAS_STORY.length;
         leitura.agitacao=ALTURAS_STORY.reduce((s,y)=>s+leitura[y].movimento,0)/ALTURAS_STORY.length;
@@ -225,6 +242,7 @@ async function posicionarStory() {
     usarMascara=!!(seg||await segmentador());
   }
   const postura=usarMascara&&!st.cancelar&&P.clipes.some(c=>!ehAD(c))?await posturaStory():null;
+  if(!rosto&&!st.cancelar)await detectorRosto();
   try{
   // Uma gravação cortada em vários takes tem uma altura só de legenda: antes cada pedaço escolhia a sua e o texto pulava no corte.
   const lidos=new Map(),altura=new Map();
@@ -399,12 +417,22 @@ function vaoStory(amostras,y){
   if(!n)return;
   return dir-esq<.18?null:{x:(dir+esq)/2,larg:dir-esq,gestos};
 }
+// Quando nenhum lugar é ideal, o melhor dos possíveis: longe da legenda, nunca em cima do rosto, de preferência no alto.
+// Antes a palavra simplesmente não aparecia (Caio, 31/12/2026: "não detectou nenhuma oportunidade em nenhum momento").
+function lugarPossivel(trecho,legY){
+  const media=(y,k)=>trecho.length?trecho.reduce((s,a)=>s+(a[y]?.[k]??0),0)/trecho.length:0;
+  const sabe=trecho.some(a=>a.cara||a.pose?.length), cara=y=>trecho.some(a=>naCara(a,y,.05));
+  const op=ALTURAS_STORY.filter(y=>Math.abs(y-legY)>.105&&y<=.76&&!cara(y)).map(y=>({y,custo:4*media(y,'pele')+1.2*media(y,'claro')+1.6*media(y,'bordas')+.5*media(y,'movimento')+.6*Math.abs(y-.21)}));
+  // Sem os pontos do corpo não dá para garantir onde está o rosto: a pele em quantidade veta a faixa.
+  const vale=op.filter(o=>sabe||media(o.y,'pele')<.22).sort((a,b)=>a.custo-b.custo)[0];
+  return vale&&{plano:'livre',atras:false,x:.5,y:vale.y,nota:0};
+}
 function lugarStory(trecho,mapa,legY,mascara,letras,preferencia){
   const livre=y=>Math.abs(y-legY)>.125;
   const max=(y,k)=>Math.max(0,...trecho.map(a=>a[y]?.[k]??0));
   const costas=mascara&&!mapa.kwTopoOcupado;
   const y=Math.max(.21,mapa.kwCena??.21);
-  const rosto=h=>trecho.some(a=>a.pose?.slice(0,11).some(p=>p&&Math.abs(p.y-h)<.097&&p.x>.04&&p.x<.96));
+  const rosto=h=>trecho.some(a=>naCara(a,h));
   const op=[];
   if(costas&&livre(y)&&!rosto(y)&&max(y,'pessoa')<=(letras<6?.09:.21))
     op.push({plano:'fundo',atras:true,x:.5,y,nota:3-max(y,'movimento')});
@@ -429,7 +457,7 @@ function lugarStory(trecho,mapa,legY,mascara,letras,preferencia){
 function preferenciasStory(){
   try{return JSON.parse(localStorage.getItem('ms-direcao-1')||'{}')||{}}catch{return {}}
 }
-function comporDestaque(f,est,pico) {
+function comporDestaque(f,est,pico,reserva=false) {
   const {c,ini,d,de,ate,termo,texto,peso,pergunta}=f;
   const leitura=leiturasStory.get(c),dados=leitura?.dados||[];
   const trecho=dados.filter((_,i)=>ini+i*d/dados.length<ate&&ini+(i+1)*d/dados.length>de);
@@ -438,9 +466,10 @@ function comporDestaque(f,est,pico) {
   const maior=cena&&pico&&!pergunta&&peso>=9;
   const motivo=f.efeito||ideiaStory(termo);
   const pref=maior?preferenciasStory()[motivo]:null;
-  const lugar=lugarStory(trecho,mapa,c.legY??.70,cena&&mascara,texto.length,pref?.plano);
+  const legY=P.leg.fora?-1:c.legY??P.leg.y??.70;
+  const lugar=reserva?lugarPossivel(trecho,legY):lugarStory(trecho,mapa,legY,cena&&mascara,texto.length,pref?.plano);
   if(!lugar)return null;
-  const {atras,x,y,plano}=lugar;
+  const {atras,x,y,plano}=lugar; let yFim=y;
   const max=k=>Math.max(0,...trecho.map(a=>a[y]?.[k]??0));
   const proposto=typeof pref?.anim==='string'?pref.anim:motivo;
   let anim=pergunta?'surgir':'aproximar',tam=(cena?(maior?184:120):est.tam)*(est.escala||1);
@@ -457,10 +486,13 @@ function comporDestaque(f,est,pico) {
   tam=Math.min(tam,Math.floor(1920*Math.min(y-faixa.topo,faixa.base-y)/(anim==='corpoCurvar'?.89:.65)));
   const larg=limite-2*extra*tam/1080;
   if(larg<.13||tam<55||larg*1080<texto.length*19)return null;
+  // Palavra na frente e acima do rosto não encosta no cabelo: sobe o que der e, no fim, diminui.
+  const cabeca=Math.min(1,...trecho.filter(a=>a.cara).map(a=>a.cara[1]-(a.cara[3]-a.cara[1])*.38)), meia=t=>Math.min(t,larg*1080/(.36*texto.length))*.40/1920;
+  if(!atras&&y<cabeca+.09&&y+meia(tam)>cabeca-.008&&trecho.some(a=>a.cara&&a.cara[1]>y)){yFim=Math.max(.15+meia(tam),cabeca-.008-meia(tam));if(yFim+meia(tam)>cabeca+.012)tam=Math.max(70,Math.min(tam,(cabeca-.15)*1920/.8));yFim=Math.max(.15+meia(tam),Math.min(y,cabeca-.008-meia(tam)))}
   if(plano==='torax')tam=Math.min(tam,Math.floor(1080*larg/(.408*texto.length)));
   return {kw:true,atras,texto,fonte:anim==='parede'?1:est.fonte,tam,cor:est.cor||'#ffffff',cor2:'#000000',
     estilo:est.estilo,alinh:'center',caixaAlta:anim==='parede'?false:est.caixaAlta,caber:true,larg,
-    x,y,sombraPlano:'fundo',rot:0,anim,fundoClaro:max('tomCentro')>.44,potencia:.54,saida:'sumir',de,ate,
+    x,y:yFim,sombraPlano:'fundo',rot:0,anim,fundoClaro:max('tomCentro')>.44,potencia:.54,saida:'sumir',de,ate,
     direcao:{motivo,plano,funcao:f.funcao,pico:maior,acao:f.acao,
       atraso:f.acao?Math.max(0,Math.min(ate-de-.68,f.instante-de)):0}};
 }
@@ -471,21 +503,37 @@ function aplicarPalavrasChave() {
   if(naCena&&mudei('destaque')){const l=letraDe('destaque');est={...est,cena:true,fonte:l.fonte,cor:l.cor,caixaAlta:l.caixaAlta,estilo:['oco','janela'].includes(l.estilo)?est.estilo:l.estilo,escala:Math.max(.4,Math.min(1.5,l.tam/MODELOS.destaque.tam))}}
   const auto=!(P.story?.kwMax>=0);
   const maxN=auto?Math.ceil(total()/(naCena?8:5)):P.story.kwMax;
+  const conta=st.destaques={fortes:0,semLugar:0,postos:0};
   if(!maxN||!P.palavras.length)return 0;
-  const escolhas=[], usados=new Set();
-  for(const f of candidatosStory(P.palavras,layout())) {
+  const escolhas=[], usados=new Set(), planos=layout();
+  // O termo clínico continua na frente. A fala comum entra com o peso que a voz e o sentido dão a ela.
+  const clinicos=candidatosStory(P.palavras,planos).filter(f=>!auto||f.peso>=7).map(f=>({...f,ordem:f.peso+1}));
+  const L=planos.filter(l=>!ehAD(l.c)&&!l.c.respiro).map(l=>({...l,fim:l.ini+l.d-(l.ov||0)}));
+  const gerais=candidatosGerais(P.palavras,L,{energia:w=>forcaDaPalavra(w,L),duvida:duvidaFala}).filter((f,i)=>f.valor>=(auto?4.4:2.4)||i<2&&f.valor>=2).map(f=>({...f,peso:Math.min(8,f.valor),pergunta:false,funcao:'apoio',ordem:f.valor}));
+  const fila=[...clinicos,...gerais].sort((a,b)=>b.ordem-a.ordem||a.de-b.de);
+  conta.fortes=fila.length;
+  for(const reserva of [false,true]) for(const f of fila) {
     if(escolhas.length>=maxN)break;
-    if((auto&&f.peso<7)||usados.has(f.termo))continue;
+    if(usados.has(f.termo)||[...usados].some(u=>u.split(' ').some(k=>k.length>3&&f.termo.split(' ').includes(k))))continue;
     if(auto&&(P.camadas||[]).some(l=>l.de<f.ate&&l.ate>f.de))continue;
     if(P.textos.some(x=>x.de<f.ate&&x.ate>f.de))continue;
-    if(escolhas.some(t=>t.de<f.ate+.3&&t.ate>f.de-.3||Math.abs(t.de-f.de)<(auto?3.6:1.5)))continue;
-    const tx=comporDestaque(f,est,!escolhas.length);
-    if(!tx)continue;
+    if(escolhas.some(t=>t.de<f.ate+.3&&t.ate>f.de-.3||Math.abs(t.de-f.de)<(auto?2.8:1.5)))continue;
+    const tx=comporDestaque(f,est,!escolhas.length&&!reserva,reserva);
+    if(!tx){if(reserva)conta.semLugar++;continue}
     usados.add(f.termo);escolhas.push(tx);
   }
   for(const tx of escolhas.sort((a,b)=>a.de-b.de))P.textos.push({...tx,id:novoId('t')});
+  conta.postos=escolhas.length; reg('destaques: '+conta.postos+' de '+conta.fortes+' candidatos, '+conta.semLugar+' sem lugar');
   return escolhas.length;
 }
+// Volume da palavra no próprio vídeo, para saber quais ele disse com mais força.
+function forcaDaPalavra(w,L) {
+  const l=L.find(l=>w.de>=l.ini-.01&&w.de<l.fim), b=l&&M[l.c.media]?.buf; if(!b)return 0;
+  const x=b.getChannelData(0), sr=b.sampleRate, v=l.c.vel||1, a=Math.max(0,Math.floor((l.c.ini+(w.de-l.ini)*v)*sr)), z=Math.min(x.length,Math.ceil((l.c.ini+(w.ate-l.ini)*v)*sr)); let s=0,n=0;
+  for(let i=a;i<z;i+=4){s+=x[i]*x[i];n++} return n?Math.sqrt(s/n):0;
+}
+// O que dizer quando nada entrou: cada motivo pede uma ação diferente dele.
+export const motivoSemDestaque = () => { const c=st.destaques; return P.story?.kwMax===0?'Destaques desligados em "Quantas".':!c||!c.fortes?'Fala curta demais para destacar uma palavra. Toque em Texto para escolher você.':P.textos.some(t=>!t.kw||t.manual)&&!c.semLugar?'Os textos que você já pôs ocupam a tela nesses momentos.':'O rosto ocupa o quadro todo nesses momentos. Suba ou diminua a legenda, ou escolha a palavra em Texto.'; };
 const diario = e => { reg(e ? 'etapa: ' + e : 'story terminou'); try { e ? localStorage.setItem('ms-video-etapa', JSON.stringify({ e, t: Date.now() })) : localStorage.removeItem('ms-video-etapa'); } catch {} };
 
 export { KIT, KW, STOP_KW, FRACA_KW, BONUS_KW, CONTEXTO_KW, destaqueNaFrase, pesoKW, composicaoClipe, faixaInstagram, ALTURAS_STORY, medirFaixasStory, encaixeStory, posturaStory, analisarClipe, posicionarStory, termosStory, registrarTermos, motivosStory, efeitosStory, ideiaStory, alvosStory, relacaoStory, limparTermo, candidatosStory, leiturasStory, vaoStory, lugarStory, preferenciasStory, comporDestaque, aplicarPalavrasChave, diario };

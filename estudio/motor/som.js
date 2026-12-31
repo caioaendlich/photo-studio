@@ -4,14 +4,34 @@ import { bufDe, tocavel, videoDe, podarVideos, trocarParaLeve } from './midia.js
 import { ajustarTela, desenhar, ES, pedirDesenho, esquecerMascara, teveMascara } from './cena.js';
 import { status, botaoPlay, reg, rolarTL, atualizarTempo } from './ganchos.js';
 import { curvaDaVoz, CORTE } from './voz.js';
+import { esticar, aquecer } from './velocidade.js';
+
+// Take em outra velocidade: o som sai pronto da PSOLA e toca no andamento normal, com a voz no mesmo tom. Antes a velocidade
+// mudava a rotação do som, como disco acelerado: em 1,1x a voz subia 1,65 semitom (Caio, 31/12). O tratamento quente faz parte
+// da escolha dele de 12/12; em Voz > Original ele não entra.
+const esticados = new Map(), quente = () => { const v = P.padrao?.voz || {}; return !!v.lt || v.auto !== false; };
+const chaveVel = c => c.media + '|' + c.vel + '|' + quente(), muda = c => Math.abs((c.vel || 1) - 1) > .004;
+function faixaVel(c) { const b = M[c.media].buf, xs = P.clipes.filter(x => x.media === c.media && x.vel === c.vel && x.vol > 0), de = Math.max(0, Math.min(c.ini, ...xs.map(x => x.ini)) - .1), ate = Math.min(b.duration, Math.max(c.fim, ...xs.map(x => x.fim)) + .1); return { de, ate, sr: b.sampleRate, ch: Array.from({ length: Math.min(2, b.numberOfChannels) }, (_, k) => b.getChannelData(k).slice(Math.floor(de * b.sampleRate), Math.ceil(ate * b.sampleRate))) }; }
+const temVel = c => { const e = esticados.get(chaveVel(c)); return e && e.b === M[c.media].buf && e.de <= c.ini + .01 && e.ate >= Math.min(c.fim, e.b.duration) - .01 ? e : null; };
+function guardarVel(c, f, r) { const buf = new AudioBuffer({ length: r[0].length, numberOfChannels: r.length, sampleRate: f.sr }); r.forEach((x, k) => buf.copyToChannel(x, k)); const e = { b: M[c.media].buf, buf, de: f.de, ate: f.ate }; esticados.delete(chaveVel(c)); esticados.set(chaveVel(c), e); for (const k of esticados.keys()) if (esticados.size > 6 && !P.clipes.some(x => chaveVel(x) === k)) esticados.delete(k); return e; }
+async function aprontarVelocidade() {
+  for (const c of P.clipes) { if (ehAD(c) || c.vol <= 0 || !muda(c) || !M[c.media]?.buf || temVel(c)) continue; const f = faixaVel(c), t0 = performance.now(), q = quente(); status('Ajustando a velocidade da voz…', false, 0);
+    const r = await new Promise(ok => { let w; try { w = new Worker(new URL('./velocidade-worker.js', import.meta.url), { type: 'module' }); } catch { return ok(null); } const fim = v => { w.terminate(); ok(v); }; w.onerror = () => fim(null); w.onmessage = ({ data }) => fim(data.r || null); w.postMessage({ ch: f.ch, sr: f.sr, vel: c.vel, quente: q }); });
+    if (r) { guardarVel(c, f, r); reg('voz em ' + c.vel + 'x: ' + (f.ate - f.de).toFixed(1) + ' s em ' + Math.round(performance.now() - t0) + ' ms, tom mantido'); } status(''); }
+}
+// O som deste take, no andamento em que vai tocar: { b, de, vel }.
+function somDoTake(c) {
+  const b = M[c.media]?.buf; if (!b || !muda(c)) return { b, de: c.ini, vel: b ? c.vel : 1 }; let e = temVel(c);
+  if (!e) { const f = faixaVel(c), r = esticar(f.ch, f.sr, c.vel); if (quente()) aquecer(r, f.sr); e = guardarVel(c, f, r); } return { b: e.buf, de: (c.ini - e.de) / c.vel, vel: 1 };
+}
 
 // Voz do Light Touch: a curva de ganho da fala é medida na sequência montada e fica guardada até algo do som mudar.
 const comVozLT = () => !!P.padrao?.voz?.lt;
 let curvaLT = null;
 function aprontarVoz() {
   if (!comVozLT()) return null; const L = layout(), T = total(), itens = [];
-  for (const l of L) { const c = l.c, b = M[c.media]?.buf; if (!b || c.vol <= 0) continue; itens.push({ ini: l.ini, d: l.d, de: c.ini, vel: c.vel, vol: c.vol, fIn: Math.max(c.fIn, l.i > 0 ? L[l.i - 1].ov : 0), fOut: Math.max(c.fOut, l.ov), sr: b.sampleRate, b }); }
-  const chave = JSON.stringify([T, L.map(l => [l.c.media, !!M[l.c.media]?.buf, l.ini, l.d, l.c.ini, l.c.vel, l.c.vol, l.c.fIn, l.c.fOut, l.ov])]);
+  for (const l of L) { const c = l.c; if (!M[c.media]?.buf || c.vol <= 0) continue; const { b, de, vel } = somDoTake(c); itens.push({ ini: l.ini, d: l.d, de, vel, vol: c.vol, fIn: Math.max(c.fIn, l.i > 0 ? L[l.i - 1].ov : 0), fOut: Math.max(c.fOut, l.ov), sr: b.sampleRate, b }); }
+  const chave = JSON.stringify([T, quente(), L.map(l => [l.c.media, !!M[l.c.media]?.buf, l.ini, l.d, l.c.ini, l.c.vel, l.c.vol, l.c.fIn, l.c.fOut, l.ov])]);
   if (curvaLT?.chave === chave) return curvaLT.r;
   const t0 = performance.now(), r = curvaDaVoz(itens.map(({ b, ...x }) => ({ ...x, ch: Array.from({ length: Math.min(2, b.numberOfChannels) }, (_, k) => b.getChannelData(k)) })), T);
   curvaLT = { chave, r }; reg('voz Light Touch: ' + (r ? 'fala em ' + r.medido?.toFixed(1) + ' LUFS, ganho de ' + (20 * Math.log10(r.curva[r.curva.length >> 1])).toFixed(1) + ' dB no meio' : 'sem fala para medir') + ' · ' + Math.round(performance.now() - t0) + ' ms'); return r;
@@ -26,9 +46,9 @@ function agendarAudio(ac, tIni, quando, saida, { semMusica = false } = {}) {
   for (const l of layout()) {
     const c = l.c, m = M[c.media], b = m && m.buf; if (!b || c.vol <= 0) continue;
     const fimL = l.ini + l.d; if (fimL <= tIni) continue;
-    const s = ac.createBufferSource(); s.buffer = b; s.playbackRate.value = c.vel;
+    const q = somDoTake(c), s = ac.createBufferSource(); s.buffer = q.b; s.playbackRate.value = q.vel;
     const g = ac.createGain(), gv = ac.createGain(); gv.gain.value = vozAuto ? PD.ganhoVoz(b) : 1; s.connect(gv); gv.connect(g); g.connect(saidaVoz);
-    const atraso = Math.max(0, l.ini - tIni), off = c.ini + Math.max(0, tIni - l.ini) * c.vel, durSrc = Math.max(0.01, c.fim - off);
+    const atraso = Math.max(0, l.ini - tIni), off = q.de + Math.max(0, tIni - l.ini) * q.vel, durSrc = Math.max(0.01, (l.d - Math.max(0, tIni - l.ini)) * q.vel);
     const t0 = quando + atraso, tl0 = Math.max(l.ini, tIni);
     // envelope: fades do take e cruzamento com a transição
     const fIn = Math.max(c.fIn, l.i > 0 ? layout()[l.i - 1].ov : 0), fOut = Math.max(c.fOut, l.ov);
@@ -55,8 +75,8 @@ function agendarAudio(ac, tIni, quando, saida, { semMusica = false } = {}) {
 }
 async function prepararAudio() {
   const faltam = [...new Set([...P.clipes.filter(c => c.vol > 0).map(c => c.media), P.musica?.media].filter(Boolean))].filter(id => M[id] && M[id].buf === undefined);
-  if (!faltam.length) return; status('Preparando o som…', false, 0);
-  for (const id of faltam) await bufDe(M[id]); status('');
+  if (faltam.length) { status('Preparando o som…', false, 0); for (const id of faltam) await bufDe(M[id]); status(''); }
+  await aprontarVelocidade();
 }
 let AC = null;
 const porAC = ac => { AC = ac; };
