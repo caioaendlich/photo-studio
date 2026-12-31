@@ -2,7 +2,7 @@ import * as PD from '../../video-padrao.js';
 import { P, layout, M, clamp, total, SB, st, camadas, ehAD, brollsEm, V } from './estado.js';
 import { bufDe, tocavel, videoDe, podarVideos, trocarParaLeve } from './midia.js';
 import { ajustarTela, desenhar, ES, pedirDesenho, esquecerMascara, teveMascara } from './cena.js';
-import { status, botaoPlay, reg, rolarTL } from './ganchos.js';
+import { status, botaoPlay, reg, rolarTL, atualizarTempo } from './ganchos.js';
 import { curvaDaVoz, CORTE } from './voz.js';
 
 // Voz do Light Touch: a curva de ganho da fala é medida na sequência montada e fica guardada até algo do som mudar.
@@ -80,7 +80,7 @@ async function garantirAC() {
 async function tocar() {
   if (!P.clipes.length || st.tocando) return;
   if (st.t >= total() - 0.04) st.t = 0;
-  sessaoDeSom();
+  pararDeRaspar(); sessaoDeSom();
   const acOk = await garantirAC(); st.somPeloVideo = !acOk; if (!acOk) reg('play: AudioContext não voltou (' + (AC && AC.state) + '), som pelo próprio vídeo');
   st.tocando = true; botaoPlay(); esquecerMascara();
   await prepararAudio(); if (!st.tocando) return;
@@ -93,13 +93,10 @@ async function tocar() {
   fontesAtivas = st.somPeloVideo ? [] : agendarAudio(AC, st.t, quando, AC.destination);
   relogio = st.somPeloVideo ? { perf: performance.now(), t: st.t } : { ac: quando, t: st.t, ultAc: AC.currentTime, ultPerf: performance.now() };
   let es = nivelPrevia, gasto = 0, medidos = 0; ajustarTela(es);
-  let proximo = 0;
+  let proximo = 0, lento = false;
   const passo = agoraMs => {
     if (!st.tocando) return;
     // Mantém o relógio do áudio. Pula desenhos atrasados sem acumular trabalho.
-    const intervalo = 1000 / (es > .4 ? 30 : 20);
-    if (agoraMs + 1 < proximo) { raf = requestAnimationFrame(passo); return; }
-    proximo = (proximo && agoraMs - proximo < intervalo ? proximo : agoraMs) + intervalo;
     let t;
     if (relogio.perf !== undefined) t = relogio.t + (performance.now() - relogio.perf) / 1000;
     else { const agora = performance.now(), acT = AC.currentTime;
@@ -110,9 +107,14 @@ async function tocar() {
       t = relogio.perf !== undefined ? relogio.t : relogio.t + Math.max(0, acT - relogio.ac); }
     const T = total();
     if (t >= T) { st.t = T; parar(); irPara(T); return; }
-    const d0 = performance.now(); st.t = t; sincronizarVideos(t); desenhar(t); rolarTL(t);
+    if (st.pararEm && t >= st.pararEm) { const v = st.voltarPara; parar(); irPara(v ?? t); return; }
+    // A linha do tempo anda em todo quadro da tela; a imagem, 30 vezes por segundo (20 se este aparelho não acompanhar).
+    st.t = t; rolarTL(t); const intervalo = 1000 / (lento ? 20 : 30);
+    if (agoraMs + 1 < proximo) { raf = requestAnimationFrame(passo); return; }
+    proximo = (proximo && agoraMs - proximo < intervalo ? proximo : agoraMs) + intervalo;
+    const d0 = performance.now(); sincronizarVideos(t); desenhar(t);
     // A prévia começa nítida e só baixa a qualidade se este aparelho não acompanhar.
-    if (es > .4) { gasto += performance.now() - d0; if (++medidos === 24) { if (gasto / medidos > 24) { es = nivelPrevia = 1 / 3; ajustarTela(es); reg('prévia: ' + (gasto / medidos).toFixed(0) + ' ms por quadro, reduzindo a imagem durante o play'); } gasto = medidos = 0; } }
+    if (!lento) { gasto += performance.now() - d0; if (++medidos === 24) { if (gasto / medidos > 24) { if (es < .4) lento = true; es = nivelPrevia = 1 / 3; ajustarTela(es); reg('prévia: ' + (gasto / medidos).toFixed(0) + ' ms por quadro, reduzindo a imagem durante o play'); } gasto = medidos = 0; } }
     raf = requestAnimationFrame(passo);
   };
   raf = requestAnimationFrame(passo);
@@ -143,8 +145,8 @@ function sincronizarVideos(t) {
     else { const alvo = Math.abs(deriva) < 0.04 ? l.c.vel : clamp(l.c.vel * (1 - deriva * 0.8), l.c.vel * 0.8, l.c.vel * 1.2);
       if (Math.abs(v.playbackRate - alvo) > 0.01) v.playbackRate = alvo; } }
   for (const b of P.camadas || []) { if (ativos.has(b.id)) continue; if (b.de > t && b.de - t < 1.5) { const v = videoDe(b); if (!v.paused) v.pause(); if (v.readyState >= 1 && !v.seeking && Math.abs(v.currentTime - b.ini) > .05) v.currentTime = b.ini; continue; } const v = V[b.id]; if (v && !v.paused) v.pause(); }
-  for (const l of layout()) { if (ativos.has(l.c.id) || ehAD(l.c)) continue;
-    if (l.ini > t && l.ini - t < 1.5) { const v = videoDe(l.c); if (!v.paused) v.pause(); if (v.readyState >= 1 && !v.seeking && Math.abs(v.currentTime - l.c.ini) > 0.05) v.currentTime = l.c.ini; continue; }
+  let adiante = 0; for (const l of layout()) { if (ativos.has(l.c.id) || ehAD(l.c)) continue;
+    if (l.ini > t && l.ini - t < 1.5 && adiante++ < 2) { const v = videoDe(l.c); if (!v.paused) v.pause(); if (v.readyState >= 1 && !v.seeking && Math.abs(v.currentTime - l.c.ini) > 0.05) v.currentTime = l.c.ini; continue; }
     const v = V[l.c.id]; if (v && !v.paused) v.pause(); }
   podarVideos(t);
 }
@@ -161,16 +163,32 @@ function sessaoDeSom() {
 }
 function parar() {
   if (st.tocando && sincronizarVideos.rebuscas) reg('play: ' + sincronizarVideos.rebuscas + ' correções de atraso do vídeo');
-  st.tocando = false; cancelAnimationFrame(raf); try { somMudo && somMudo.pause(); } catch {}
+  st.tocando = false; st.pararEm = 0; st.voltarPara = null; cancelAnimationFrame(raf); try { somMudo && somMudo.pause(); } catch {}
   fontesAtivas.forEach(s => { try { s.stop(); } catch {} }); fontesAtivas = [];
   Object.values(V).forEach(v => { v.pause(); v._pedindo = false; }); botaoPlay(); for (const id in M) if (M[id]._trocar && !st.exportando) trocarParaLeve(M[id]); if (!st.exportando && (ES !== esParado() || teveMascara())) { esquecerMascara(); ajustarTela(esParado()); pedirDesenho(); }
 }
+// Rolar a linha do tempo. A linha responde em todo quadro da tela. A imagem vem atrás, com um pedido por vez ao vídeo, e o
+// desenho dela nunca passa de um terço do tempo. Quando o dedo para, vem o quadro exato, com tudo ligado.
+let tAssenta = 0, tDes = 0, ultDes = 0, custoDes = 20, desT = -1;
+function pararDeRaspar() { clearTimeout(tAssenta); clearTimeout(tDes); tDes = 0; st.raspando = false; }
+function raspar(t) { st.t = clamp(t, 0, total()); st.raspando = true; clearTimeout(tAssenta); tAssenta = setTimeout(() => irPara(st.t), 150); rolarTL(st.t); atualizarTempo(); buscarRaspando(); }
+function buscarRaspando() {
+  let falta = false; for (const l of [...camadas(st.t).filter(l => !ehAD(l.c)), ...brollsEm(st.t)]) { const v = videoDe(l.c); if (!v.paused) v.pause(); if (v.readyState < 1 || v.seeking) { falta = true; continue; } if (Math.abs(v.currentTime - l.local) > .03) { v.currentTime = l.local; falta = true; } }
+  if (!falta) desenhoRaspando();
+}
+function desenhoRaspando() {
+  if (tDes || desT === st.t) return; tDes = setTimeout(() => { tDes = 0; if (!st.raspando) return; const a = performance.now(); desT = st.t; desenhar(); ultDes = performance.now(); custoDes = custoDes * .6 + (ultDes - a) * .4; buscarRaspando(); }, Math.max(0, ultDes + Math.max(45, custoDes * 2) - performance.now()));
+}
+const chegouQuadro = () => { if (st.raspando) { desT = -1; desenhoRaspando(); } else pedirDesenho(); };
 function irPara(t, rolar = true) {
+  pararDeRaspar();
   st.t = clamp(t, 0, total());
   for (const l of [...camadas(st.t).filter(l => !ehAD(l.c)), ...brollsEm(st.t)]) { const v = videoDe(l.c); if (!v.paused) v.pause(); if (v.readyState >= 1 && Math.abs(v.currentTime - l.local) > 0.01) v.currentTime = l.local; }
   podarVideos(st.t); if (rolar) rolarTL(st.t); desenhar();
 }
+// Movimento só se julga tocando: toca um trecho sozinho e para (volta para o ponto pedido, se houver).
+function verTrecho(de, ate, volta = null) { parar(); irPara(Math.max(0, de)); st.pararEm = Math.min(total() - .05, ate); st.voltarPara = volta; return tocar(); }
 async function carregarSom(id, file) { try { const ac = AC || new (window.AudioContext || window.webkitAudioContext)(); const ab = await file.arrayBuffer();
   SB[id] = await new Promise((ok, no) => { const r = ac.decodeAudioData(ab, ok, no); if (r && r.then) r.then(ok, no); }); } catch (e) { reg('som do padrão ' + id + ' não abriu: ' + (e?.message || e)); } }
 
-export { agendarAudio, aprontarVoz, trocarSom, prepararAudio, AC, fontesAtivas, relogio, raf, garantirAC, tocar, sincronizarVideos, somMudo, sessaoDeSom, parar, irPara, carregarSom, porAC, esParado, menosNitida };
+export { agendarAudio, aprontarVoz, trocarSom, prepararAudio, AC, fontesAtivas, relogio, raf, garantirAC, tocar, sincronizarVideos, somMudo, sessaoDeSom, parar, irPara, raspar, chegouQuadro, verTrecho, carregarSom, porAC, esParado, menosNitida };

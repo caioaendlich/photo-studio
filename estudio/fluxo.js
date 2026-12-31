@@ -40,9 +40,11 @@ function tirarDaPausa(env) {
   const Q = PD.quietos(env, .3); let n = 0; for (const w of P.palavras) { const c = (w.de + w.ate) / 2, q = Q.find(([a, b]) => c > a - .02 && c < b + .02); if (!q) continue; const d = Math.min(w.ate - w.de, .3); if (c - q[0] < q[1] - c) { w.ate = Math.max(.08, q[0] + .02); w.de = Math.max(0, w.ate - d); } else { w.de = q[1] - .02; w.ate = w.de + d; } n++; }
   if (n) { P.palavras.sort((a, b) => a.de - b.de); mexeu(); commit(); reg('legenda: ' + n + ' palavra(s) trazida(s) da pausa para a fala'); }
 }
-export async function cortarFala() { // pausas e erros de fala
-  progresso('Cortando pausas e erros', 'Vendo onde a fala para', .3); try { const env = await envelopeSeguro(); tirarDaPausa(env); const r = limparFalaAgora(env); progresso(); return r; } finally { progresso(); }
+// Pausas saem pelo som, sem depender de texto nenhum. Erros de fala precisam da legenda, que diz o que foi repetido.
+export async function cortarFala({ erros = true } = {}) {
+  progresso(erros ? 'Cortando pausas e erros' : 'Cortando pausas', 'Vendo onde a fala para', .3); try { const env = await envelopeSeguro(); if (P.palavras.length) tirarDaPausa(env); const r = limparFalaAgora(env, { comErros: erros && !!P.palavras.length }); progresso(); return r; } finally { progresso(); }
 }
+export async function temVoz() { let s = 0; for (const m of midiasComFala()) s += ((await mapaDeVoz(m).catch(() => null))?.trechos || []).reduce((q, [a, b]) => q + b - a, 0); return s > 1; }
 export const contarCortes = r => { const L = []; if (r?.pausas) L.push(r.pausas + (r.pausas > 1 ? ' pausas cortadas' : ' pausa cortada')); if (r?.erros) L.push(r.erros + (r.erros > 1 ? ' erros de fala cortados' : ' erro de fala cortado')); return L.join(' e '); };
 // A cópia leve serve à leitura da cena, à prévia e à exportação. Vale esperar por ela uma vez só.
 async function copiaPronta(titulo) { prepararImagens(); for (;;) { const m = P.clipes.map(c => M[c.media]).find(emPreparo); if (!m || st.cancelar) return; progresso(titulo, 'Preparando a imagem para editar', m._leveProg || 0); await new Promise(r => setTimeout(r, 150)); } }
@@ -53,7 +55,7 @@ export async function destacarPalavras() { // escolhe as palavras fortes e o lug
 // Vídeo falado do começo ao fim, com o que ele deixou ligado na entrada.
 export async function montarFalado({ legenda = true, cortar = true, destacar = true, zoom = false } = {}) {
   let r = null, c = null, n = 0; P.preparo = { legenda, cortar, destacar, zoom };
-  if (legenda || cortar || destacar || zoom) { r = await legendar({ titulo: 'Preparando o vídeo' }); if (!r) { prepararImagens(); return null; } }
+  if (legenda || cortar || destacar || zoom) { r = await legendar({ titulo: 'Preparando o vídeo' }); if (!r) { c = cortar && !st.cancelar && await temVoz() ? await cortarFala({ erros: false }).catch(() => null) : null; delete P.preparo; commit(); irPara(0); ui.tudo?.(); prepararImagens(); return c ? { palavras: 0, faltas: 0, destaques: 0, cortes: c } : null; } }
   if (r && cortar) c = await cortarFala().catch(e => { reg('corte de pausas falhou: ' + e.message); return null; });
   if (r && destacar) n = await destacarPalavras().catch(e => { reg('destaques falharam: ' + e.message); return 0; });
   if (r && zoom) PD.gerarRitmo(P, layout(), total(), pesoKW);

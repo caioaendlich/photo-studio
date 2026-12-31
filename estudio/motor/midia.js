@@ -1,7 +1,7 @@
 import { Muxer, ArrayBufferTarget } from '../../celular/mp4-muxer.mjs';
 import { P, st, total, novoId, ZERO, M, layout, H, W, ehAD, clamp, V, camadas, brollsEm, projAtual, selObj } from './estado.js';
 import { vestirCena } from '../padroes.js';
-import { irPara, AC } from './som.js';
+import { irPara, chegouQuadro, AC } from './som.js';
 import { guardarArquivo, lerMidia, refazLer, guardarLeve } from './guarda.js';
 import { AD_T, pedirDesenho } from './cena.js';
 import { status, commit, selecionar, atualizarTudo, aviso, salvarDepois, desenharTL, avisoPreparo, progresso, pedirArquivo, reg } from './ganchos.js';
@@ -115,15 +115,24 @@ async function rodarMiniaturas() {
   }
   miniRodando = false;
 }
+// O mesmo arquivo cortado em vários pedaços divide os vídeos abertos: um para o que está na tela e, no play, mais dois para os
+// próximos cortes já ficarem no ponto. Antes cada pedaço abria o seu, e depois do corte automático o iPhone engasgava em cada emenda.
+const donoDe = v => { for (const id in V) if (V[id] === v) return id; };
+function emprestar(c) {
+  const uso = [...camadas(st.t), ...brollsEm(st.t)], ocupado = new Set(uso.map(l => l.c.id)); let n = 0; if (st.tocando) for (const l of layout()) if (l.ini > st.t && l.ini - st.t < 1.5 && n++ < 2) ocupado.add(l.c.id);
+  const meus = Object.keys(V).filter(id => V[id]._m === c.media), livres = meus.filter(id => id !== c.id && !ocupado.has(id)); if (!livres.length || st.tocando && meus.length < 3) return null;
+  const perto = id => Math.abs(V[id].currentTime - c.ini), id = livres.reduce((a, b) => perto(b) < perto(a) ? b : a), v = V[id]; delete V[id]; V[c.id] = v; v._pedindo = false; v._ultBusca = 0; if (!v.paused) v.pause();
+  const l = !st.tocando && uso.find(l => l.c.id === c.id); if (l && v.readyState >= 1 && Math.abs(v.currentTime - l.local) > .01) v.currentTime = l.local; return v;
+}
 function videoDe(c) {
-  let v = V[c.id];
+  let v = V[c.id] || (st.exportando ? null : emprestar(c));
   if (!v) { v = document.createElement('video'); v.playsInline = true; v.setAttribute('playsinline', ''); v.muted = true; v.preload = 'auto';
-    v.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover'; v.src = M[c.media].prox || M[c.media].url; caixaVideos.appendChild(v); v.load(); v.onseeked = () => pedirDesenho();
+    v.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover'; v.src = M[c.media].prox || M[c.media].url; v._m = c.media; caixaVideos.appendChild(v); v.load(); v.onseeked = chegouQuadro;
     v.addEventListener('loadeddata', () => {
       // Na exportação o relógio pertence ao codificador. A agulha da prévia
       // não pode iniciar outra busca enquanto chega a primeira imagem.
-      if(st.exportando||V[c.id]!==v)return;
-      const l = [...camadas(st.t), ...brollsEm(st.t)].find(l => l.c.id === c.id);
+      const id=donoDe(v);if(st.exportando||!id)return;
+      const l = [...camadas(st.t), ...brollsEm(st.t)].find(l => l.c.id === id);
       if(l&&!st.tocando)v.currentTime=l.local;
       pedirDesenho();
     }); V[c.id] = v; }
@@ -134,8 +143,8 @@ let podaEm = 0;
 function podarVideos(t, forcar = false) { // mantém só os takes perto da agulha; o resto é reaberto quando precisar
   if (st.exportando) return; const agora = performance.now(); if (!forcar && agora - podaEm < 900) return; podaEm = agora;
   const ids = Object.keys(V); if (ids.length <= 3) return;
-  const perto = new Set([...layout().filter(l => l.ini - 4 < t && l.ini + l.d + 1.5 > t).map(l => l.c.id), ...(P.camadas || []).filter(b => b.de - 4 < t && b.ate + 1.5 > t).map(b => b.id)]);
-  for (const id of ids) if (!perto.has(id)) soltarVideo(id);
+  const perto = new Set([...layout().filter(l => l.ini - 4 < t && l.ini + l.d + 1.5 > t).map(l => l.c.media), ...(P.camadas || []).filter(b => b.de - 4 < t && b.ate + 1.5 > t).map(b => b.media)]);
+  for (const id of ids) if (!perto.has(V[id]._m)) soltarVideo(id);
 }
 async function tocavel(v, t) { // posiciona e espera o vídeo ter dados para tocar dali
   await prontoV(v); if (Math.abs(v.currentTime - t) > 0.03) { v.currentTime = t; await esperar(v, 'seeked', 3000); }
