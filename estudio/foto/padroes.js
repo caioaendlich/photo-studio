@@ -13,7 +13,7 @@ export const MODELOS = {
   destaque: { nome: 'Destaque', ex: 'DESTAQUE', ...BASE, fonte: 'Anton', peso: 400, pesoDestaque: 400, tam: 330, caixa: true, esp: .004, entre: 1.02, larg: .86, linhas: 3, plano: 'auto', y: .24 },
   apoio: { nome: 'Apoio', ex: 'Escreva a frase de apoio', ...BASE, fonte: 'Jost', peso: 500, pesoDestaque: 500, tam: 54, caixa: false, entre: 1.18, larg: .74, linhas: 9, plano: 'frente', y: .34 },
   titulo: { nome: 'Título', ex: 'ESCREVA O TÍTULO', ...BASE, fonte: 'Anton', peso: 400, pesoDestaque: 400, tam: 168, caixa: true, esp: .004, entre: 1.04, larg: .84, linhas: 5, plano: 'frente', y: .7 },
-  etiqueta: { nome: 'Etiqueta', ex: 'ETIQUETA', ...BASE, fonte: 'Jost', peso: 300, pesoDestaque: 500, tam: 38, caixa: true, esp: .26, entre: 1.4, larg: .84, linhas: 4, plano: 'frente', y: .15 },
+  etiqueta: { nome: 'Etiqueta', ex: 'ETIQUETA', ...BASE, fonte: 'Jost', peso: 300, pesoDestaque: 500, tam: 48, caixa: true, esp: .26, entre: 1.4, larg: .84, linhas: 4, plano: 'frente', y: .15 },
   assinatura: { nome: 'Assinatura', ex: 'Dr. Caio Endlich', ...BASE, fonte: 'Jost', peso: 400, pesoDestaque: 500, tam: 34, caixa: false, esp: .04, entre: 1.3, larg: .84, linhas: 3, plano: 'frente', y: .84 }
 };
 export const ASSINA = ['Dr. Caio Endlich', 'Dr. Caio Endlich · CRM-ES 17607', '@caioendlich.md', 'CAIO ENDLICH'];

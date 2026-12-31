@@ -4,7 +4,7 @@ import { ls, W, H, total, P, V, camadas, ehAD, brollsEm, M, fmt, st } from './es
 import { desenhar, hits, pedirDesenho, tela } from './cena.js';
 import { esperar, picoDe, QX, LeitorQuadros, videoDe, prontoV, aacDoArquivo, seekV } from './midia.js';
 import { detectorRosto } from './recorte.js';
-import { agendarAudio, AC, irPara, sincronizarVideos, porAC } from './som.js';
+import { agendarAudio, aprontarVoz, AC, irPara, sincronizarVideos, porAC } from './som.js';
 import { progresso, reg } from './ganchos.js';
 
 const EXP_RES = [['720', 'HD 720p'], ['1080', 'Full HD 1080p'], ['2160', '4K']];
@@ -128,7 +128,7 @@ async function exportarTempoReal(e) { // aparelho sem WebCodecs: toca do começo
   const rec = new MediaRecorder(fluxo, { mimeType: tipo, videoBitsPerSecond: e.bps }), partes = []; rec.ondataavailable = e => e.data.size && partes.push(e.data);
   const pronto = new Promise(ok => rec.onstop = ok);
   irPara(0); for (const l of camadas(0)) { const v = videoDe(l.c); await prontoV(v); await seekV(v, l.local); }
-  rec.start(500); const quando = AC.currentTime + .1, fontes = agendarAudio(AC, 0, quando, dest);
+  aprontarVoz(); rec.start(500); const quando = AC.currentTime + .1, fontes = agendarAudio(AC, 0, quando, dest);
   await new Promise(fim => { const passo = () => { const t = AC.currentTime - quando;
     if (st.cancelar || t >= T) { fontes.forEach(s => { try { s.stop(); } catch {} }); Object.values(V).forEach(v => v.pause()); return fim(); }
     if (t >= 0) { sincronizarVideos(t); desenhar(t, true); progresso('Gravando', 'Tocando o vídeo para gravar · não troque de tela', t / T); }
