@@ -13,8 +13,8 @@ function palavraNoPonto() {
   }
   return melhor;
 }
-function limparFalaAgora(env) { // pausas detectadas pelo som e erros de fala (tentativa repetida, começo abandonado, éé/hum), sempre onde o som está quieto
-  const r = PD.limparFala(P, layout, env); P.falaLimpa = true; P.cortesFala = {pausas:r.pausas, erros:r.erros}; limparVideos();
+function limparFalaAgora(env, op) { // pausas detectadas pelo som e erros de fala (tentativa repetida, começo abandonado, éé/hum), sempre onde o som está quieto
+  const r = PD.limparFala(P, layout, env, op); P.falaLimpa = true; P.cortesFala = {pausas:r.pausas, erros:r.erros}; limparVideos();
   for (const x of r.lista || []) reg('corte de erro (' + x.motivo + ') ' + x.iv[0].toFixed(2) + '–' + x.iv[1].toFixed(2) + ' s');
   if (!env) reg('fala limpa sem o envelope do som (cortes só pelas palavras)');
   if (P.ritmo?.ativo) PD.gerarRitmo(P, layout(), total(), pesoKW);

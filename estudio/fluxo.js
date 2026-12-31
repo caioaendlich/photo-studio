@@ -1,7 +1,7 @@
 // As montagens que o app faz sozinho: escrever a legenda, cortar pausas e erros, destacar palavras, cortes rápidos.
 import * as PD from '../video-padrao.js';
 import { P, M, st, layout, total, ls, projAtual, F_LEG, ehAD, novoId } from './motor/estado.js';
-import { escreverFala, mapaDeVoz, midiasComFala, cancelarFala } from './fala/ouvir.js';
+import { escreverFala, mapaDeVoz, midiasComFala, cancelarFala, temOuvido, motorAtual, OUVIDO_MB } from './fala/ouvir.js';
 import { agendarAudio, prepararAudio, irPara, parar } from './motor/som.js'; import { adicionarMidia, emPreparo } from './motor/midia.js';
 import { posicionarStory, aplicarPalavrasChave, diario, pesoKW, KIT } from './motor/palavras.js'; import { limparFalaAgora } from './motor/automatico.js';
 import { commit, porFala, salvarAgora, prepararImagens, novoClipe } from './projeto.js'; import { ui, reg, progresso, status, aviso } from './motor/ganchos.js'; import { mexeu } from './legenda.js';
@@ -11,14 +11,17 @@ export function cancelar() { st.cancelar = true; cancelarFala(); }
 
 // Legenda. Devolve { palavras, faltas } ou null. Em erro, explica e deixa tudo como estava.
 export async function legendar({ deNovo = false, titulo = 'Escrevendo a legenda' } = {}) {
-  if (st.ouvindo) return null; parar(); st.cancelar = false; st.ouvindo = true; let tx = '';
+  if (st.ouvindo) return null; parar(); let simples = false; if (deNovo) { ls('ms-video-motor-i', '0'); ls('ms-video-br-q', null); }   // pediu de novo: tenta outra vez a transcrição boa
+  if (motorAtual() === 0 && !(await temOuvido())) { const q = await aviso('Transcrição nova, em português do Brasil', 'Ela acerta muito mais a sua fala. Precisa baixar ' + OUVIDO_MB + ' MB uma vez só e depois funciona até sem internet. Prefira o Wi-Fi e deixe o app aberto.', [['Baixar agora', 'sim', true], ['Usar a antiga desta vez', 'nao'], ['Cancelar', null]]); if (!q) return null; simples = q === 'nao'; }
+  st.cancelar = false; st.ouvindo = true; let tx = '';
   ls('ms-video-retomar', projAtual); ls('ms-video-etapa', JSON.stringify({ e: 'escrever a legenda', t: Date.now() }));
   try {
-    const r = await escreverFala(({ etapa, p, texto }) => { if (texto) { tx = (tx + ' ' + texto).trim(); ui.ouvido?.(tx); } if (etapa) progresso(titulo, etapa, p); }, { deNovo });
+    const r = await escreverFala(({ etapa, p, texto }) => { if (texto) { tx = (tx + ' ' + texto).trim(); ui.ouvido?.(tx); } if (etapa) progresso(titulo, etapa, p); }, { deNovo, simples });
     if (!r.fonte.length) { progresso(); await aviso('Não encontrei fala', 'O app ouviu o vídeo inteiro e não reconheceu palavras. Dá para escrever a legenda à mão ou seguir sem ela.'); return null; }
     porFala(r.fonte, r.faltas); commit(); reg('legenda pronta: ' + P.palavras.length + ' palavras, ' + r.faltas.length + ' trecho(s) para ouvir'); return { palavras: P.palavras.length, faltas: r.faltas.length };
   } catch (e) { progresso(); if (e.message === 'cancelado') { status('Legenda interrompida. O que já foi ouvido fica guardado.'); return null; }
     reg('legenda FALHOU: ' + e.message); if (e.message === 'som-mudo') await aviso('O vídeo chegou sem som', 'O app não conseguiu ler o som deste vídeo, então não há fala para escrever.\n\nDetalhe: ' + midiasComFala().map(m => m.somErro || (m.buf ? 'som sem volume' : 'faixa de som ausente')).join('; '));
+    else if (e.message === 'baixa-parou') await aviso('O download parou no meio', 'O que já baixou fica guardado. Com a internet de volta, peça a legenda de novo e ele segue de onde parou.');
     else await aviso('A legenda não saiu', (navigator.onLine === false ? 'O aparelho está sem internet e o modelo de fala ainda não foi baixado.' : 'O modelo de fala não abriu neste aparelho.') + '\n\nDetalhe: ' + e.message); return null;
   } finally { st.ouvindo = false; ls('ms-video-retomar', null); diario(null); progresso(); prepararImagens(); }
 }
@@ -33,13 +36,18 @@ async function envelopeSeguro() {
   return env;
 }
 // O modelo às vezes marca a palavra um pouco dentro da pausa. Sem isto, ao cortar a pausa a palavra sumia da legenda com a fala ainda no vídeo.
+// A ordem da fala nunca muda: palavras vizinhas na mesma pausa encostam na borda uma atrás da outra (30/12: "seu rosto" virava "rosto seu").
 function tirarDaPausa(env) {
-  const Q = PD.quietos(env, .3); let n = 0; for (const w of P.palavras) { const c = (w.de + w.ate) / 2, q = Q.find(([a, b]) => c > a - .02 && c < b + .02); if (!q) continue; const d = Math.min(w.ate - w.de, .3); if (c - q[0] < q[1] - c) { w.ate = Math.max(.08, q[0] + .02); w.de = Math.max(0, w.ate - d); } else { w.de = q[1] - .02; w.ate = w.de + d; } n++; }
-  if (n) { P.palavras.sort((a, b) => a.de - b.de); mexeu(); commit(); reg('legenda: ' + n + ' palavra(s) trazida(s) da pausa para a fala'); }
+  const Q = PD.quietos(env, .3), W = P.palavras; let n = 0; const dur = w => Math.min(w.ate - w.de, .3), em = w => { const c = (w.de + w.ate) / 2; return Q.find(([a, b]) => c > a - .02 && c < b + .02); };
+  for (let i = 0; i < W.length; i++) { const q = em(W[i]); if (!q) continue; let j = i; while (W[j + 1] && em(W[j + 1]) === q) j++; const G = W.slice(i, j + 1), E = G.filter(w => (w.de + w.ate) / 2 - q[0] < q[1] - (w.de + w.ate) / 2);
+    let x = q[0] + .02; for (const w of [...E].reverse()) { const d = dur(w); w.ate = Math.max(.08, x); w.de = Math.max(0, x - d); x = w.de; } x = q[1] - .02; for (const w of G.slice(E.length)) { const d = dur(w); w.de = x; w.ate = x = x + d; } n += G.length; i = j; }
+  if (n) { for (let i = 1; i < W.length; i++) { if (W[i].de < W[i - 1].de + .05) W[i].de = W[i - 1].de + .05; W[i - 1].ate = Math.max(W[i - 1].de + .05, Math.min(W[i - 1].ate, W[i].de)); if (W[i].ate < W[i].de + .05) W[i].ate = W[i].de + .05; } mexeu(); commit(); reg('legenda: ' + n + ' palavra(s) trazida(s) da pausa para a fala'); }
 }
-export async function cortarFala() { // pausas e erros de fala
-  progresso('Cortando pausas e erros', 'Vendo onde a fala para', .3); try { const env = await envelopeSeguro(); tirarDaPausa(env); const r = limparFalaAgora(env); progresso(); return r; } finally { progresso(); }
+// Pausas saem pelo som, sem depender de texto nenhum. Erros de fala precisam da legenda, que diz o que foi repetido.
+export async function cortarFala({ erros = true } = {}) {
+  progresso(erros ? 'Cortando pausas e erros' : 'Cortando pausas', 'Vendo onde a fala para', .3); try { const env = await envelopeSeguro(); if (P.palavras.length) tirarDaPausa(env); const r = limparFalaAgora(env, { comErros: erros && !!P.palavras.length }); progresso(); return r; } finally { progresso(); }
 }
+export async function temVoz() { let s = 0; for (const m of midiasComFala()) s += ((await mapaDeVoz(m).catch(() => null))?.trechos || []).reduce((q, [a, b]) => q + b - a, 0); return s > 1; }
 export const contarCortes = r => { const L = []; if (r?.pausas) L.push(r.pausas + (r.pausas > 1 ? ' pausas cortadas' : ' pausa cortada')); if (r?.erros) L.push(r.erros + (r.erros > 1 ? ' erros de fala cortados' : ' erro de fala cortado')); return L.join(' e '); };
 // A cópia leve serve à leitura da cena, à prévia e à exportação. Vale esperar por ela uma vez só.
 async function copiaPronta(titulo) { prepararImagens(); for (;;) { const m = P.clipes.map(c => M[c.media]).find(emPreparo); if (!m || st.cancelar) return; progresso(titulo, 'Preparando a imagem para editar', m._leveProg || 0); await new Promise(r => setTimeout(r, 150)); } }
@@ -50,7 +58,7 @@ export async function destacarPalavras() { // escolhe as palavras fortes e o lug
 // Vídeo falado do começo ao fim, com o que ele deixou ligado na entrada.
 export async function montarFalado({ legenda = true, cortar = true, destacar = true, zoom = false } = {}) {
   let r = null, c = null, n = 0; P.preparo = { legenda, cortar, destacar, zoom };
-  if (legenda || cortar || destacar || zoom) { r = await legendar({ titulo: 'Preparando o vídeo' }); if (!r) { prepararImagens(); return null; } }
+  if (legenda || cortar || destacar || zoom) { r = await legendar({ titulo: 'Preparando o vídeo' }); if (!r) { c = cortar && !st.cancelar && await temVoz() ? await cortarFala({ erros: false }).catch(() => null) : null; delete P.preparo; commit(); irPara(0); ui.tudo?.(); prepararImagens(); return c ? { palavras: 0, faltas: 0, destaques: 0, cortes: c } : null; } }
   if (r && cortar) c = await cortarFala().catch(e => { reg('corte de pausas falhou: ' + e.message); return null; });
   if (r && destacar) n = await destacarPalavras().catch(e => { reg('destaques falharam: ' + e.message); return 0; });
   if (r && zoom) PD.gerarRitmo(P, layout(), total(), pesoKW);

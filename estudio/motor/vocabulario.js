@@ -18,6 +18,7 @@ const TERMOS = [[/^Ac[aâ]nula$/, 'A cânula'], [/^ac[aâ]nula$/, 'a cânula'],
   [/^(profhilo|profilo|profílo|pro\s*filo)$/i, 'Profhilo'],
   [/^(ultraformer|ultra\s*former|ultra\s*forma)$/i, 'Ultraformer'],
   [/^(gal[eé]sia|gal[eé]s|glas+|gl[eé]s+|glass|glaz|gl[áa]s)\s+(skin|esquin|squin|isquin|isquim|esquim|skim)$/i, 'glass skin'],   // Caio 11/12: "galésia skin"
+  [/^bio\s*-?(esfilador|sfilador|stimulador|estilador|estimuladora)$/i, 'bioestimulador'], [/^bio\s*-?(esfiladores|sfiladores|stimuladores)$/i, 'bioestimuladores'], [/^[ií]ndolor$/, 'indolor'],
   [/^(glou|gl[ôo]u|gl[ôo]w|glô)$/i, 'GLOW'],
   [/^(in[xc]had[oa]|enxad[oa]|inxad[oa])(,?)$/i, 'inchado']
 ];

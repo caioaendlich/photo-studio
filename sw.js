@@ -1,5 +1,5 @@
-const C='ps-app-20261230-estudio8', M='ps-modelos-1';
-const MODELOS=/\/(celular\/(modnet\.onnx|ort-wasm(-simd)?\.wasm|ort\.wasm\.min\.js|tf\/|tf2\/|mp\/|mp4box\.all\.min\.js)|fonts\/|estudio\/(fala\/[^/]+\.onnx|fonte\/))/;
+const C='ps-app-20261231-estudio9', M='ps-modelos-1';
+const MODELOS=/\/(celular\/(modnet\.onnx|ort-wasm(-simd)?\.wasm|ort\.wasm\.min\.js|tf\/|tf2\/|mp\/|mp4box\.all\.min\.js)|fonts\/|estudio\/(fala\/[^/]+\.onnx|fala\/ort\/|fonte\/))/;
 self.addEventListener('install',e=>self.skipWaiting());
 self.addEventListener('activate',e=>e.waitUntil((async()=>{
  const velhas=(await caches.keys()).filter(k=>k.startsWith('ps-app-')&&k!==C);await Promise.all(velhas.map(k=>caches.delete(k)));await self.clients.claim();

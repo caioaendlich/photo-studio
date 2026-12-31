@@ -7,32 +7,35 @@
 //   - zonas do Instagram na prévia (nunca no arquivo), as mesmas de app/montage-safe-zones.js;
 //   - conferência das regras do Caio (versão do conferencia_regras.py para o celular).
 
-export const PADRAO = () => ({ gancho: { ativo: false, zoom: true, antecipacao: true, impacto: true, forca: 0.16 },
+export const PADRAO = () => ({ gancho: { ativo: false, zoom: true, antecipacao: true, impacto: true, forca: 0.2 },
   duck: { ativo: true, nivel: 0.32 }, zonas: false });
-export const padrao = P => { P.padrao = Object.assign(PADRAO(), P.padrao || {}); P.padrao.gancho = Object.assign(PADRAO().gancho, P.padrao.gancho || {});
-  P.padrao.duck = Object.assign(PADRAO().duck, P.padrao.duck || {}); return P.padrao; };
+// Completa o que falta no próprio objeto, sem trocá-lo por outro: um controle aberto na tela guarda a referência dele.
+const completa = (o, d) => { for (const k in d) if (o[k] === undefined) o[k] = d[k]; return o; };
+export const padrao = P => { const d = PADRAO(), p = completa(P.padrao ||= {}, d); completa(p.gancho, d.gancho); completa(p.duck, d.duck); return p; };
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const suave = p => p * p * (3 - 2 * p);
 
 // ---------- gancho ----------
-// Fim do gancho (Caio 10/12 13:36: "ativei e não dava zoom"). Antes o zoom se espalhava pelo primeiro take inteiro: num
-// vídeo de um take só, 16% em 46 s não se vê. Agora o gancho é a primeira frase: até o corte para o 2º take, se ele vier
-// em até 4 s; senão até a primeira pausa da fala (entre 1,5 e 4 s); sem legenda, 3 s. No fim do gancho o zoom volta a 1
-// de uma vez, que é o próprio corte (mesmo take ou take seguinte).
-export function fimGancho(P, L) {
-  if (!L.length) return 0; const a = L[0];
-  if (L.length > 1 && L[1].ini - a.ini <= 4) return L[1].ini;
-  const ws = [...(P.palavras || [])].filter(w => w.de >= a.ini).sort((x, y) => x.de - y.de);
-  for (let i = 0; i < ws.length - 1; i++) { const fim = ws[i].ate;
-    if (fim - a.ini >= 1.5 && (ws[i + 1].de - fim > .3 || /[.?!,…]["”]?$/.test(ws[i].w))) return Math.min(a.ini + a.d, Math.min(a.ini + 4, fim + .05)); }
-  return Math.min(a.ini + a.d, a.ini + 3);
+// O gancho é a primeira frase. Os cortes automáticos partem a mesma fala em vários pedaços: o zoom atravessa todos, porque
+// o take continua o mesmo (Caio 30/12: "ativo o gancho e ele não faz nada"; ele acabava no primeiro corte, às vezes em 1 s).
+// Termina no take seguinte, se ele vier em até 4 s; senão, no primeiro corte da fala entre 2,2 e 4,6 s; senão, na primeira
+// pausa; sem legenda, em 3 s. No fim o zoom volta a 1 de uma vez, em cima do corte.
+function ganchoEm(P, L) {
+  if (!L.length) return { fim: 0, k: 0, ate: 0 }; const a = L[0]; let k = 0;
+  while (L[k + 1] && L[k + 1].c?.media === a.c?.media && L[k + 1].c?.tipo !== 'ad' && !L[k + 1].c?.respiro) k++;
+  const prox = L[k + 1], fimTake = L[k].ini + L[k].d; if (prox && prox.ini - a.ini <= 4) return { fim: prox.ini, k, ate: prox.ini + (L[k].ov || 0) };
+  const seco = L.slice(1, k + 1).find(l => l.ini - a.ini >= 2.2 && l.ini - a.ini <= 4.6); if (seco) return { fim: seco.ini, k, ate: seco.ini };
+  const ws = [...(P.palavras || [])].filter(w => w.de >= a.ini).sort((x, y) => x.de - y.de); let fim = Math.min(fimTake, a.ini + 3);
+  for (let i = 0; i < ws.length - 1; i++) { const f = ws[i].ate; if (f - a.ini >= 2.2 && (ws[i + 1].de - f > .3 || /[.?!,…]["”]?$/.test(ws[i].w))) { fim = Math.min(fimTake, Math.min(a.ini + 4, f + .05)); break; } }
+  return { fim, k, ate: fim };
 }
-// fator de escala no tempo t: começa em 1 e chega a 1 + força no fim do gancho
-export function zoomGancho(P, L, t) {
-  const g = P.padrao?.gancho; if (!g?.ativo || !g.zoom || !L.length) return 1;
-  const a = L[0], fim = fimGancho(P, L); if (a.c?.tipo === 'ad' || t < a.ini || t >= fim) return 1;   // antes e depois fica parado
-  return 1 + g.forca * suave(clamp((t - a.ini) / Math.max(.1, fim - a.ini), 0, 1));
+export const fimGancho = (P, L) => ganchoEm(P, L).fim;
+// fator de escala no tempo t: começa em 1 e chega a 1 + força no fim do gancho. l é o take desenhado: na passagem, o seguinte já entra em 1.
+export function zoomGancho(P, L, t, l) {
+  const g = P.padrao?.gancho; if (!g?.ativo || !g.zoom || !L.length || L[0].c?.tipo === 'ad' || t < L[0].ini) return 1;   // antes e depois fica parado
+  const { fim, k, ate } = ganchoEm(P, L); if (t >= ate || l && l.i > k) return 1;
+  return 1 + g.forca * suave(clamp((t - L[0].ini) / Math.max(.1, fim - L[0].ini), 0, 1));
 }
 export const corteGancho = (L, P) => P ? fimGancho(P, L) : L.length > 1 ? L[1].ini : L.length ? L[0].ini + L[0].d : 0;
 
@@ -308,8 +311,8 @@ export function errosDaFala(P, env = null) {
   return ivs;
 }
 // Limpa a fala: primeiro os erros, depois as pausas. Devolve a lista do que cortou, para o registro.
-export function limparFala(P, layoutFn, env = null) {
-  const er = errosDaFala(P, env), erros = er.length ? cortarIntervalos(P, layoutFn(), er.map(x => x.iv)) : 0;
+export function limparFala(P, layoutFn, env = null, { comErros = true } = {}) {
+  const er = comErros ? errosDaFala(P, env) : [], erros = er.length ? cortarIntervalos(P, layoutFn(), er.map(x => x.iv)) : 0;
   // o envelope é da linha do tempo antiga: refaz o envelope cortando os mesmos trechos
   let env2 = env; if (env && erros) { const tir = er.map(x => x.iv).sort((x, y) => x[0] - y[0]), keep = []; let k0 = 0;
     for (const [a, b] of tir) { const ka = Math.round(a / env.dt), kb = Math.round(b / env.dt); if (ka > k0) keep.push(env.r.subarray(k0, ka)); k0 = Math.max(k0, kb); }

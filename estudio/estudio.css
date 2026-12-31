@@ -2,7 +2,7 @@
 :root{--bg:#17181b;--topo:#1a1b1f;--vao:#08090a;--fg:#f1f2f4;--mudo:#969aa3;--fio:#ffffff1c;--perola:#eceef1;--tinta:#111215;--alto1:#2b2c32;--alto2:#202126;--r:14px;
  --faixa:max(8px,env(safe-area-inset-top,0px));--pe:max(10px,env(safe-area-inset-bottom,0px));--espectro:conic-gradient(from 20deg,#7fd8e8,#8f9bf5,#d58ce6,#f3a19b,#f1d489,#a8e2a4,#7fd8e8)}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;background:var(--bg);color:var(--fg);font:400 15px/1.35 Figtree,-apple-system,system-ui,sans-serif;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-text-size-adjust:100%}
+html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;background:var(--topo);color:var(--fg);font:400 15px/1.35 Figtree,-apple-system,system-ui,sans-serif;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-text-size-adjust:100%}
 input,textarea{-webkit-user-select:text;user-select:text}
 button,a{font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;text-decoration:none;touch-action:manipulation;cursor:pointer}
 button:disabled{opacity:.32}
@@ -10,7 +10,11 @@ button:focus-visible,a:focus-visible,textarea:focus-visible{outline:2px solid #a
 svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none;display:block}
 h1,h2,p{margin:0}
 [hidden]{display:none!important}
-.tela{position:fixed;inset:0;display:flex;flex-direction:column;background:linear-gradient(#1b1c20,#151619)}
+.tela{position:fixed;inset:0;display:flex;flex-direction:column;background:linear-gradient(#1b1c20,#1a1b1f) #1a1b1f}
+/* iPhone, app na Tela de Início. O sistema embaça o alto da página, menos quando encontra ali uma tarja lisa e fixa. E abre a
+   tela mais curta que o aparelho, na altura do relógio: por isso sobrava uma faixa vazia embaixo (defeito do iOS 26, WebKit 301108). */
+#tarja{position:fixed;left:0;right:0;top:0;height:max(12px,env(safe-area-inset-top,0px));background:var(--topo);z-index:2147483000;display:none}
+@media (display-mode:standalone){#tarja{display:block}html{min-height:min(100lvh,calc(100% + env(safe-area-inset-top,0px)))}}
 .alto{flex:none;display:flex;align-items:center;gap:4px;padding:var(--faixa) 10px 6px 12px;background:var(--topo);min-height:calc(var(--faixa) + 44px);position:relative;z-index:6}
 .vao{flex:1}
 .texto{min-height:38px;padding:0 9px;font-weight:500;font-size:15px;display:inline-flex;align-items:center;gap:4px;border-radius:10px;white-space:nowrap}
@@ -138,7 +142,7 @@ dialog::backdrop{background:#0009}
 .liga span small{display:block;color:var(--mudo);font-size:13px}
 .liga i{width:48px;height:29px;border-radius:15px;background:var(--vao);box-shadow:0 1px 3px #000 inset,0 .5px 0 #ffffff14;position:relative;flex:none;transition:background .15s}.liga i::after{content:'';position:absolute;left:3px;top:3px;width:23px;height:23px;border-radius:50%;background:#7b7f89;transition:transform .16s,background .16s}
 .liga[aria-checked=true] i{background:#c9d2f7}.liga[aria-checked=true] i::after{transform:translateX(19px);background:#1c1d22}
-.menu{display:grid}.menu button{min-height:50px;display:flex;align-items:center;gap:13px;border-bottom:.5px solid #ffffff10;text-align:left;font-size:16px;font-weight:500}.menu svg{color:var(--mudo)}.menu .perigo{color:#ff9db1}.menu .perigo svg{color:#ff9db1}
+.menu{display:grid}.menu button{min-height:50px;display:flex;align-items:center;gap:13px;border-bottom:.5px solid #ffffff10;text-align:left;font-size:16px;font-weight:500}.menu span{display:grid;gap:1px;padding:7px 0}.menu small{font-size:12.5px;font-weight:400;color:var(--mudo)}.menu svg{color:var(--mudo)}.menu .perigo{color:#ff9db1}.menu .perigo svg{color:#ff9db1}
 .linhas{display:grid;gap:10px}.linhas>div{display:grid;gap:6px}.linhas label{font-size:13.5px;color:var(--mudo)}
 #folha .campoT{height:auto;min-height:120px;overflow:auto;text-align:left}
 #recadoGrande{position:fixed;inset:auto;left:50%;top:50%;transform:translate(-50%,-50%);margin:0;width:min(340px,calc(100vw - 44px));height:auto;border-radius:22px;background:linear-gradient(#2a2b31,#1f2025);padding:22px 20px 16px;box-shadow:0 .5px 0 #ffffff33 inset,0 24px 70px #000d}
