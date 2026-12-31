@@ -21,7 +21,9 @@ export function tomDaVoz(x, sr) {
     if (!m || C[m] < .55) { ant = 0; continue; } const u = C[m - 1], v = C[m], w = C[m + 1], p = m + (u - w) / (2 * (u - 2 * v + w) || 1); F[h] = ant = s8 / p;
   }
   for (let h = 1; h < N - 1; h++) { if (F[h] && !F[h - 1] && !F[h + 1]) F[h] = 0; else if (!F[h] && F[h - 1] && F[h + 1] && Math.abs(F[h - 1] / F[h + 1] - 1) < .15) F[h] = (F[h - 1] + F[h + 1]) / 2; }
-  return F;
+  // contorno liso: é ele que manda na distância entre os ciclos novos, e não o tremido da medida
+  const R = new Float32Array(N); for (let h = 0; h < N; h++) { if (!F[h]) continue; const v = []; for (let k = -3; k <= 3; k++) { const g = h + k; if (g >= 0 && g < N && F[g] && Math.abs(F[g] / F[h] - 1) < .3) v.push(F[g]); } const o = [...v].sort((a, b) => a - b), md = o[o.length >> 1]; let s = 0, p = 0; for (const y of v) { const w = Math.abs(y / md - 1) < .08 ? 1 : .1; s += y * w; p += w; } R[h] = s / p; }
+  return R;
 }
 // Uma marca por ciclo da voz, sempre no mesmo ponto da onda. Fora da voz não há marca.
 function marcas(x, sr, F) {
@@ -39,18 +41,19 @@ function marcas(x, sr, F) {
 
 export function esticar(canais, sr, vel) {
   const N = canais[0].length, S = Math.max(1, Math.round(N / vel)), mono = canais.length > 1 ? canais[0].map((v, i) => (v + canais[1][i]) / 2) : canais[0];
-  const out = canais.map(() => new Float32Array(S)), peso = new Float32Array(S), G = marcas(mono, sr, tomDaVoz(mono, sr));
+  const out = canais.map(() => new Float32Array(S)), peso = new Float32Array(S), F = tomDaVoz(mono, sr), G = marcas(mono, sr, F);
+  const ciclo = i => { const p = i / sr / PASSO, h = Math.min(F.length - 1, Math.max(0, p | 0)), a = F[h], b = F[Math.min(F.length - 1, h + 1)]; return a && b ? sr / (a + (b - a) * (p - h)) : a || b ? sr / (a || b) : 0; };
   // soma um pedaço da origem, com subida até o meio e descida depois dele
   const poe = (c, e, d, em) => { for (let i = -e; i < d; i++) { const o = em + i, k = c + i; if (o < 0 || o >= S || k < 0 || k >= N) continue; const w = .5 + .5 * Math.cos(Math.PI * i / (i < 0 ? e : d)); peso[o] += w; for (let q = 0; q < out.length; q++) out[q][o] += canais[q][k] * w; } };
-  const H = Math.round(sr * .01), B = Math.round(sr * .006); let to = 0, gi = 0, fimAnt = 0;   // fimAnt: ponto da origem que continuaria naturalmente o último pedaço
+  const H = Math.round(sr * .01), B = Math.round(sr * .006); let to = 0, gi = 0, fimAnt = 0, Tant = 0;   // fimAnt: ponto da origem que continuaria naturalmente o último pedaço
   while (to < S) {
     const ts = to * vel; while (gi < G.length && G[gi].ate <= ts) gi++; const g = G[gi];
     if (g && ts >= g.de) {   // voz: o ciclo mais próximo, no lugar dele
       const m = g.ms; let k = 0, z = m.length - 1; while (k < z) { const h = (k + z) >> 1; m[h] < ts ? k = h + 1 : z = h; } if (k && ts - m[k - 1] < m[k] - ts) k--;
-      const T = Math.max(8, k + 1 < m.length ? m[k + 1] - m[k] : k ? m[k] - m[k - 1] : H), e = k ? m[k] - m[k - 1] : T; poe(m[k], e, T, to); to += T; fimAnt = m[k] + T;
+      const T = Math.max(8, k + 1 < m.length ? m[k + 1] - m[k] : k ? m[k] - m[k - 1] : H), e = k ? m[k] - m[k - 1] : T, Tn = Math.min(T * 1.5, Math.max(T * .6, ciclo(ts) || T)); poe(m[k], Tant ? Math.min(e, Math.ceil(Tant)) : e, Math.min(T, Math.ceil(Tn)), Math.round(to)); to += Tn; Tant = Tn; fimAnt = m[k] + Math.round(Tn);
     } else {   // sem tom: pedaço de 20 ms, encaixado onde a onda continua melhor a anterior
       let c = Math.round(ts); if (to && Math.abs(vel - 1) > .001) { let best = -Infinity, bc = c; const lim = Math.min(B, g ? Math.max(0, Math.round(g.de - c)) + B : B); for (let k = -B; k <= lim; k += 4) { let s = 0, en = 1e-9; for (let i = -H; i < H; i += 6) { const u = mono[fimAnt + i] || 0, v = mono[c + k + i] || 0; s += u * v; en += v * v; } const r = s / Math.sqrt(en); if (r > best) { best = r; bc = c + k; } } c = bc; }
-      poe(c, H, H, to); to += H; fimAnt = c + H;
+      to = Math.round(to); poe(c, H, H, to); to += H; Tant = 0; fimAnt = c + H;
     }
   }
   for (let i = 0; i < S; i++) { const w = peso[i]; if (w > .05) for (const o of out) o[i] /= w; }
