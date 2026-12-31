@@ -4,7 +4,7 @@ import { ls, W, H, total, P, V, camadas, ehAD, brollsEm, M, fmt, st } from './es
 import { desenhar, hits, pedirDesenho, tela } from './cena.js';
 import { esperar, picoDe, QX, LeitorQuadros, videoDe, prontoV, aacDoArquivo, seekV } from './midia.js';
 import { detectorRosto } from './recorte.js';
-import { agendarAudio, AC, irPara, sincronizarVideos, porAC } from './som.js';
+import { segurarPico } from './voz.js'; import { agendarAudio, aprontarVoz, AC, irPara, sincronizarVideos, porAC } from './som.js';
 import { progresso, reg } from './ganchos.js';
 
 const EXP_RES = [['720', 'HD 720p'], ['1080', 'Full HD 1080p'], ['2160', '4K']];
@@ -73,6 +73,7 @@ async function exportarQuadros({ vc, ac }, e) {
   const oc = new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(2, Math.ceil(T * sr) + 1, sr);
   agendarAudio(oc, 0, 0, oc.destination); const ab = await oc.startRendering(), pico = picoDe(ab);
   const L0 = ab.getChannelData(0), L1 = ab.numberOfChannels > 1 ? ab.getChannelData(1) : L0, bloco = 4800;
+  { const p = segurarPico(L1 === L0 ? [L0] : [L0, L1]); if (p > .94) reg('exportação: pico do som em ' + p.toFixed(2) + ', segurado em 0,94'); }
   for (let i = 0; i < ab.length; i += bloco) { const n = Math.min(bloco, ab.length - i), d = new Float32Array(n * 2); d.set(L0.subarray(i, i + n), 0); d.set(L1.subarray(i, i + n), n);
     const a = new AudioData({ format: 'f32-planar', sampleRate: sr, numberOfFrames: n, numberOfChannels: 2, timestamp: Math.round(i * 1e6 / sr), data: d }); ae.encode(a); a.close(); }
   await ae.flush(); if (falha) throw falha; if (!nAud) throw new Error('o aparelho não gerou a faixa de som');
@@ -128,7 +129,7 @@ async function exportarTempoReal(e) { // aparelho sem WebCodecs: toca do começo
   const rec = new MediaRecorder(fluxo, { mimeType: tipo, videoBitsPerSecond: e.bps }), partes = []; rec.ondataavailable = e => e.data.size && partes.push(e.data);
   const pronto = new Promise(ok => rec.onstop = ok);
   irPara(0); for (const l of camadas(0)) { const v = videoDe(l.c); await prontoV(v); await seekV(v, l.local); }
-  rec.start(500); const quando = AC.currentTime + .1, fontes = agendarAudio(AC, 0, quando, dest);
+  aprontarVoz(); rec.start(500); const quando = AC.currentTime + .1, fontes = agendarAudio(AC, 0, quando, dest);
   await new Promise(fim => { const passo = () => { const t = AC.currentTime - quando;
     if (st.cancelar || t >= T) { fontes.forEach(s => { try { s.stop(); } catch {} }); Object.values(V).forEach(v => v.pause()); return fim(); }
     if (t >= 0) { sincronizarVideos(t); desenhar(t, true); progresso('Gravando', 'Tocando o vídeo para gravar · não troque de tela', t / T); }

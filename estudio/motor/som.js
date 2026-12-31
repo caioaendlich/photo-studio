@@ -3,12 +3,26 @@ import { P, layout, M, clamp, total, SB, st, camadas, ehAD, brollsEm, V } from '
 import { bufDe, tocavel, videoDe, podarVideos, trocarParaLeve } from './midia.js';
 import { ajustarTela, desenhar, ES, pedirDesenho, esquecerMascara, teveMascara } from './cena.js';
 import { status, botaoPlay, reg, rolarTL } from './ganchos.js';
+import { curvaDaVoz, CORTE } from './voz.js';
 
+// Voz do Light Touch: a curva de ganho da fala é medida na sequência montada e fica guardada até algo do som mudar.
+const comVozLT = () => !!P.padrao?.voz?.lt;
+let curvaLT = null;
+function aprontarVoz() {
+  if (!comVozLT()) return null; const L = layout(), T = total(), itens = [];
+  for (const l of L) { const c = l.c, b = M[c.media]?.buf; if (!b || c.vol <= 0) continue; itens.push({ ini: l.ini, d: l.d, de: c.ini, vel: c.vel, vol: c.vol, fIn: Math.max(c.fIn, l.i > 0 ? L[l.i - 1].ov : 0), fOut: Math.max(c.fOut, l.ov), sr: b.sampleRate, b }); }
+  const chave = JSON.stringify([T, L.map(l => [l.c.media, !!M[l.c.media]?.buf, l.ini, l.d, l.c.ini, l.c.vel, l.c.vol, l.c.fIn, l.c.fOut, l.ov])]);
+  if (curvaLT?.chave === chave) return curvaLT.r;
+  const t0 = performance.now(), r = curvaDaVoz(itens.map(({ b, ...x }) => ({ ...x, ch: Array.from({ length: Math.min(2, b.numberOfChannels) }, (_, k) => b.getChannelData(k)) })), T);
+  curvaLT = { chave, r }; reg('voz Light Touch: ' + (r ? 'fala em ' + r.medido?.toFixed(1) + ' LUFS, ganho de ' + (20 * Math.log10(r.curva[r.curva.length >> 1])).toFixed(1) + ' dB no meio' : 'sem fala para medir') + ' · ' + Math.round(performance.now() - t0) + ' ms'); return r;
+}
 function agendarAudio(ac, tIni, quando, saida, { semMusica = false } = {}) {
-  const fontes = [], vozAuto = P.padrao?.voz?.auto !== false;
+  const fontes = [], lt = semMusica ? null : aprontarVoz(), vozAuto = !lt && P.padrao?.voz?.auto !== false;
   let saidaVoz = saida; if (vozAuto) { const cp = ac.createDynamicsCompressor(); cp.threshold.value = -3; cp.knee.value = 0; cp.ratio.value = 20; cp.attack.value = .003; cp.release.value = .1; cp.connect(saida); saidaVoz = cp; }   // limitador: o ganho não estoura
   // Música e efeitos seguem direto para a saída. A detecção de pausas usa o sinal original.
   if(!semMusica && P.padrao?.voz?.suave) saidaVoz=PD.vozSuave(ac,saidaVoz);
+  if (lt) { const hp = ac.createBiquadFilter(), g = ac.createGain(); hp.type = 'highpass'; hp.frequency.value = CORTE; hp.Q.value = -3.0103; hp.connect(g); g.connect(saidaVoz);   // no corta-graves o Q é em dB: 0,707
+    const q = Math.min(lt.curva.length - 2, Math.max(0, Math.round(tIni / lt.dt))), cv = lt.curva.subarray(q); g.gain.value = cv[0]; g.gain.setValueCurveAtTime(cv, quando, (cv.length - 1) * lt.dt); saidaVoz = hp; }
   for (const l of layout()) {
     const c = l.c, m = M[c.media], b = m && m.buf; if (!b || c.vol <= 0) continue;
     const fimL = l.ini + l.d; if (fimL <= tIni) continue;
@@ -74,6 +88,7 @@ async function tocar() {
     await Promise.race([Promise.all(ls.map(l => tocavel(videoDe(l.c), l.local))), new Promise(r => setTimeout(r, 3000))]);
     if (!st.tocando) return; sincronizarVideos.rebuscas = 0; const esp = performance.now() - t0p; if (esp > 300) reg('play: esperou ' + Math.round(esp) + ' ms o vídeo ficar pronto'); }
   reg('play · AudioContext ' + AC.state + ' · audioSession ' + (navigator.audioSession ? navigator.audioSession.type : 'não tem') + ' · som dos takes: ' + P.clipes.slice(0, 3).map(c => M[c.media]?.buf ? 'ok' : 'pelo vídeo').join(','));
+  if (!st.somPeloVideo) aprontarVoz();   // a conta vem antes de marcar a hora: senão a voz sai atrasada da imagem
   const quando = AC.currentTime + 0.08;
   fontesAtivas = st.somPeloVideo ? [] : agendarAudio(AC, st.t, quando, AC.destination);
   relogio = st.somPeloVideo ? { perf: performance.now(), t: st.t } : { ac: quando, t: st.t, ultAc: AC.currentTime, ultPerf: performance.now() };
@@ -101,6 +116,12 @@ async function tocar() {
     raf = requestAnimationFrame(passo);
   };
   raf = requestAnimationFrame(passo);
+}
+// Trocar o som no meio do play, para comparar de ouvido: a fala continua do mesmo ponto com o som novo.
+function trocarSom() {
+  if (!st.tocando || st.somPeloVideo || !AC || !relogio || relogio.perf !== undefined) return; aprontarVoz();
+  const quando = AC.currentTime + 0.05, t = relogio.t + Math.max(0, quando - relogio.ac); if (t >= total() - .1) return;
+  fontesAtivas.forEach(s => { try { s.stop(quando); } catch {} }); fontesAtivas = agendarAudio(AC, t, quando, AC.destination);
 }
 function sincronizarVideos(t) {
   const cs = camadas(t), ativos = new Set(cs.map(l => l.c.id));
@@ -152,4 +173,4 @@ function irPara(t, rolar = true) {
 async function carregarSom(id, file) { try { const ac = AC || new (window.AudioContext || window.webkitAudioContext)(); const ab = await file.arrayBuffer();
   SB[id] = await new Promise((ok, no) => { const r = ac.decodeAudioData(ab, ok, no); if (r && r.then) r.then(ok, no); }); } catch (e) { reg('som do padrão ' + id + ' não abriu: ' + (e?.message || e)); } }
 
-export { agendarAudio, prepararAudio, AC, fontesAtivas, relogio, raf, garantirAC, tocar, sincronizarVideos, somMudo, sessaoDeSom, parar, irPara, carregarSom, porAC, esParado, menosNitida };
+export { agendarAudio, aprontarVoz, trocarSom, prepararAudio, AC, fontesAtivas, relogio, raf, garantirAC, tocar, sincronizarVideos, somMudo, sessaoDeSom, parar, irPara, carregarSom, porAC, esParado, menosNitida };

@@ -62,7 +62,8 @@ function notarLegenda(novo) { const r = JSON.stringify(pega(P.leg || {}, K_LEG))
 
 /* ---------- música e voz ---------- */
 export const somInicial = () => ({ vol: .8, fIn: .5, fOut: 1.5, ...G.som?.musica });
-export function aplicarSom() { const p = P.padrao; if (!p || !G.som) return; if (G.som.duck) Object.assign(p.duck, G.som.duck); if (G.som.voz) p.voz = { ...p.voz, ...G.som.voz }; }
+// A voz nasce com o som do Light Touch, aprovado em 28/12 e pedido em 30/12. Quem já tinha desligado o ajuste automático continua com a voz original.
+export function aplicarSom() { const p = P.padrao; if (!p) return; const s = G.som || {}; if (s.duck) Object.assign(p.duck, s.duck); p.voz = { ...p.voz, lt: s.voz?.auto !== false, ...s.voz }; }
 function notarSom(novo) { const m = P.musica, r = JSON.stringify([m ? pega(m, ['vol', 'fIn', 'fOut']) : null, P.padrao?.duck, P.padrao?.voz]); if (!novo && somVisto && r !== somVisto) { const [mu, duck, voz] = JSON.parse(r); G.som = { ...G.som, ...(mu ? { musica: mu } : {}), duck, ...(voz ? { voz } : {}) }; guardar(); } somVisto = r; }
 
 /* ---------- imagem: cor, luz, sombra e ambiente ---------- */
