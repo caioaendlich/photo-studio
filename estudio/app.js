@@ -1,6 +1,6 @@
 // Media Studio, editor de vídeo. Entrada do app: liga o motor à tela e segue a ordem de uso, do vídeo escolhido ao arquivo pronto.
 import './motor/silencio.js'; import * as PD from '../video-padrao.js'; import * as PL from '../celular/plataforma.js';
-import { P, st, ls, total, projAtual, SB } from './motor/estado.js'; import { tocar, parar, irPara, carregarSom } from './motor/som.js'; import { pedirTinta } from './motor/cena.js';
+import { P, M, st, ls, total, projAtual, SB } from './motor/estado.js'; import { emPreparo } from './motor/midia.js'; import { tocar, parar, irPara, carregarSom } from './motor/som.js'; import { pedirTinta } from './motor/cena.js';
 import { dbGet, migrar } from './motor/guarda.js'; import { ui, reg, VERSAO } from './motor/ganchos.js';
 import { criarProjeto, abrirProjeto, limparEditor, salvarAgora, desfazer, refazer, commitDepois, commitJa, prepararImagens, receberVideos } from './projeto.js';
 import * as F from './fluxo.js'; import { MOTORES, indice } from './fala/ouvir.js';
@@ -19,10 +19,20 @@ ui.progresso = (t, d, p) => { if (t === undefined) { ouvido = ''; acesa(false); 
 ui.ouvido = t => { ouvido = t; $('esperaO').textContent = t.slice(-110).replace(/^\S*\s/, t.length > 110 ? '' : '$&'); };
 $('esperaX').onclick = () => { $('esperaD').textContent = 'Parando'; F.cancelar(); };
 ui.aviso = (t, m, b) => avisar(t, m, b); ui.play = () => { $('tocar').innerHTML = ic(st.tocando ? 'pausa' : 'tocar'); $('tocar').setAttribute('aria-label', st.tocando ? 'Pausar' : 'Tocar'); if (!st.tocando) { leg.parouDeTocar(); setTimeout(leg.agulha, 0); } palco.marcar(); };
-ui.historico = (a, b) => { $('desfazer').disabled = !a; $('refazer').disabled = !b; }; ui.tudo = soMarca => { linha.pedir(); linha.relogio(); band.refazer(); if (!soMarca) palco.encaixar(); };
+ui.historico = (a, b) => { $('desfazer').disabled = !a; $('refazer').disabled = !b; }; ui.tudo = soMarca => { preparo(); linha.pedir(); linha.relogio(); band.refazer(); if (!soMarca) palco.encaixar(); };
 ui.commitDepois = commitDepois; ui.tocarTrecho = leg.ouvirTrecho; const linhaEm = ui.linhaEm; ui.linhaEm = t => { linhaEm(t); leg.andou(); }; const tempo = ui.tempo; ui.tempo = () => { tempo(); if (!st.tocando) { leg.agulha(); band.agulha(); } band.andou(); };
 let avisouEspaco = false; ui.semEspaco = e => { if (avisouEspaco) return; avisouEspaco = true; avisar('O aparelho não guardou', 'Falta espaço para guardar este projeto. Você pode editar e exportar agora, mas ele não vai estar aqui depois de fechar.\n\nDetalhe: ' + (e?.message || e)); };
-ui.avisoPreparo = q => { if (q === 'sem-guardar') ui.semEspaco(new Error('vídeo grande demais para o espaço livre')); };
+ui.avisoPreparo = q => { if (q === 'sem-guardar') ui.semEspaco(new Error('vídeo grande demais para o espaço livre')); preparo(); };
+// Vídeo em 4K ganha uma cópia leve antes de ficar solto para editar. O anel na barra do tempo mostra quanto falta e avisa quando pode começar.
+// Projeto reaberto com a cópia já guardada não mostra nada: está pronto.
+const lote = new Set(); let fimPreparo = 0;
+function preparo() {
+  const ms = new Set([...P.clipes, ...(P.camadas || [])].map(c => M[c.media]).filter(Boolean)), falta = m => emPreparo(m) && m.thumbsPelaLeve, fila = [...ms].filter(falta), b = $('preparo'), diz = (t, ok) => { b.hidden = false; b.classList.toggle('ok', ok); b.lastElementChild.textContent = t; };
+  for (const m of lote) if (!ms.has(m)) lote.delete(m); for (const m of fila) lote.add(m);
+  if (fila.length) { clearTimeout(fimPreparo); fimPreparo = 0; const p = [...lote].reduce((s, m) => s + (falta(m) ? Math.min(.99, m._leveProg || 0) : 1), 0) / lote.size; if (b.hidden || b.classList.contains('ok')) b.setAttribute('aria-label', 'Preparando o vídeo'); b.querySelector('svg')?.remove(); b.firstElementChild.style.setProperty('--p', Math.max(.07, p)); diz('Preparando ' + Math.floor(p * 100) + '%', false); }
+  else if (lote.size) { lote.clear(); b.setAttribute('aria-label', 'Pode editar'); if (!b.querySelector('svg')) b.lastElementChild.insertAdjacentHTML('beforebegin', ic('ok')); diz('Pode editar', true); fimPreparo = setTimeout(() => { fimPreparo = 0; b.hidden = true; }, 7000); }
+  else if (!fimPreparo) b.hidden = true;
+}
 ui.pedirArquivo = async (t, m) => (await avisar(t, m, [['Escolher o vídeo', 'sim', true], ['Agora não', null]])) === 'sim' ? (await escolherArquivo('video/*', false))[0] : null;
 ui.escreverLegenda = async deNovo => { const r = await F.legendar({ deNovo }); if (!r) return; leg.verFrase(null); irPara(P.palavras[0].de + .05); band.abrir('legenda'); recado(r.faltas ? r.faltas + (r.faltas > 1 ? ' trechos ficaram sem texto. Toque para ouvir.' : ' trecho ficou sem texto. Toque para ouvir.') : 'Fala inteira escrita.', false, 6000); };
 
