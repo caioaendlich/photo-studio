@@ -11,16 +11,18 @@ export function tomDaVoz(x, sr) {
   for (let i = 0; i < n; i++) { let s = 0; for (let k = 0; k < q; k++) s += x[i * q + k]; d[i] = s / q; }
   const L0 = Math.floor(s8 / F_MAX), L1 = Math.ceil(s8 / F_MIN), J = Math.round(s8 * .03), N = Math.floor(x.length / sr / PASSO), E = new Float32Array(N); let teto = 0;
   for (let h = 0; h < N; h++) { const c = Math.round(h * PASSO * s8); let e = 0; for (let i = Math.max(0, c - 120); i < Math.min(n, c + 120); i++) e += d[i] * d[i]; E[h] = Math.sqrt(e / 240); if (E[h] > teto) teto = E[h]; }
-  const F = new Float32Array(N), C = new Float32Array(L1 + 2); let ant = 0;
+  // Cada instante tem alguns tons possíveis. Vale o caminho mais contínuo entre eles, para a voz não pular uma oitava.
+  const F = new Float32Array(N), C = new Float32Array(L1 + 2), K = []; const mudo = [{ f: 0, v: .5 }];
   for (let h = 0; h < N; h++) {
-    if (E[h] < teto * .02) { ant = 0; continue; }
-    const a = Math.round(h * PASSO * s8) - (J >> 1) - (L1 >> 1); if (a < 0 || a + J + L1 + 1 >= n) { ant = 0; continue; }
-    let e0 = 0; for (let i = 0; i < J; i++) e0 += d[a + i] * d[a + i]; if (!e0) { ant = 0; continue; } let el = 0; for (let i = 0; i < J; i++) el += d[a + L0 - 1 + i] ** 2;
+    if (E[h] < teto * .02) { K.push(mudo); continue; }
+    const a = Math.round(h * PASSO * s8) - (J >> 1) - (L1 >> 1); if (a < 0 || a + J + L1 + 1 >= n) { K.push(mudo); continue; }
+    let e0 = 0; for (let i = 0; i < J; i++) e0 += d[a + i] * d[a + i]; if (!e0) { K.push(mudo); continue; } let el = 0; for (let i = 0; i < J; i++) el += d[a + L0 - 1 + i] ** 2;
     for (let L = L0 - 1; L <= L1 + 1; L++) { let s = 0; for (let i = 0; i < J; i++) s += d[a + i] * d[a + i + L]; C[L] = s / Math.sqrt(e0 * el + 1e-20); el += d[a + L + J] ** 2 - d[a + L] ** 2; }
-    let m = 0, mv = 0; for (let L = L0; L <= L1; L++) if (C[L] > C[L - 1] && C[L] >= C[L + 1]) { const v = C[L] - .012 * Math.log2(L / L0) + (ant && Math.abs(Math.log2(L * ant / s8)) < .2 ? .06 : 0); if (v > mv) { mv = v; m = L; } }
-    if (!m || C[m] < .55) { ant = 0; continue; } const u = C[m - 1], v = C[m], w = C[m + 1], p = m + (u - w) / (2 * (u - 2 * v + w) || 1); F[h] = ant = s8 / p;
+    const c = [mudo[0]]; for (let L = L0; L <= L1; L++) if (C[L] > .3 && C[L] > C[L - 1] && C[L] >= C[L + 1]) { const u = C[L - 1], v = C[L], w = C[L + 1], p = L + (u - w) / (2 * (u - 2 * v + w) || 1); c.push({ f: s8 / p, v: v - .01 * Math.log2(L / L0) }); }
+    K.push(c.length > 6 ? [c[0], ...c.slice(1).sort((x, y) => y.v - x.v).slice(0, 5)] : c);
   }
-  for (let h = 1; h < N - 1; h++) { if (F[h] && !F[h - 1] && !F[h + 1]) F[h] = 0; else if (!F[h] && F[h - 1] && F[h + 1] && Math.abs(F[h - 1] / F[h + 1] - 1) < .15) F[h] = (F[h - 1] + F[h + 1]) / 2; }
+  let D = K[0]?.map(c => c.v) || []; const T = []; for (let h = 1; h < N; h++) { const t = [], n = K[h].map((c, i) => { let m = -Infinity, q = 0; K[h - 1].forEach((b, k) => { const v = D[k] - (!b.f !== !c.f ? .14 : b.f ? .35 * Math.abs(Math.log2(b.f / c.f)) : 0); if (v > m) { m = v; q = k; } }); t[i] = q; return m + c.v; }); T.push(t); D = n; }
+  for (let h = N - 1, k = D.indexOf(Math.max(...D)); h >= 0; h--) { F[h] = K[h][k]?.f || 0; if (h) k = T[h - 1][k]; }
   // contorno liso: é ele que manda na distância entre os ciclos novos, e não o tremido da medida
   const R = new Float32Array(N); for (let h = 0; h < N; h++) { if (!F[h]) continue; const v = []; for (let k = -3; k <= 3; k++) { const g = h + k; if (g >= 0 && g < N && F[g] && Math.abs(F[g] / F[h] - 1) < .3) v.push(F[g]); } const o = [...v].sort((a, b) => a - b), md = o[o.length >> 1]; let s = 0, p = 0; for (const y of v) { const w = Math.abs(y / md - 1) < .08 ? 1 : .1; s += y * w; p += w; } R[h] = s / p; }
   return R;
