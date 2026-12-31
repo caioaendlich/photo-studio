@@ -46,7 +46,7 @@ export function limparEditor() {
 function nomePadrao(ini = 'Vídeo') { const d = new Date(); return ini + ' ' + d.toLocaleDateString('pt-BR', { day: 'numeric', month: 'short' }).replace('.', '') + ', ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); }
 export async function abrirProjeto(id) {
   const s = await dbGet('proj:' + id).catch(() => null); if (!s) { await aviso('Projeto não encontrado', 'Este projeto não está mais guardado neste aparelho.'); return false; }
-  limparEditor(); const p = JSON.parse(s), n = p.clipes.length; await carregarMidias(p);
+  limparEditor(); const p = JSON.parse(s), n = p.clipes.length; st.somCerto = p.somCerto; await carregarMidias(p);
   if (n && !p.clipes.length) { limparEditor(); return false; }   // sem o vídeo, o projeto guardado fica intacto
   if (p.story?.retrato === true && p.story.foco === undefined && p.story.densidade === undefined) delete p.story.retrato;
   porP(p); PD.padrao(P); P.camadas ||= []; porProjeto(id); porFormato(P.formato); legUltima = JSON.stringify(P.palavras || []); garantirLinhas(); ajustarTela(esParado()); commit(); hist = []; historico();

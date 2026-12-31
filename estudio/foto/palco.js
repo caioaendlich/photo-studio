@@ -1,7 +1,7 @@
 // A prévia da foto: ocupa o espaço livre, cresce durante um ajuste e aproxima no texto com o teclado aberto. Uma seleção só, desenhada por cima.
 import { st, W, H, ganchos, render, cobrir, enquadramento, posicionarFoto, encaixarFoto } from './motor.js';
 import { ativo } from '../../posts-fundo.js'; import { alvoAmpliacao } from '../../posts-editorial-effects.js';
-import { ui } from '../motor/ganchos.js'; import { guardar } from './projeto.js'; import { porTam, medida, linhasGuia, sel, recolocar } from './acoes.js'; import { $ } from '../ui/pecas.js';
+import { ui } from '../motor/ganchos.js'; import { guardar } from './projeto.js'; import { porTam, medida, linhasGuia, sel, recolocar } from './acoes.js'; import { $, assentar } from '../ui/pecas.js';
 const palco = $('palco'), molde = $('molde'), tela = $('tela'), moldura = $('moldura'), mira = $('mira'), ctx = tela.getContext('2d'), cl = (v, a, b) => Math.max(a, Math.min(b, v));
 let caixa = { x: 0, y: 0, k: 1 }, regulando = null, foco = null, quadro = 0, original = false;
 
@@ -14,9 +14,9 @@ export const verOriginal = v => { original = v; document.body.classList.toggle('
 /* ---------- onde a foto fica ---------- */
 export const focar = v => { foco = v; encaixar(); };
 function alvo() { const cw = palco.clientWidth, ch = palco.clientHeight, w = W(), h = H(); if (!cw || !ch) return null; const pr = palco.getBoundingClientRect();
-  if (regulando) { const y0 = Math.max(parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--faixa')) || 8, 8), y1 = regulando.getBoundingClientRect().top - 8, a = y1 - y0, k = Math.min(cw / w, a / h); return { k, x: (cw - w * k) / 2, y: y0 - pr.top + (a - h * k) / 2 }; }
+  if (regulando) { const y0 = pr.top + 2, y1 = regulando.getBoundingClientRect().top - 8, a = y1 - y0, k = Math.min(cw / w, a / h); return { k, x: (cw - w * k) / 2, y: y0 - pr.top + (a - h * k) / 2 }; }
   if (foco != null) { const pt = parseFloat(getComputedStyle(palco).paddingTop) || 0, util = ch - pt, k = Math.max(Math.min(cw / w, util / h), Math.min(cw / w, 1)); if (h * k <= util) return { k, x: (cw - w * k) / 2, y: pt + (util - h * k) / 2 }; return { k, x: (cw - w * k) / 2, y: cl(pt + util * .5 - foco * h * k, pt + util - h * k, pt) }; }
-  const m = 8, k = Math.min((cw - 2 * m) / w, (ch - 2 * m) / h); return { k, x: (cw - w * k) / 2, y: (ch - h * k) / 2 }; }
+  return assentar(cw, ch, w, h); }
 export function encaixar() { const a = alvo(); if (!a) return; caixa = a; molde.style.width = W() * a.k + 'px'; molde.style.height = H() * a.k + 'px'; molde.style.transform = `translate(${a.x}px,${a.y}px)`; const s = st.formato === 'story'; molde.classList.toggle('story', s); marcar(); }
 export function animar(f) { document.body.classList.add('anda'); f(); clearTimeout(animar.t); animar.t = setTimeout(() => { document.body.classList.remove('anda'); marcar(); }, 260); }
 export function crescer(liga, trilho) { regulando = liga ? trilho : null; document.body.classList.toggle('regulando', !!liga); animar(encaixar); }

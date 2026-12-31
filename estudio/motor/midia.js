@@ -80,6 +80,8 @@ async function adicionarMidia(file, guardar = true, idFixo, adiarImagem = false)
   }
   reg('vídeo: ' + (file.size / 1e6).toFixed(0) + ' MB, ' + v.videoWidth + 'x' + v.videoHeight + ', ' + (v.duration || 0).toFixed(1) + ' s, ' + (file.type || '?'));
   const m = { id, file, url, nome: file.name || 'vídeo', dur: isFinite(v.duration) && v.duration > 0 ? v.duration : 10, vw: v.videoWidth, vh: v.videoHeight, thumbs: [], buf: undefined };
+  // Projeto cortado antes de 31/12 guarda os cortes no relógio antigo do som. Ele continua abrindo igual; só vídeo novo usa o som no ponto certo.
+  if (idFixo) m.somVelho = !st.somCerto?.[id]; else (P.somCerto ||= {})[id] = 1;
   M[id] = m; v.remove();
   if (guardar) m.guardando = guardarArquivo('midia:' + id, { file, nome: m.nome }).then(() => true, e => { if (M[id] === m) avisoPreparo('sem-guardar'); m.naoGuardou = String(e?.message || e); return false; });
   if (adiarImagem) m.imagemPendente = true;
@@ -126,7 +128,7 @@ function emprestar(c) {
 }
 function videoDe(c) {
   let v = V[c.id] || (st.exportando ? null : emprestar(c));
-  if (!v) { v = document.createElement('video'); v.playsInline = true; v.setAttribute('playsinline', ''); v.muted = true; v.preload = 'auto';
+  if (!v) { v = document.createElement('video'); v.preservesPitch = v.webkitPreservesPitch = true; v.playsInline = true; v.setAttribute('playsinline', ''); v.muted = true; v.preload = 'auto';
     v.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover'; v.src = M[c.media].prox || M[c.media].url; v._m = c.media; caixaVideos.appendChild(v); v.load(); v.onseeked = chegouQuadro;
     v.addEventListener('loadeddata', () => {
       // Na exportação o relógio pertence ao codificador. A agulha da prévia
@@ -159,15 +161,16 @@ async function bufDe(m) { // áudio decodificado da mídia (null se não tiver s
     const dec = ab => new Promise((ok, no) => { const r = ac.decodeAudioData(ab, ok, no); if (r && r.then) r.then(ok, no); });
     let buf = null;
     // 1º: só a faixa AAC, lida do arquivo em pedaços (vídeo 4K do iPhone tem centenas de MB; carregar inteiro derruba o Safari)
-    try { const adts = await aacDoArquivo(m.file, m); if (adts) { buf = await dec(adts); m.somPor = 'faixa AAC'; } } catch (e) { console.warn('som do container', e); m.somErro = String(e?.message || e); }
+    try { const adts = await aacDoArquivo(m.file, m); if (adts) { buf = semPreparo(await dec(adts), m.somVelho ? m.somPulo = 0 : m.somPulo); m.somPor = 'faixa AAC'; } } catch (e) { console.warn('som do container', e); m.somErro = String(e?.message || e); }
     // 2º: arquivo inteiro, só quando é pequeno (mp3, m4a, vídeos curtos)
     if ((!buf || picoDe(buf) < .002) && m.file.size < 120e6) { try { const b = await dec(await m.file.arrayBuffer()); if (b && (!buf || picoDe(b) > picoDe(buf))) { buf = b; m.somPor = 'direto'; } } catch (e) { m.somErro = (m.somErro ? m.somErro + '; ' : '') + String(e?.message || e); } }
     if (ac !== AC && ac.close) ac.close();
-    reg('som: ' + (buf ? (m.somPor + ', ' + buf.duration.toFixed(1) + ' s, pico ' + picoDe(buf).toFixed(3)) : 'NÃO LIDO') + (m.somErro ? ' · erro: ' + m.somErro : ''));
+    reg('som: ' + (buf ? (m.somPor + ', ' + buf.duration.toFixed(1) + ' s' + (m.somPulo ? ', ' + Math.round(m.somPulo * 1000) + ' ms de preparo tirados' : '') + ', pico ' + picoDe(buf).toFixed(3)) : 'NÃO LIDO') + (m.somErro ? ' · erro: ' + m.somErro : ''));
     m.buf = buf; return buf;
   })();
   return m._dec;
 }
+function semPreparo(b, s) { const n = Math.round((s || 0) * b.sampleRate); if (n < 1 || n >= b.length) return b; const r = new AudioBuffer({ length: b.length - n, numberOfChannels: b.numberOfChannels, sampleRate: b.sampleRate }); for (let c = 0; c < b.numberOfChannels; c++) r.copyToChannel(b.getChannelData(c).subarray(n), c); return r; }
 function picoDe(b) { let p = 0; for (let c = 0; c < b.numberOfChannels; c++) { const d = b.getChannelData(c); for (let i = 0; i < d.length; i += 97) { const v = Math.abs(d[i]); if (v > p) p = v; } } return p; }
 let mp4boxP = null;
 function carregarMp4box() { return mp4boxP ||= new Promise((ok, no) => { if (window.MP4Box) return ok(window.MP4Box); const s = document.createElement('script'); s.src = new URL('../../celular/mp4box.all.min.js', import.meta.url).href;
@@ -303,6 +306,8 @@ async function aacDoArquivo(file, ret) { // tira a faixa AAC do .mov/.mp4 lendo 
   try { const vt = (info.videoTracks || [])[0]; if (vt && ret) ret.fps = vt.nb_samples / (vt.duration / vt.timescale); } catch {}
   const faixa = (info.audioTracks || []).find(t => /^mp4a/.test(t.codec)); if (!faixa) return null;
   const trak = f.getTrackById(faixa.id), ss = trak.samples || []; if (!ss.length) return null;
+  // O codificador do iPhone põe 44 ms de preparo antes do som, e o arquivo avisa quanto pular. Sem isso a voz saía 44 ms depois da boca (31/12/2026).
+  try { const e = (trak.edts?.elst?.entries || []).find(e => e.media_time > 0); if (e && ret) ret.somPulo = Math.min(.25, e.media_time / (trak.mdia.mdhd.timescale || faixa.timescale)); } catch {}
   let aot = 2, sfi = 4, ch = faixa.audio?.channel_count || 2;
   const SR = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350];
   const sr = faixa.audio?.sample_rate || 44100; if (SR.includes(sr)) sfi = SR.indexOf(sr);

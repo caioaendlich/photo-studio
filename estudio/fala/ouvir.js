@@ -2,7 +2,7 @@
 // A fala é escrita uma vez por vídeo e fica presa a ele: cortar, mover ou esticar o take não pede para ouvir de novo.
 import { P, M, st, clamp, novoId, ls, ehAD, V, projAtual } from '../motor/estado.js';
 import { bufDe, picoDe, soltarVideo } from '../motor/midia.js';
-import { corrigirTermos, corrigirVocab, aplicarAprendido } from '../motor/vocabulario.js';
+import { corrigirTermos, corrigirVocab, aplicarAprendido } from '../motor/vocabulario.js'; import { numeros } from '../motor/enfase.js';
 import { refazPor, refazLer } from '../motor/guarda.js';
 import { reg } from '../motor/ganchos.js';
 import { trechosDeVoz, vozPeloVolume, cobertura } from './voz.js'; import { PARTES, GUARDA, endereco } from './modelo.js';
@@ -70,7 +70,7 @@ export async function escreverFala(andar, { deNovo = false, simples = false } = 
       coberto += cobertura(vz.trechos, F.ws); falado++; reg('legenda: ' + F.ws.length + ' palavras, ' + Math.round(cobertura(vz.trechos, F.ws) * 100) + '% da voz com texto, ' + F.faltas.length + ' trecho(s) sem texto');
     }
     let ws = F.ws.map(w => ({ ...w })); ws.forEach((w, i) => { if (/^lazer/i.test(w.w) && ws.slice(Math.max(0, i - 4), i + 5).some(v => /^(co2|fracionado|ablativo|disparo|pulsado)/i.test(v.w))) w.w = w.w.replace(/lazer/i, x => x[0] === 'L' ? 'Laser' : 'laser'); });
-    ws = aplicarAprendido(corrigirVocab(corrigirTermos(ws)));
+    ws = numeros(aplicarAprendido(corrigirVocab(corrigirTermos(ws))));
     fonte.push(...ws.map(({ de, ate, ...w }) => ({ ...w, id: novoId('w'), m: m.id, s: de, e: Math.max(de + .06, ate) }))); faltas.push(...F.faltas.map(([s, e]) => ({ m: m.id, s, e })));
   }
   if (mudos && !fonte.length) throw new Error('som-mudo');

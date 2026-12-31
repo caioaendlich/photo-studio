@@ -1,3 +1,4 @@
+import { temTabela } from './cores.js';
 
 let W = 1080;
 let H = 1920;
@@ -29,19 +30,23 @@ const LOOKS = [
   ['P&B suave · erro',{sa:-1,co:.02,sh:.07}],
   ['Luz de sol',{sol:.44,sh:.04,hi:-.08}],
   ['Luz de sala',{br:.03,co:.095,te:-.065,ti:.04,sh:.12,hi:-.08}],
-  ['Grafite',{co:.185,sa:-.085,sh:.085,hi:-.135,te:-.04}]
+  ['Grafite',{co:.185,sa:-.085,sh:.085,hi:-.135,te:-.04}],
+  // 31/12/2026: as que valem agora. As de cima continuam só para projeto antigo abrir igual.
+  ['Corrigida',{}],['Pele viva',{}],['Clínica',{}],['Cinema',{}],['Editorial',{}],['Fim de tarde',{}],['Noite',{}],['P&B · erro',{}]
 ];
-const ordemLooks=[0,6,5,2,1,11,12,7,3,4,10,8,9];
+const ordemLooks=[0,13,14,15,16,17,18,19,20];
 function receitaCor(i,forca=1){
   const adj={...ZERO};
   for(const [k,v] of Object.entries(LOOKS[i][1]))adj[k]=v*forca;
   return adj;
 }
 function escolherCor(c,i){
-  c.look=i;c.forcaCor=1;c.adj=receitaCor(i);c.corNova=i>0 && i!==8 && i!==9;
+  // As cores de 13 em diante e o P&B vêm da tabela (motor/cores.js): o ajuste fino fica livre para ele.
+  c.look=i;c.forcaCor=1;c.adj=temTabela(i)?{...ZERO}:receitaCor(i);c.corNova=i>0 && i!==9 && !temTabela(i);
 }
 function regularCor(c,valor){
   // Só a parcela do filtro muda. Os ajustes manuais continuam independentes.
+  if(temTabela(c.look)){c.forcaCor=valor;return}
   const antes=receitaCor(c.look,c.forcaCor??1),depois=receitaCor(c.look,valor);
   for(const [k,,min,max] of AJUSTES) c.adj[k]=clamp((c.adj[k]||0)+depois[k]-antes[k],min,max);
   c.forcaCor=valor;

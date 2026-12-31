@@ -1,4 +1,4 @@
-const C='ps-app-20261231-estudio11', M='ps-modelos-1';
+const C='ps-app-20261231-estudio12', M='ps-modelos-1';
 const MODELOS=/\/(celular\/(modnet\.onnx|ort-wasm(-simd)?\.wasm|ort\.wasm\.min\.js|tf\/|tf2\/|mp\/|mp4box\.all\.min\.js)|fonts\/|estudio\/(fala\/[^/]+\.onnx|fala\/ort\/|fonte\/))/;
 self.addEventListener('install',e=>self.skipWaiting());
 self.addEventListener('activate',e=>e.waitUntil((async()=>{

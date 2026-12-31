@@ -10,6 +10,7 @@ import { borrarOlhos, seg, segP, segmentador, quadroRecortado, mascC, mascaraDe,
 import { fonteCss, ocoTexto, desenharTexto, desenharLegenda } from './texto.js';
 import { mascaraBroll } from './roteiro.js';
 import { status, reg, encaixar, mediu, atualizarTempo } from './ganchos.js';
+import { temTabela, tabela, LARG as LUT_L, ALT as LUT_A, GLSL as CORES_GLSL } from './cores.js'; import { ganhoDaMedida, ganhoDoRosto, naTela } from './medida.js';
 
 let luzTipografica = {x:-.4,y:-.92,amb:.5};
 const tela = document.getElementById('tela');
@@ -105,7 +106,8 @@ function ambienteGL(src,c,o){
   gl.uniform1i(uni.fora,1);gl.activeTexture(gl.TEXTURE0);
 }
 const VS = `attribute vec2 a;uniform mat3 m;varying vec2 uv;varying vec2 sc;void main(){vec3 p=m*vec3(a,1.);gl_Position=vec4(p.xy,0.,1.);uv=a;sc=p.xy*.5+.5;}`;
-const FS = `precision mediump float;uniform sampler2D tx,fora;uniform vec4 foco,sala,passagem;uniform float ambModo,corNova;uniform vec2 px;uniform float br,co,sa,te,ti,sh,hi,fa,vi,ni,so,sol,al;varying vec2 uv;varying vec2 sc;
+const FS = `precision mediump float;${CORES_GLSL}
+uniform sampler2D tx,fora;uniform vec4 foco,sala,passagem;uniform float ambModo,corNova;uniform vec2 px;uniform float br,co,sa,te,ti,sh,hi,fa,vi,ni,so,sol,al;varying vec2 uv;varying vec2 sc;
 float lum(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}
 // Distância à fronteira em unidades da largura. Positivo dentro do novo plano.
 void main(){
@@ -195,6 +197,8 @@ if(ni>0.||so>0.){vec3 b1=(texture2D(tx,uv+vec2(px.x,0.)).rgb+texture2D(tx,uv-vec
  c=c+(c-b1)*ni*1.8;
  if(so>0.){vec2 r=px*4.;vec3 b2=(texture2D(tx,uv+vec2(r.x,r.y)).rgb+texture2D(tx,uv-vec2(r.x,r.y)).rgb+texture2D(tx,uv+vec2(r.x,-r.y)).rgb+texture2D(tx,uv+vec2(-r.x,r.y)).rgb+b1*4.)*.125;
   float L0=lum(c);float pele=smoothstep(.02,.12,c.r-c.b)*smoothstep(.15,.4,L0);c=mix(c,b2,so*.85*pele);}}
+// Correção medida no próprio take: tira o banho da lâmpada e acerta a exposição, comprimindo o claro.
+if(autoG.r+autoG.g+autoG.b>0.){vec3 q=c*autoG;c=mix(q,1.-(1.-c)*exp(-(q-c)/max(1.-c,vec3(.02))),step(c,q));}
 vec3 semCor=c;
 float L=lum(c);c+=sh*.35*(1.-smoothstep(0.,.55,L));c+=hi*.35*smoothstep(.45,1.,L);
 c+=br*.28;c=(c-.5)*(1.+co)+.5;L=lum(c);c=mix(vec3(L),c,1.+sa);
@@ -208,6 +212,7 @@ if(corNova>.5){
  float protecao=pele*.76*(1.-smoothstep(.11,.36,abs(sa)))*(1.-smoothstep(.15,.4,abs(te)));
  c=mix(c,semCor+vec3(l1-l0),protecao);
 }
+if(forcaLut>0.)c=mix(c,tabelaCor(c),forcaLut);
 float d=distance(sc,vec2(.5));c*=1.-vi*.75*smoothstep(.25,.85,d);
 if(ambModo>.5){
  float feixe=delta.x*sala.w-delta.y*.48;
@@ -227,6 +232,17 @@ if(ambModo>.5){
  }
 }
 c=c*(1.-sombraTr);c+=luzTr*(1.-c);gl_FragColor=vec4(clamp(c,0.,1.),opacidade);}`;
+// Cor da tabela: uma textura por cor, criada no primeiro uso.
+const lutTex=new Map(); let lutVazia=null;
+function corGL(c,o){
+  const i=temTabela(c.look)?c.look:0, f=i?(c.forcaCor??1):0, g=i&&c.medida?ganhoDaMedida(c.medida,f):null;
+  gl.uniform1f(uni.forcaLut,f); gl.uniform3f(uni.autoG,g?g[0]:0,g?g[1]:0,g?g[2]:0);
+  gl.uniform1i(uni.lut,2); gl.activeTexture(gl.TEXTURE2);
+  const nova=(w,h,d)=>{const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);for(const p of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,p,gl.LINEAR);for(const p of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,p,gl.CLAMP_TO_EDGE);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,d);return t;};
+  if(!f)gl.bindTexture(gl.TEXTURE_2D,lutVazia||=nova(1,1,new Uint8Array(4)));
+  else {if(!lutTex.has(i))lutTex.set(i,nova(LUT_L,LUT_A,tabela(i)));gl.bindTexture(gl.TEXTURE_2D,lutTex.get(i));}
+  gl.activeTexture(gl.TEXTURE0);
+}
 let prog = null;
 let uni = {};
 let tex = null;
@@ -235,7 +251,7 @@ if (gl) {
   prog = gl.createProgram(); gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(prog); gl.useProgram(prog);
   const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
   const a = gl.getAttribLocation(prog, 'a'); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0);
-  for (const n of ['m', 'tx', 'px', 'al', 'passagem', 'fora','ambModo','corNova','foco','sala', ...Object.keys(ZERO)]) uni[n] = gl.getUniformLocation(prog, n);
+  for (const n of ['m', 'tx', 'px', 'al', 'passagem', 'fora','ambModo','corNova','foco','sala','lut','forcaLut','autoG', ...Object.keys(ZERO)]) uni[n] = gl.getUniformLocation(prog, n);
   tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
   for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
   gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
@@ -264,6 +280,7 @@ function pintarCamada(src, c, o) { // o: {dx, dy, esc, alfa, adj, modoForcado}
   const tr=o.passagem;
   gl.uniform4f(uni.passagem,tr?.modo||0,tr?.tempo||0,tr?.entra?1:0,H/W);
   gl.uniform1f(uni.corNova,c.corNova&&!o.semPos?1:0);
+  corGL(c,o);
   ambienteGL(src,c,o);
   if (o.recorte) { const [rx, ry, rw, rh] = o.recorte; gl.enable(gl.SCISSOR_TEST);   // só desenha dentro do retângulo (coordenadas do quadro)
     gl.scissor(Math.round(rx * ES), Math.round((H - ry - rh) * ES), Math.max(0, Math.round(rw * ES)), Math.max(0, Math.round(rh * ES))); }
@@ -385,10 +402,19 @@ function luzRetrato(luzTake){
 // Um único relógio dirige a câmera, a luz e o volume da palavra.
 function relogioLuz(l,t){
  const tx=l.c.luzPlano==='tres' && P.textos.find(v=>v.anim==='inflar' && v.de>=l.ini && v.de<l.ini+l.d);
- return tx?[Math.max(0,t-tx.de),tx.ate-tx.de]:[t-l.ini,l.d];
+ if(tx)return [Math.max(0,t-tx.de),tx.ate-tx.de];
+ // Pausa cortada não é cena nova: pedaços seguidos da mesma gravação, com a mesma luz, dividem um relógio só.
+ // Antes a luz recomeçava a cada corte (31/12/2026).
+ const L=layout(), i=L.findIndex(x=>x.c===l.c); if(i<0)return [t-l.ini,l.d];
+ const igual=(a,b)=>a&&b&&a.c.media===b.c.media&&a.c.luzPlano===b.c.luzPlano&&!a.ov; let a=i,b=i; while(igual(L[a-1],L[a]))a--; while(igual(L[b],L[b+1]))b++;
+ return [t-L[a].ini,L[b].ini+L[b].d-L[a].ini];
 }
 function zoomLuz(l,t){return l.c.luzCamera?LT.zoom(l.c,...relogioLuz(l,t)):1}
-function requerRecorteLuz(c){return LT.comPlano(c)&&c.luzPlano!=='apoio'}
+const temSala=c=>!!c?.sala&&(c.sala.foco>0||c.sala.escuro>0);
+function requerRecorteLuz(c){return LT.comPlano(c)&&c.luzPlano!=='apoio'||temSala(c)}
+// O que a luz precisa saber deste take: onde está o rosto, quanto subir nele e como fica a sala.
+function cenaMedida(c){const f=fonteDaMedida(c),q=naTela(c,c.medida,W,H,f.w,f.h);return {rosto:[q.x,q.y,c.luzPlano==='rosto'||c.luzMovel===false?ganhoDoRosto(c.medida):0,q.pe],sala:temSala(c)?[c.sala.foco||0,c.sala.escuro||0]:[0,0]}}
+function fonteDaMedida(c){const v=V[c.id];return v?.videoWidth?{w:v.videoWidth,h:v.videoHeight}:{w:W,h:H}}
 const fonteLuz=tx=>tx.anim==='lampada'||tx.anim==='parede';
 let erroLuz='';
 function acabamentoStory(t,cs,exportando){
@@ -400,7 +426,7 @@ function acabamentoStory(t,cs,exportando){
   const manual=ativo&&P.textos.find(tx=>fonteLuz(tx)&&t>=tx.de&&t<tx.ate);
   const escrita=ativo&&!manual&&P.textos.find(tx=>BR.emite(tx)&&tx.potencia!==0&&t>=tx.de&&t<tx.ate);
   const luz=manual||escrita;
-  const cfg=ativo && LT.comPlano(take.c);
+  const cfg=ativo && (LT.comPlano(take.c)||temSala(take.c));
   const mistura=apoio?alfaBroll(apoio.c,t):0;
   const usarApoio=mistura>0 && LT.comPlano(apoio.c);
   const aplica=ativo && (cfg||luz||usarApoio);
@@ -425,9 +451,9 @@ function acabamentoStory(t,cs,exportando){
   if(ativo&&retrato?.retrato)luzRetrato(retrato);
   if(aplica && (!recorte||frente)){
     try {
-      const base=LT.estado(take.c,...relogioLuz(take,t));
+      const base={...LT.estado(take.c,...relogioLuz(take,t)),...cenaMedida(take.c)};
       const entrada=cs.trans?(cs.trans.p<.5?1-2*cs.trans.p:2*cs.trans.p-1):1;
-      base.forca*=entrada*(1-mistura);
+      base.forca*=entrada*(1-mistura);base.sala=base.sala.map(x=>x*entrada*(1-mistura));
       const projetar=escrita?g=>BR.desenhar(g,escrita,t,W,H,fonteCss,null,null,true):null;
       if(cfg||luz) LT.aplicar(ctx,frente,base,emCena,t,W,luz?fonteCss(luz.fonte,luz.tam):'',projetar);
       if(usarApoio){
@@ -472,4 +498,4 @@ function tintas(t, { frente, mkAtual, luz, emCena }) {
   desenharLegenda(t);
 }
 
-export { luzTipografica, tela, ctx, AD_T, cobrir, quadroAD, quadroADMov, glc, ES, previaAlta, ultimaMascara, previaLeve, ajustarTela, encaixarTela, gl, ambientes, novoAmbiente, luzDoTake, fundoReduzido, texturaFundo, ambienteGL, VS, FS, prog, uni, tex, rasc, quadroDe, matriz, pintarCamada, pintarClipe, hits, planosTransicao, desenhar, pedido, pedirDesenho, planoLuz, chaveRetrato, luzRetrato, relogioLuz, zoomLuz, requerRecorteLuz, fonteLuz, erroLuz, acabamentoStory, esquecerMascara, teveMascara, zerarTela, pedirTinta, fundo, tintas, soTinta };
+export { temSala, cenaMedida, luzTipografica, tela, ctx, AD_T, cobrir, quadroAD, quadroADMov, glc, ES, previaAlta, ultimaMascara, previaLeve, ajustarTela, encaixarTela, gl, ambientes, novoAmbiente, luzDoTake, fundoReduzido, texturaFundo, ambienteGL, VS, FS, prog, uni, tex, rasc, quadroDe, matriz, pintarCamada, pintarClipe, hits, planosTransicao, desenhar, pedido, pedirDesenho, planoLuz, chaveRetrato, luzRetrato, relogioLuz, zoomLuz, requerRecorteLuz, fonteLuz, erroLuz, acabamentoStory, esquecerMascara, teveMascara, zerarTela, pedirTinta, fundo, tintas, soTinta };

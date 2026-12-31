@@ -212,7 +212,7 @@ function desenharLegenda(t) {
   if (P.leg.estilo === 'padrao') return legendaPadrao(g);
   const L = P.leg, ed = L.estilo === 'editorial', fi = ed ? 6 : L.fonte, tam = L.tam;
   ctx.save(); ctx.font = fonteCss(fi, tam); ctx.textBaseline = 'middle';
-  const sep = ctx.measureText(' ').width + (L.estilo === 'reels' || L.estilo === 'karaoke' ? tam * .2 : L.estilo === 'caixa' ? tam * .3 : 0), palavras = g.ps.map(w => ({ ...w, s: L.caixaAlta ? w.w.toUpperCase() : w.w }));
+  const sep = ctx.measureText(' ').width + (L.estilo === 'reels' ? tam * .05 : L.estilo === 'karaoke' ? tam * .2 : L.estilo === 'caixa' ? tam * .3 : 0), palavras = g.ps.map(w => ({ ...w, s: L.caixaAlta ? w.w.toUpperCase() : w.w }));
   palavras.forEach(w => w.lw = ctx.measureText(w.s).width);
   const linhas = [[]]; let lw = 0; const max = W * .84;
   for (const w of palavras) { if (lw && lw + sep + w.lw > max) { linhas.push([]); lw = 0; } linhas[linhas.length - 1].push(w); lw += (lw ? sep : 0) + w.lw; }
@@ -220,11 +220,13 @@ function desenharLegenda(t) {
   hits.push({ id: 'legenda', g: g.id, cx: W / 2, cy: L.y * H, rot: 0, w: Math.max(...linhas.map(ln => ln.reduce((s, w) => s + w.lw, 0) + sep * (ln.length - 1))), h: linhas.length * lh });
   ctx.translate(W / 2, y0); const esc = .9 + .1 * entra; ctx.scale(esc, esc); ctx.globalAlpha = entra;
   linhas.forEach((ln, k) => {
+    // A palavra que cresce empurra as vizinhas, então o espaço entre elas fica sempre igual (31/12: "DE ATENDIMENTOS DESTE" colava).
+    if (L.estilo === 'reels') for (const w of ln) { w.sc = 1 + .08 * clamp((t - w.de) / .09, 0, 1) * clamp((w.ate + .1 - t) / .1, 0, 1); w.lw *= w.sc; }
     const tot = ln.reduce((s, w) => s + w.lw, 0) + sep * (ln.length - 1); let x = -tot / 2; const y = k * lh;
     for (const w of ln) {
       const ativa = t >= w.de && t < w.ate + .02, dita = t >= w.de;
       ctx.save(); ctx.translate(x + w.lw / 2, y);
-      if (L.estilo === 'reels') { if (ativa) ctx.scale(1.08, 1.08); ctx.textAlign='center'; tintaRelevo(ctx,w.s,0,0,tam,(ativa ? L.corAtiva : L.cor) || '#fff',luzTipografica,'legenda'); }
+      if (L.estilo === 'reels') { if (w.sc !== 1) ctx.scale(w.sc, w.sc); ctx.textAlign='center'; tintaRelevo(ctx,w.s,0,0,tam,(ativa ? L.corAtiva : L.cor) || '#fff',luzTipografica,'legenda'); }
       else if (L.estilo === 'caixa') { ctx.textAlign = 'center'; if (ativa) { ctx.fillStyle = L.corAtiva; rr(-w.lw / 2 - tam * .18, -tam * .62, w.lw + tam * .36, tam * 1.2, tam * .2); }
         ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.fillStyle = ativa ? '#111' : L.cor; ctx.fillText(w.s, 0, 0); }
       else if (L.estilo === 'karaoke') { ctx.textAlign = 'center'; ctx.textAlign='center'; ctx.shadowColor='transparent'; ctx.shadowBlur=0; ctx.shadowOffsetY=0; ctx.fillStyle = dita ? L.corAtiva : L.cor; ctx.fillText(w.s, 0, 0); }
