@@ -14,6 +14,23 @@ const passa = (d, [b0, b1, b2, a1, a2], z) => { let [x1, x2, y1, y2] = z; for (l
 const LU = e => e > 0 ? 10 * Math.log10(e) - .691 : -200;
 const PESOS = (() => { const w = Array.from({ length: 21 }, (_, i) => Math.exp(-((i - 10) ** 2) / (2 * 3.5 ** 2))), s = w.reduce((a, b) => a + b); return w.map(x => x / s); })();
 
+// Limitador: quanto baixar em cada ponto para o pico não passar do teto. Antecipa 10 ms e solta em 100 ms.
+function limites(pico, teto, nivel) {
+  const S = pico.length, lim = new Float64Array(S + 1).fill(1), solta = Math.exp(-DT / .1);
+  for (let q = 0; q < S; q++) { const p = pico[q] * Math.max(nivel(q), nivel(q + 1)); if (p > teto) { const g = teto / p; if (g < lim[q]) lim[q] = g; if (g < lim[q + 1]) lim[q + 1] = g; } }
+  for (let q = S - 1; q >= 0; q--) lim[q] = Math.min(lim[q], 1 - (1 - lim[q + 1]) * .62);
+  for (let q = 1; q <= S; q++) lim[q] = Math.min(lim[q], 1 - (1 - lim[q - 1]) * solta);
+  return lim;
+}
+// Som final da exportação (voz, música e efeitos somados): como no filme, nada passa de 0,94. Muda as amostras no lugar.
+export function segurarPico(canais, teto = .94) {
+  const N = canais[0].length, S = Math.ceil(N / SUB), pico = new Float32Array(S); let maior = 0;
+  for (const d of canais) for (let q = 0; q < S; q++) { let p = pico[q]; for (let i = q * SUB, z = Math.min(N, i + SUB); i < z; i++) { const v = Math.abs(d[i]); if (v > p) p = v; } pico[q] = p; if (p > maior) maior = p; }
+  if (maior <= teto) return maior; const lim = limites(pico, teto, () => 1);
+  for (const d of canais) for (let q = 0; q < S; q++) { const a = lim[q], b = lim[q + 1]; if (a === 1 && b === 1) continue; for (let i = q * SUB, k = 0, z = Math.min(N, i + SUB); i < z; i++, k++) d[i] *= a + (b - a) * k / SUB; }
+  return maior;
+}
+
 // itens: { ini, d, de, vel, vol, fIn, fOut, sr, ch: [Float32Array, ...] } · T em segundos → { curva, dt, antes, medido } ou null se não há fala
 export function curvaDaVoz(itens, T) {
   itens = itens.filter(x => x.ch?.length && x.vol > 0 && x.d > 0); if (!itens.length || !(T > .4)) return null;
@@ -46,11 +63,8 @@ export function curvaDaVoz(itens, T) {
   const prim = D.findIndex(x => x === x); if (prim < 0) return null; for (let j = 0; j < prim; j++) D[j] = D[prim];   // começo sem fala: já nasce no volume da primeira fala
   const em = j => D[Math.max(0, Math.min(J - 1, j))], G = new Float64Array(H + 2);
   for (let k = 0; k < G.length; k++) { let s = 0; for (let i = 0; i < 21; i++) s += em(k - 30 + i) * PESOS[i]; G[k] = s; }
-  // curva final: ganho suave vezes o limitador, que se antecipa 10 ms e solta em 100 ms
-  const nivel = q => { const x = q * SUB / PASSO, k = Math.min(H, x | 0); return G[k] + (G[k + 1] - G[k]) * Math.min(1, x - k); }, lim = new Float64Array(S + 1).fill(1);
-  for (let q = 0; q < S; q++) { const p = pico[q] * Math.max(nivel(q), nivel(q + 1)); if (p > PICO) { const g = PICO / p; if (g < lim[q]) lim[q] = g; if (g < lim[q + 1]) lim[q + 1] = g; } }
-  for (let q = S - 1; q >= 0; q--) lim[q] = Math.min(lim[q], 1 - (1 - lim[q + 1]) * .62);
-  const solta = Math.exp(-DT / .1); for (let q = 1; q <= S; q++) lim[q] = Math.min(lim[q], 1 - (1 - lim[q - 1]) * solta);
+  // curva final: ganho suave vezes o limitador
+  const nivel = q => { const x = q * SUB / PASSO, k = Math.min(H, x | 0); return G[k] + (G[k + 1] - G[k]) * Math.min(1, x - k); }, lim = limites(pico, PICO, nivel);
   const curva = new Float32Array(S + 1); for (let q = 0; q <= S; q++) curva[q] = nivel(q) * lim[q];
   const g = integrado(); return { curva, dt: DT, medido: g ? g.global : null };
 }

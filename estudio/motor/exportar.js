@@ -4,7 +4,7 @@ import { ls, W, H, total, P, V, camadas, ehAD, brollsEm, M, fmt, st } from './es
 import { desenhar, hits, pedirDesenho, tela } from './cena.js';
 import { esperar, picoDe, QX, LeitorQuadros, videoDe, prontoV, aacDoArquivo, seekV } from './midia.js';
 import { detectorRosto } from './recorte.js';
-import { agendarAudio, aprontarVoz, AC, irPara, sincronizarVideos, porAC } from './som.js';
+import { segurarPico } from './voz.js'; import { agendarAudio, aprontarVoz, AC, irPara, sincronizarVideos, porAC } from './som.js';
 import { progresso, reg } from './ganchos.js';
 
 const EXP_RES = [['720', 'HD 720p'], ['1080', 'Full HD 1080p'], ['2160', '4K']];
@@ -73,6 +73,7 @@ async function exportarQuadros({ vc, ac }, e) {
   const oc = new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(2, Math.ceil(T * sr) + 1, sr);
   agendarAudio(oc, 0, 0, oc.destination); const ab = await oc.startRendering(), pico = picoDe(ab);
   const L0 = ab.getChannelData(0), L1 = ab.numberOfChannels > 1 ? ab.getChannelData(1) : L0, bloco = 4800;
+  { const p = segurarPico(L1 === L0 ? [L0] : [L0, L1]); if (p > .94) reg('exportação: pico do som em ' + p.toFixed(2) + ', segurado em 0,94'); }
   for (let i = 0; i < ab.length; i += bloco) { const n = Math.min(bloco, ab.length - i), d = new Float32Array(n * 2); d.set(L0.subarray(i, i + n), 0); d.set(L1.subarray(i, i + n), n);
     const a = new AudioData({ format: 'f32-planar', sampleRate: sr, numberOfFrames: n, numberOfChannels: 2, timestamp: Math.round(i * 1e6 / sr), data: d }); ae.encode(a); a.close(); }
   await ae.flush(); if (falha) throw falha; if (!nAud) throw new Error('o aparelho não gerou a faixa de som');
