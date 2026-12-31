@@ -297,6 +297,8 @@ function desenhar(t = st.t, exportando = false) {
   const cs = camadas(t), maxLado = exportando ? Math.max(tela.width, tela.height) : previaLeve() || st.arrastando || st.raspando ? 720 : 1280;
   // O vídeo deste ponto ainda está abrindo: segura a última imagem em vez de piscar preto. Quando ele chega, avisa e desenha.
   if (!exportando && pintou && cs.some(l => !ehAD(l.c) && !(V[l.c.id]?.readyState >= 2))) { if (!st.ouvindo) cs.forEach(l => ehAD(l.c) || videoDe(l.c)); atualizarTempo(); return; }
+  // Rolando a linha do tempo, a imagem fica mais leve. A troca de tamanho apaga a tela, por isso só acontece junto com o desenho.
+  if (!exportando && st.raspando && ES > .51) { st.nitida = ES; ajustarTela(1 / 2); } else if (st.nitida && !st.raspando) { const v = st.nitida; st.nitida = 0; if (!st.tocando && !exportando && ES === 1 / 2) ajustarTela(v); }
   fundo.pronto = false; pintou = cs.length > 0 && cs.every(l => ehAD(l.c) || V[l.c.id]?.readyState >= 2 || exportando);
   ctx.setTransform(ES, 0, 0, ES, 0, 0); ctx.globalAlpha = 1;
   const branco = cs.length && cs[0].c.modo === 'ajustar' && cs[0].c.fundo === 'branco';

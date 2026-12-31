@@ -4,23 +4,21 @@
 // por ela, fecha e abre a seguinte. Nunca há mais de uma parte na memória.
 import * as ort from './ort/ort.wasm.min.mjs';
 import { JsPreprocessor } from './mel.js';
-import { janelas, audioDaJanela, semTexto, faltasDeVerdade, lim } from './voz.js';
+import { janelas, audioDaJanela, semTexto, faltasDeVerdade, lim } from './voz.js'; import { PARTES, TAM, TOT, GUARDA, endereco } from './modelo.js';
 const SR = 16000, PASSO = .08, VAZIO = 8192, aqui = n => new URL(n, import.meta.url).href;
-export const PARTES = ['br-1.onnx', 'br-2.onnx', 'br-3.onnx', 'br-4.onnx', 'br-5.onnx', 'br-6.onnx', 'br-d.onnx'];
-const TAM = [75.5, 62.6, 62.6, 78.3, 78.3, 62.6, 18.2], TOT = TAM.reduce((a, b) => a + b);
 const diz = (etapa, x = {}) => self.postMessage({ etapa, mb: 0, ...x });
 
 // Cada parte é baixada uma vez e fica guardada. Se a internet cair no meio, na volta segue da parte em que parou.
-async function guardadas() { try { return await caches.open('ps-modelos-1'); } catch { return null; } }
+async function guardadas() { try { return await caches.open(GUARDA); } catch { return null; } }
 async function ler(k, aoBaixar) {
-  const url = aqui(PARTES[k]), c = await guardadas(), g = await c?.match(url); if (g) return new Uint8Array(await g.arrayBuffer());
+  const url = endereco(PARTES[k]), c = await guardadas(), g = await c?.match(url); if (g) return new Uint8Array(await g.arrayBuffer());
   const r = await fetch(url); if (!r.ok) throw new Error('network ' + r.status); const n = +r.headers.get('content-length') || TAM[k] * 1e6; let d = null, o = 0;
   if (r.body?.getReader && !r.headers.get('content-encoding')) { d = new Uint8Array(n); const L = r.body.getReader(); for (;;) { const { done, value } = await L.read(); if (done) break; if (o + value.length > d.length) { const m = new Uint8Array(o + value.length); m.set(d.subarray(0, o)); d = m; } d.set(value, o); o += value.length; aoBaixar?.(o / n); } d = o === d.length ? d : d.slice(0, o); }
   else d = new Uint8Array(await r.arrayBuffer());
   if (d.length < TAM[k] * .9e6) throw new Error('network: parte incompleta'); if (c && !(await c.match(url))) await c.put(url, new Response(d.slice())).catch(() => {}); return d;
 }
 async function baixarTudo() {
-  const c = await guardadas(), falta = []; for (const [k, p] of PARTES.entries()) if (!(await c?.match(aqui(p)))) falta.push(k); if (!falta.length) return;
+  const c = await guardadas(), falta = []; for (const [k, p] of PARTES.entries()) if (!(await c?.match(endereco(p)))) falta.push(k); if (!falta.length) return;
   let feito = TOT - falta.reduce((s, k) => s + TAM[k], 0), ult = 0; const vai = p => { if (Date.now() - ult > 200 || p >= 1) { ult = Date.now(); self.postMessage({ baixando: Math.min(.999, p), total: Math.round(TOT) }); } };
   for (const k of falta) { await ler(k, p => vai((feito + TAM[k] * p) / TOT)); feito += TAM[k]; vai(feito / TOT); }
 }

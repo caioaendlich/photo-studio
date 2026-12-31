@@ -5,7 +5,7 @@ import { bufDe, picoDe, soltarVideo } from '../motor/midia.js';
 import { corrigirTermos, corrigirVocab, aplicarAprendido } from '../motor/vocabulario.js';
 import { refazPor, refazLer } from '../motor/guarda.js';
 import { reg } from '../motor/ganchos.js';
-import { trechosDeVoz, vozPeloVolume, cobertura } from './voz.js';
+import { trechosDeVoz, vozPeloVolume, cobertura } from './voz.js'; import { PARTES, GUARDA, endereco } from './modelo.js';
 
 // Do melhor para o mais leve. Se o iPhone derrubar a página com um deles aberto, na volta o app usa o seguinte.
 // 'br' é o modelo treinado em português do Brasil. Medido com a voz do Caio, em 31/12/2026: quase sem erro. Os outros são reserva.
@@ -19,7 +19,7 @@ document.addEventListener('visibilitychange', () => { if (emUso !== null) ls('ms
 
 // O modelo bom já está neste aparelho? São sete arquivos, guardados uma vez só.
 export const OUVIDO_MB = 440;
-export async function temOuvido() { try { const c = await caches.open('ps-modelos-1'); for (const p of ['1', '2', '3', '4', '5', '6', 'd']) if (!(await c.match(new URL('br-' + p + '.onnx', import.meta.url).href))) return false; return true; } catch { return false; } }
+export async function temOuvido() { try { const c = await caches.open(GUARDA); for (const p of PARTES) if (!(await c.match(endereco(p)))) return false; return true; } catch { return false; } }
 export const baixarOuvido = andar => trabalhar('ouvido-worker.js', true, { soBaixar: true }, [], d => { if (d.baixando !== undefined) andar(d.baixando); });
 let parar = null;
 export const cancelarFala = () => { parar?.(); };
@@ -65,7 +65,7 @@ export async function escreverFala(andar, { deNovo = false, simples = false } = 
             else if (d.parte) { ws.push(...d.parte.map(w => ({ ...w, de: w.de + vz.de, ate: w.ate + vz.de }))); andar({ texto: d.parte.map(w => w.w).join(' ') }); refazPor('fala:' + m.id, { versao: 4, br, ws, completa: false }).catch(() => {}); }
             else if (d.etapa) reg('legenda: ' + d.etapa + ' · ' + d.mb + ' MB'); });
         } catch (e) { marcaLeg(null); vivo(); if (e.message === CANCELADO) throw e; erro = e; ws = [...prontas]; reg('legenda: motor ' + mi + ' falhou: ' + e.message); if (br && /network|fetch|load failed/i.test(e.message)) throw new Error('baixa-parou'); if (/fetch|network|load failed|carregar/i.test(e.message) && !navigator.onLine) break; } }
-      marcaLeg(null); if (!r) throw new Error(erro?.message || 'o modelo de fala não abriu'); vivo();
+      marcaLeg(null); if (r && usado) ls('ms-video-br-q', null); if (!r) throw new Error(erro?.message || 'o modelo de fala não abriu'); vivo();
       F = { versao: 4, br: usado, completa: true, ws: r.ws.map(w => ({ ...w, de: w.de + vz.de, ate: w.ate + vz.de })), faltas: r.faltas.map(([a, b]) => [a + vz.de, b + vz.de]) }; refazPor('fala:' + m.id, F).catch(() => {});
       coberto += cobertura(vz.trechos, F.ws); falado++; reg('legenda: ' + F.ws.length + ' palavras, ' + Math.round(cobertura(vz.trechos, F.ws) * 100) + '% da voz com texto, ' + F.faltas.length + ' trecho(s) sem texto');
     }

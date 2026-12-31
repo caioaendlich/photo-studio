@@ -11,7 +11,7 @@ export function cancelar() { st.cancelar = true; cancelarFala(); }
 
 // Legenda. Devolve { palavras, faltas } ou null. Em erro, explica e deixa tudo como estava.
 export async function legendar({ deNovo = false, titulo = 'Escrevendo a legenda' } = {}) {
-  if (st.ouvindo) return null; parar(); let simples = false;
+  if (st.ouvindo) return null; parar(); let simples = false; if (deNovo) { ls('ms-video-motor-i', '0'); ls('ms-video-br-q', null); }   // pediu de novo: tenta outra vez a transcrição boa
   if (motorAtual() === 0 && !(await temOuvido())) { const q = await aviso('Transcrição nova, em português do Brasil', 'Ela acerta muito mais a sua fala. Precisa baixar ' + OUVIDO_MB + ' MB uma vez só e depois funciona até sem internet. Prefira o Wi-Fi e deixe o app aberto.', [['Baixar agora', 'sim', true], ['Usar a antiga desta vez', 'nao'], ['Cancelar', null]]); if (!q) return null; simples = q === 'nao'; }
   st.cancelar = false; st.ouvindo = true; let tx = '';
   ls('ms-video-retomar', projAtual); ls('ms-video-etapa', JSON.stringify({ e: 'escrever a legenda', t: Date.now() }));

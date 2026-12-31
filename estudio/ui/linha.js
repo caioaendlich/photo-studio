@@ -36,7 +36,7 @@ export function desenhar() {
     else if (f.t === 'broll') for (const c of P.camadas) { if (c.ate < a || c.de > b) continue; barra(f, X(c.de), (c.ate - c.de) * pps, '#3f7480', 'B-roll', s?.tipo === 'broll' && s.id === c.id); }
     else if (f.t === 'musica') barra(f, X(P.musica.de), P.musica.dur * pps, '#4c6b52', M[P.musica.media]?.nome || 'Música', s?.tipo === 'musica'); }
   if (P.ritmo?.ativo && !fina) { const f = F.find(f => f.t === 'clipe'); g.fillStyle = '#ffffffb0'; for (const e of P.ritmo.eventos) if (e.t > a && e.t < b) { g.beginPath(); g.arc(X(e.t), f.y + f.h - 6, 2.2, 0, 7); g.fill(); } }
-  if (PD.padrao(P).gancho.ativo && P.clipes.length && !ehAD(P.clipes[0])) { const f = F.find(f => f.t === 'clipe'), x0 = X(0), x1 = X(PD.fimGancho(P, layout())); if (x1 > 0) { g.fillStyle = '#ffffffd0'; g.beginPath(); g.moveTo(x0, f.y + f.h); g.lineTo(x1, f.y + f.h); g.lineTo(x1, f.y + f.h * .68); g.closePath(); g.fill(); } }
+  if (P.padrao?.gancho?.ativo && P.clipes.length && !ehAD(P.clipes[0])) { const f = F.find(f => f.t === 'clipe'), x0 = X(0), x1 = X(PD.fimGancho(P, layout())); if (x1 > 0) { g.fillStyle = '#ffffffd0'; g.beginPath(); g.moveTo(x0, f.y + f.h); g.lineTo(x1, f.y + f.h); g.lineTo(x1, f.y + f.h * .68); g.closePath(); g.fill(); } }
   g.fillStyle = '#0008'; g.fillRect(larg / 2 - 2, 0, 4, alt); g.fillStyle = '#fff'; caixa(larg / 2 - 1, 0, 2, alt, 1); g.fill();
 }
 function barra(f, x, w, cor, txt, on, claro) { x += .5; w = Math.max(3, w - 1); g.save(); caixa(x, f.y, w, f.h, 5); g.fillStyle = cor; g.fill(); if (w > 16) { g.clip(); g.fillStyle = claro ? '#dfe3ea' : '#fff'; g.fillText(txt, Math.max(x + 6, 6), f.y + f.h / 2 + .5); } g.restore(); if (on) alca(x, f.y, w, f.h, true); }

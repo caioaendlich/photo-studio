@@ -9,8 +9,9 @@
 
 export const PADRAO = () => ({ gancho: { ativo: false, zoom: true, antecipacao: true, impacto: true, forca: 0.2 },
   duck: { ativo: true, nivel: 0.32 }, zonas: false });
-export const padrao = P => { P.padrao = Object.assign(PADRAO(), P.padrao || {}); P.padrao.gancho = Object.assign(PADRAO().gancho, P.padrao.gancho || {});
-  P.padrao.duck = Object.assign(PADRAO().duck, P.padrao.duck || {}); return P.padrao; };
+// Completa o que falta no próprio objeto, sem trocá-lo por outro: um controle aberto na tela guarda a referência dele.
+const completa = (o, d) => { for (const k in d) if (o[k] === undefined) o[k] = d[k]; return o; };
+export const padrao = P => { const d = PADRAO(), p = completa(P.padrao ||= {}, d); completa(p.gancho, d.gancho); completa(p.duck, d.duck); return p; };
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const suave = p => p * p * (3 - 2 * p);
