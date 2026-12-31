@@ -3,7 +3,6 @@ import { st, clamp } from '../motor/estado.js';
 import { ui } from '../motor/ganchos.js';
 export const $ = id => document.getElementById(id);
 const IC = {
-  desfaz: '<path d="M8.500 5L4 9.500 8.500 14"/><path d="M4 9.500h10a5.500 5.500 0 0 1 0 11H9"/>', refaz: '<path d="M15.500 5L20 9.500 15.500 14"/><path d="M20 9.500H10a5.500 5.500 0 0 0 0 11h5"/>',
   tocar: '<path d="M8 5.2v13.6L19 12z"/>', pausa: '<rect x="6.5" y="5" width="3.6" height="14" rx="1"/><rect x="13.9" y="5" width="3.6" height="14" rx="1"/>', volta: '<path d="M15 5l-7 7 7 7"/>', ant: '<path d="M14.5 6l-6 6 6 6"/>', prox: '<path d="M9.5 6l6 6-6 6"/>', fecha: '<path d="M6 6l12 12M18 6L6 18"/>', ok: '<path d="M5 12.5l4.6 4.6L19 7.5"/>',
   pontos: '<circle cx="5.5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="18.5" cy="12" r="1.2"/>', mais: '<path d="M12 5v14M5 12h14"/>', lupa: '<circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5M8 10.5h5M10.5 8v5"/>',
   video: '<rect x="3" y="5.5" width="18" height="13" rx="3"/><path d="M10.3 9.4v5.2l4.3-2.6z"/>', legenda: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M7 14.6h4M13.5 14.6H17M7 11h6.5M16 11h1"/>', texto: '<path d="M5 7.5V5h14v2.5M12 5v14M9 19h6"/>', visual: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6L7 7M17 17l1.4 1.4M18.4 5.6L17 7M7 17l-1.4 1.4"/>', som: '<path d="M9 18V6l10-2v12"/><circle cx="6.4" cy="18" r="2.6"/><circle cx="16.4" cy="16" r="2.6"/>',

@@ -54,7 +54,7 @@ button:active,a:active{transform:scale(.975);transition:transform .08s}
 #editor>.alto{position:absolute;left:0;right:0;top:var(--faixa);padding:2px 8px 0;min-height:0;background:none;align-items:flex-start;pointer-events:none;z-index:6;gap:2px}
 #editor>.alto>*{pointer-events:auto}#editor>.alto>.vao{pointer-events:none}
 #editor>.alto .so-icone{width:42px;height:42px}#editor>.alto .perola{margin-top:3px;padding:0 13px;font-size:14px}
-#editor.lado>.alto{padding:2px 5px 0}#editor.lado #desfazer{position:absolute;left:5px;top:50px}#editor.lado #refazer{position:absolute;left:5px;top:94px}
+#editor>.alto .texto{min-height:42px;font-size:14px}#editor.lado>.alto{padding:2px 5px 0}#editor.lado>.alto .texto{position:absolute;left:4px;padding:0 8px;font-size:13px}#editor.lado #desfazer{top:50px}#editor.lado #refazer{top:94px}
 #editor.lado>.alto .perola{padding:0 8px;font-size:13px;max-width:74px;min-height:34px}
 #palco{flex:1 1 0;min-height:0;margin-top:var(--faixa);position:relative;overflow:visible;background:#0c0d0f;z-index:1;touch-action:none}
 #molde{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform;touch-action:none}
